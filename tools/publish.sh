@@ -73,12 +73,17 @@ if [ -n "$SDK" ] && [ -x "$SDK/build-tools/33.0.2/apksigner" ]; then
 fi
 
 # ---------- 4. 建 Release 并上传 ----------
+# 下载用的文件名要好看：先复制成 xunliu-X.Y.Z-xl.apk 再传
+# （不要用 gh 的 "file#label" 写法：老版本 gh 会把它拼成 "2.16.3-.apk" 这种怪名字）
+STAGE="$(mktemp -d)"
+cp "$APK" "$STAGE/$NAME"
 if [ -n "$NOTES" ] && [ -f "$NOTES" ]; then
-  gh release create "$TAG" "$APK#$NAME" \
+  gh release create "$TAG" "$STAGE/$NAME" \
     --title "迅流下载 $VN" --notes-file "$NOTES"
 else
-  gh release create "$TAG" "$APK#$NAME" \
+  gh release create "$TAG" "$STAGE/$NAME" \
     --title "迅流下载 $VN" --notes "$MSG"
 fi
+rm -rf "$STAGE"
 
 echo "完成：$(gh release view "$TAG" --json url -q .url)"

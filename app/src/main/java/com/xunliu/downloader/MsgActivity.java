@@ -282,9 +282,9 @@ public class MsgActivity extends AppCompatActivity {
     private View authorCard(final Msgs.M m) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.softGlass(this, 20f));
+        card.setBackground(Ui.auroraCard(this, 14f));
         int pad = Ui.dp(this, 13);
-        card.setPadding(pad, pad, pad, pad);
+        card.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 12));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.bottomMargin = Ui.dp(this, 10);
@@ -491,7 +491,7 @@ public class MsgActivity extends AppCompatActivity {
     private View row(final Msgs.M m, SimpleDateFormat fmt) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.cardSolid(this, 20f));
+        card.setBackground(Ui.auroraCard(this, 14f));   // Aurora Clean：白卡 + 细边
         int pad = Ui.dp(this, 13);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(

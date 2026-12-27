@@ -560,9 +560,9 @@ public final class HomePanel {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(Ui.softGlass(act, 20f));
+        card.setBackground(Ui.auroraCard(act, 14f));
         int pad = Ui.dp(act, 12);
-        card.setPadding(pad, pad, pad, pad);
+        card.setPadding(pad, Ui.dp(act, 12), pad, Ui.dp(act, 12));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.bottomMargin = Ui.dp(act, 10);
         card.setLayoutParams(clp);
@@ -736,7 +736,7 @@ public final class HomePanel {
     private View msgRow(final Msgs.M m, SimpleDateFormat fmt) {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.softGlass(act, 20f));
+        card.setBackground(Ui.auroraCard(act, 14f));
         int pad = Ui.dp(act, 13);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
@@ -841,7 +841,7 @@ public final class HomePanel {
     private View chatCard(final Msgs.M m, java.text.SimpleDateFormat fmt) {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setBackground(Ui.cardSolid(act, 20f));
+        card.setBackground(Ui.auroraCard(act, 14f));
         int pad = Ui.dp(act, 12);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
@@ -931,7 +931,7 @@ public final class HomePanel {
         // 作者动态：标题点开 / 收起，收起时只看一句话总结
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.softGlass(act, 20f));
+        card.setBackground(Ui.auroraCard(act, 14f));
         int pad = Ui.dp(act, 13);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);

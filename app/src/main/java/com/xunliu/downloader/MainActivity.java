@@ -142,7 +142,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 w.setStatusBarColor(0x00000000);
                 w.setNavigationBarColor(0x00000000);
             }
-            w.setBackgroundDrawableResource(R.drawable.bg_home);
+            w.setBackgroundDrawableResource(R.drawable.bg_aurora_clean);
         } catch (Throwable ignored) {
         }
 
@@ -346,7 +346,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         android.view.ViewGroup box = (android.view.ViewGroup) content;
         // 兜底：即使某些机型/窗口模式没把极光铺满，露出来的也是主题色，不会是黑块
         View rootView = findViewById(R.id.root);
-        if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_home);
+        if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_aurora_clean);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -625,7 +625,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         searchInput.setCompoundDrawablePadding(dp(8));
         searchInput.setPadding(dp(14), searchInput.getPaddingTop(),
                 dp(14), searchInput.getPaddingBottom());
-        findViewById(R.id.searchBtn).setBackground(Ui.gradient(this, 16f, BTN_FROM, BTN_TO));
+        TextView searchBtnV = findViewById(R.id.searchBtn);
+        searchBtnV.setBackground(Ui.gradient(this, 12f, ACCENT, ACCENT));   // Aurora Clean：实心主按钮
+        searchBtnV.setTextColor(Color.WHITE);
         findViewById(R.id.btnRefresh).setBackground(Ui.subtle(this, 12f));
         TextView botEntry = findViewById(R.id.botEntry);
         // 机器人入口做成渐变胶囊：一眼能看到，也不抢内容
@@ -905,7 +907,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void styleTiny(TextView v, boolean active) {
-        v.setBackground(active ? Ui.gradient(this, 999f, 0xFF8EC5FF, 0xFF3C8DF5)
+        v.setBackground(active ? Ui.gradient(this, 999f, ACCENT, ACCENT)
                 : Ui.subtle(this, 999f));
         v.setTextColor(active ? Color.WHITE : Ui.textSecondary(this));
     }
@@ -962,7 +964,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         for (java.util.Map.Entry<String, TextView> e : catChips.entrySet()) {
             boolean on = e.getKey().equals(currentCat);
             TextView v = e.getValue();
-            v.setBackground(on ? Ui.gradient(this, 999f, BTN_FROM, BTN_TO) : Ui.subtle(this, 999f));
+            v.setBackground(on ? Ui.gradient(this, 999f, ACCENT, ACCENT) : Ui.subtle(this, 999f));
             v.setTextColor(on ? Color.WHITE : Ui.textSecondary(this));
             v.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
         }
@@ -1849,11 +1851,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void setupNav() {
         // 导航条原本是半透明玻璃，下面的列表文字会透上来糊成一团，改成近乎不透明的卡
-        navBar.setBackground(Ui.softGlass(this, 28f));
-        navBar.setElevation(dp(14));
+        // Aurora Clean：导航条是一张白卡（14dp 圆角 + 1dp 细边 + 轻阴影），不是一块玻璃板
+        navBar.setBackground(Ui.auroraCard(this, 14f));
+        navBar.setElevation(dp(8));
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
-        lp.bottomMargin = navigationBarHeight() + dp(10);
+        lp.bottomMargin = navigationBarHeight() + dp(8);
         navBar.setLayoutParams(lp);
 
         ImageView iStore = findViewById(R.id.navStoreIcon);
@@ -2365,7 +2368,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void showAddDialog() {
         final Dialog d = sheet(R.layout.dialog_add);
         View card = d.findViewById(R.id.card);
-        card.setBackground(Ui.glass(this, 26f));
+        card.setBackground(Ui.cardSolid(this, 20f));
 
         final EditText input = d.findViewById(R.id.urlInput);
         input.setBackground(Ui.subtle(this, 14f));
@@ -2491,7 +2494,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.subtle(this, 18f));
+        card.setBackground(Ui.auroraCard(this, 14f));   // Aurora Clean：白色分组卡 + 1dp 细边
         body.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return card;
     }
@@ -2513,7 +2516,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         r.root = new LinearLayout(this);
         r.root.setOrientation(LinearLayout.HORIZONTAL);
         r.root.setGravity(Gravity.CENTER_VERTICAL);
-        r.root.setPadding(dp(14), dp(11), dp(12), dp(11));
+        r.root.setPadding(dp(14), dp(13), dp(14), dp(13));   // 行高落在 56-64dp
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2552,7 +2555,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             r.value = new TextView(this);
             r.value.setText(valueLabel);
             r.value.setTextSize(11.5f);
-            r.value.setTextColor(Ui.textTertiary(this));
+            r.value.setTextColor(Ui.textSecondary(this));
             r.value.setMaxLines(1);
             r.value.setEllipsize(android.text.TextUtils.TruncateAt.END);
             r.value.setPadding(dp(8), 0, 0, 0);

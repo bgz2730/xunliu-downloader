@@ -201,9 +201,51 @@ public final class Ui {
         return l;
     }
 
-    /** 卡片统一入口：现在全站走柔光玻璃，避免有的卡实心白、有的半透明。 */
+    /**
+     * 卡片统一入口：Aurora Clean 扁卡（2.17.0）。
+     *
+     * 为什么改：柔光玻璃是「三段半透明渐变 + 内外双描边 + 顶部流光」四层，
+     * 一屏十几张卡时既费绘制、又让界面显得「每个元素都是大胶囊」。
+     * 现在只留一层：纯白底 + 14dp 圆角 + 1dp #E8F0F9 细边，层次交给间距和字重。
+     */
     public static Drawable card(final Context c, final float radiusDp) {
-        return softGlass(c, radiusDp);
+        return auroraCard(c, radiusDp);
+    }
+
+    /** Aurora Clean 卡片：纯白 / 14dp / 1dp 细边，深色模式换 #161A20 + #242A33。 */
+    public static Drawable auroraCard(final Context c, final float radiusDp) {
+        return cached(c, "ac" + rad(radiusDp) + (isDark(c) ? "d" : "l"), new Builder() {
+            @Override
+            public Drawable build() {
+                boolean dark = isDark(c);
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(c, rad(radiusDp)));
+                g.setColor(dark ? 0xFF161A20 : 0xFFFFFFFF);
+                g.setStroke(dp(c, 1f), dark ? 0xFF242A33 : 0xFFE8F0F9);
+                return g;
+            }
+        });
+    }
+
+    /** 卡片主圆角：全站 14dp；小圆角（标签/输入框）仍按传入值走。 */
+    private static float rad(float radiusDp) {
+        if (radiusDp >= 999f) return 999f;      // 胶囊（导航选中、圆点）保持全圆
+        return radiusDp > 16f ? 14f : radiusDp;  // 大卡一律收到 14dp
+    }
+
+    /** 分组卡内的行分割线颜色。 */
+    public static int lineColor(Context c) {
+        return isDark(c) ? 0xFF232830 : 0xFFEEF3F9;
+    }
+
+    /** 页面底色（Aurora Clean #F5F9FF）。 */
+    public static int bgColor(Context c) {
+        return isDark(c) ? 0xFF0E1116 : 0xFFF5F9FF;
+    }
+
+    /** 骨架/占位块底色。 */
+    public static int skeletonColor(Context c) {
+        return isDark(c) ? 0xFF232830 : 0xFFEAF2F8;
     }
 
     public static Drawable glass(final Context c, final float radiusDp) {
@@ -309,19 +351,11 @@ public final class Ui {
     }
 
     private static Drawable buildSubtle(Context c, float radiusDp) {
-        int rad = dp(c, radiusDp);
-
-        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{col(c, R.color.sub_1), col(c, R.color.sub_2)});
-        body.setCornerRadius(rad);
-
-        GradientDrawable rim = new GradientDrawable();
-        rim.setCornerRadius(rad);
-        rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), col(c, R.color.sub_rim));
-
-        LayerDrawable l = new LayerDrawable(new Drawable[]{body, rim});
-        return l;
+        // 次级面（输入框、小按钮、未选 chip）：一层浅灰蓝，不加描边
+        GradientDrawable body = new GradientDrawable();
+        body.setCornerRadius(dp(c, radiusDp));
+        body.setColor(isDark(c) ? 0xFF1B2027 : 0xFFF2F7FD);
+        return body;
     }
 
     /**
@@ -329,7 +363,7 @@ public final class Ui {
      * 半透明玻璃压在极光背景上会让文字糊成一片。
      */
     public static Drawable cardSolid(final Context c, final float radiusDp) {
-        return softGlass(c, radiusDp);
+        return auroraCard(c, radiusDp);
     }
 
     /**
@@ -395,38 +429,20 @@ public final class Ui {
     }
 
     private static Drawable buildGradient(Context c, float radiusDp, int from, int to) {
-        int rad = dp(c, radiusDp);
-
+        // Aurora Clean：主按钮/图标底座只保留一层渐变，去掉白色流光和玻璃边
         GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{from, to});
-        body.setCornerRadius(rad);
-
-        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(96, 255, 255, 255),
-                        Color.argb(20, 255, 255, 255),
-                        Color.argb(0, 255, 255, 255)});
-        gloss.setCornerRadius(rad);
-
-        GradientDrawable rim = new GradientDrawable();
-        rim.setCornerRadius(rad);
-        rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), Color.argb(110, 255, 255, 255));
-
-        LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
-        l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
-        return l;
+        body.setCornerRadius(dp(c, rad(radiusDp)));
+        return body;
     }
 
     /** 选中态胶囊（底部导航用）。 */
     public static Drawable navActive(Context c, int accent) {
-        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{withAlpha(accent, 96), withAlpha(accent, 40)});
-        body.setCornerRadius(dp(c, 18));
-        GradientDrawable rim = new GradientDrawable();
-        rim.setCornerRadius(dp(c, 18));
-        rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), withAlpha(Theme.accent(c), 0x40));
-        return new LayerDrawable(new Drawable[]{body, rim});
+        // 选中项：浅蓝圆角底（#EAF2FF），不再描一圈蓝边 —— 导航要「轻」，不要一块大玻璃
+        GradientDrawable body = new GradientDrawable();
+        body.setCornerRadius(dp(c, 14));
+        body.setColor(isDark(c) ? withAlpha(accent, 0x33) : 0xFFEAF2FF);
+        return body;
     }
 
     /** 快捷指令胶囊：薄玻璃 + 细边，点下去有 ripple。 */
@@ -434,15 +450,10 @@ public final class Ui {
         return cached(c, "c" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
             @Override
             public Drawable build() {
-                int rad = dp(c, radiusDp);
-                GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{col(c, R.color.chip_bg), col(c, R.color.sub_2)});
-                body.setCornerRadius(rad);
-                GradientDrawable rim = new GradientDrawable();
-                rim.setCornerRadius(rad);
-                rim.setColor(Color.TRANSPARENT);
-                rim.setStroke(dp(c, 1f), col(c, R.color.chip_rim));
-                return new LayerDrawable(new Drawable[]{body, rim});
+                GradientDrawable body = new GradientDrawable();
+                body.setCornerRadius(dp(c, radiusDp));
+                body.setColor(isDark(c) ? 0xFF1B2027 : 0xFFF4F7FB);
+                return body;
             }
         });
     }

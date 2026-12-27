@@ -47,9 +47,9 @@ public class SkeletonView extends View {
     private void init() {
         boolean dark = Ui.isDark(getContext());
         // 一律浅色起手：浅色主题用冰蓝白，深色主题用深灰蓝，绝不用近黑色
-        cardPaint.setColor(dark ? 0xFF1B2027 : 0xFFEEF4FA);
+        cardPaint.setColor(dark ? 0xFF1B2027 : 0xFFEAF2F8);
         cardPaint.setStyle(Paint.Style.FILL);
-        barPaint.setColor(dark ? 0xFF242A33 : 0xFFE2ECF5);
+        barPaint.setColor(dark ? 0xFF242A33 : 0xFFDFEAF5);
         barPaint.setStyle(Paint.Style.FILL);
     }
 

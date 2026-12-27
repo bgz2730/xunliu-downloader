@@ -532,9 +532,9 @@ public class FollowActivity extends AppCompatActivity {
         final LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        card.setBackground(Ui.cardSolid(this, 20f));
-        int pad = Ui.dp(this, 12);
-        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(Ui.auroraCard(this, 14f));   // Aurora Clean：白卡 + 14dp + 细边
+        int pad = Ui.dp(this, 14);
+        card.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 12));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.bottomMargin = Ui.dp(this, 10);
@@ -542,13 +542,23 @@ public class FollowActivity extends AppCompatActivity {
         card.setClickable(true);
         Anim.press(card, 0.98f);
 
+        if (canUpdate || packUpdate) {
+            View bar = new View(this);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 3), Ui.dp(this, 38));
+            blp.rightMargin = Ui.dp(this, 10);
+            bar.setLayoutParams(blp);
+            bar.setBackground(Ui.solid(this, 2f, Ui.col(this, R.color.success)));
+            card.addView(bar);
+        }
+
         android.widget.FrameLayout iconBox = new android.widget.FrameLayout(this);
-        int side = Ui.dp(this, 44);
+        int side = Ui.dp(this, 48);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
         ilp.rightMargin = Ui.dp(this, 12);
         iconBox.setLayoutParams(ilp);
         int[] cs = it.repo().colors();
-        iconBox.setBackground(Ui.gradient(this, 14f, cs[0], cs[1]));
+        iconBox.setBackground(Ui.gradient(this, 999f, cs[0], cs[1]));   // 圆形头像底座
         TextView letter = new TextView(this);
         letter.setText(TextUtils.isEmpty(it.name) ? "G" : it.name.substring(0, 1).toUpperCase());
         letter.setTextSize(17f);
@@ -584,9 +594,9 @@ public class FollowActivity extends AppCompatActivity {
             sb.append("iOS 安装包 · 安卓本机装不了，只跟进版本");
             if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
         } else if (insSure) {
-            sb.append("本机已安装 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
-            if (canUpdate) sb.append(" · 可更新 → v").append(remote);
+            // Aurora Clean：第二行只留两个版本号，状态交给右侧小徽标
+            sb.append("本机 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
+            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 v").append(remote);
         } else if (ins.exists()) {
             // 认出来但证据不够硬（例如名字只像了一半）：不写「已安装」，只提示可确认
             sb.append("本机疑似有同类应用 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver)
@@ -630,8 +640,8 @@ public class FollowActivity extends AppCompatActivity {
         card.addView(texts);
 
         TextView tag = new TextView(this);
-        int tp = Ui.dp(this, 9);
-        tag.setPadding(tp, Ui.dp(this, 5), tp, Ui.dp(this, 5));
+        int tp = Ui.dp(this, 8);
+        tag.setPadding(tp, Ui.dp(this, 3), tp, Ui.dp(this, 3));
         tag.setTextSize(10f);
         if (iosNewer) {
             tag.setText("有新版本");
@@ -644,8 +654,8 @@ public class FollowActivity extends AppCompatActivity {
             tag.setBackground(Ui.chip(this, 11f));
         } else if (canUpdate) {
             tag.setText("可更新");
-            tag.setTextColor(0xFFFFFFFF);
-            tag.setBackground(Ui.gradient(this, 11f, 0xFF8CEBA1, 0xFF35C86E));
+            tag.setTextColor(Ui.col(this, R.color.success));
+            tag.setBackground(Ui.solid(this, 8f, Ui.isDark(this) ? 0x2A16A34A : 0xFFE7F7EC));
             tag.getPaint().setFakeBoldText(true);
         } else if (noRes) {
             tag.setText("无资源");
@@ -653,8 +663,8 @@ public class FollowActivity extends AppCompatActivity {
             tag.setBackground(Ui.chip(FollowActivity.this, 11f));
         } else if (packUpdate) {
             tag.setText("本地包可更新");
-            tag.setTextColor(0xFFFFFFFF);
-            tag.setBackground(Ui.gradient(this, 11f, 0xFFFFC46B, 0xFFF08A24));
+            tag.setTextColor(Ui.col(this, R.color.warn));
+            tag.setBackground(Ui.solid(this, 8f, Ui.isDark(this) ? 0x2AF59E0B : 0xFFFFF4E5));
             tag.getPaint().setFakeBoldText(true);
         } else if (insSure && localNewer) {
             tag.setText("本机较新");

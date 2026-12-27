@@ -60,8 +60,8 @@ final class GithubPane {
 
         avatar = new ImageView(act);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(Ui.gradient(act, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(act, 46), Ui.dp(act, 46));
+        avatar.setBackground(Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(act, 50), Ui.dp(act, 50));
         alp.rightMargin = Ui.dp(act, 12);
         row.addView(avatar, alp);
         avatar.setOnClickListener(new View.OnClickListener() {
@@ -84,7 +84,7 @@ final class GithubPane {
         row.addView(texts);
 
         accountState = new TextView(act);
-        accountState.setTextSize(14f);
+        accountState.setTextSize(15f);
         accountState.setTextColor(Ui.textPrimary(act));
         accountState.getPaint().setFakeBoldText(true);
         texts.addView(accountState);
@@ -118,55 +118,7 @@ final class GithubPane {
         }));
         col.addView(acc);
 
-        // 官方那几个「动手」的功能：建仓库、改资料、退出
-        LinearLayout tools = new LinearLayout(act);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-        tlp.bottomMargin = Ui.dp(act, 10);
-        tools.setLayoutParams(tlp);
-        tools.addView(button("＋ 新建仓库", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                RepoManager.createRepo(act);
-            }
-        }));
-        tools.addView(spacer());
-        tools.addView(button("编辑资料", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                RepoManager.editProfile(act);
-            }
-        }));
-        tools.addView(spacer());
-        tools.addView(button("复制主页链接", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String login = GithubApi.user(act);
-                if (TextUtils.isEmpty(login)) {
-                    Tip.show(act, "先登录再复制");
-                    return;
-                }
-                copy("https://github.com/" + login);
-            }
-        }));
-        tools.addView(spacer());
-        tools.addView(button("退出登录", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                RepoManager.confirm(act, "退出登录？", "只是清掉本机保存的令牌，不影响 GitHub 账号。",
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                GithubApi.logout(act);
-                                refresh();
-                                Tip.show(act, "已退出登录");
-                            }
-                        });
-            }
-        }));
-        col.addView(tools);
-
-        // 第二排：从仓库这条线直接做「上传 / 打包」，不用再回首页绕一圈
+        // Aurora Clean：主位只留两个动作 —— 上传源码（主）+ 刷新；其余收进「更多」
         LinearLayout tools2 = new LinearLayout(act);
         tools2.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(-1, -2);
@@ -179,25 +131,18 @@ final class GithubPane {
             }
         }));
         tools2.addView(spacer());
-        tools2.addView(button("权限自检", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                checkScopes();
-            }
-        }));
-        tools2.addView(spacer());
-        tools2.addView(button("LSP 模块", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                SearchSheet.open(act, "LSPosed 模块", null);
-            }
-        }));
-        tools2.addView(spacer());
-        tools2.addView(button("刷新账号", false, new View.OnClickListener() {
+        tools2.addView(button("刷新", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 refresh();
                 Tip.show(act, "已刷新");
+            }
+        }));
+        tools2.addView(spacer());
+        tools2.addView(button("更多", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                more();
             }
         }));
         col.addView(tools2);
@@ -244,10 +189,86 @@ final class GithubPane {
         col.addView(foot);
     }
 
+    /** 「更多」：低频/危险操作都收在这里，主界面只留两个高频动作。 */
+    private void more() {
+        final String[] items = {"新建仓库", "编辑资料", "复制主页链接", "权限自检",
+                "LSP 模块", "退出登录"};
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(Ui.sheetBg(act, 20f));
+        int p = Ui.dp(act, 16);
+        wrap.setPadding(p, Ui.dp(act, 12), p, Ui.dp(act, 12));
+        TextView h = new TextView(act);
+        h.setText("更多操作");
+        h.setTextSize(13.5f);
+        h.setTextColor(Ui.textPrimary(act));
+        h.getPaint().setFakeBoldText(true);
+        h.setPadding(0, 0, 0, Ui.dp(act, 6));
+        wrap.addView(h);
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            TextView t = new TextView(act);
+            t.setText(items[i]);
+            t.setTextSize(13f);
+            t.setTextColor("退出登录".equals(items[i])
+                    ? Ui.col(act, R.color.danger) : Ui.textPrimary(act));
+            t.setPadding(Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    switch (idx) {
+                        case 0: RepoManager.createRepo(act); break;
+                        case 1: RepoManager.editProfile(act); break;
+                        case 2: {
+                            String login = GithubApi.user(act);
+                            if (TextUtils.isEmpty(login)) { Tip.show(act, "先登录再复制"); return; }
+                            copy("https://github.com/" + login);
+                            break;
+                        }
+                        case 3: checkScopes(); break;
+                        case 4: SearchSheet.open(act, "LSPosed 模块", null); break;
+                        case 5: logout(); break;
+                        default: break;
+                    }
+                }
+            });
+            wrap.addView(t);
+            if (i != items.length - 1) {
+                View line = new View(act);
+                line.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(act, 0.6f))));
+                line.setBackgroundColor(Ui.lineColor(act));
+                wrap.addView(line);
+            }
+        }
+        d.setContentView(wrap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
+        }
+        d.show();
+    }
+
+    /** 退出登录（清本机令牌，不动账号）。 */
+    private void logout() {
+        RepoManager.confirm(act, "退出登录？", "只是清掉本机保存的令牌，不影响 GitHub 账号。",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GithubApi.logout(act);
+                        refresh();
+                        Tip.show(act, "已退出登录");
+                    }
+                });
+    }
+
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.softGlass(act, 20f));
+        c.setBackground(Ui.auroraCard(act, 14f));
         int p = Ui.dp(act, 14);
         c.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);

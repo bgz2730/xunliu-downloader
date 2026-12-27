@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aurora Clean 卡片底：纯白 + 14dp 圆角 + 1dp #E8F0F9 细边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="14dp" />
+    <stroke android:width="1dp" android:color="#FFE8F0F9" />
+</shape>

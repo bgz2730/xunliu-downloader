@@ -35,7 +35,7 @@ public final class Theme {
 
     /** {亮色起, 亮色止, 强调色, 辅助色, 背景上, 背景下, 光斑} */
     private static final int[][] LIGHT = {
-            {0xFF7CD3FF, 0xFF2C9AF0, 0xFF2C86E0, 0xFF2FBFA0, 0xFFFFFFFF, 0xFFE9F4FF, 0x3AA9D8FF},
+            {0xFF3E8BFF, 0xFF2F7CF6, 0xFF2F7CF6, 0xFF16A34A, 0xFFFBFDFF, 0xFFF5F9FF, 0x142F7CF6},
             {0xFFC4A7FF, 0xFF6D5DF6, 0xFF6A55EA, 0xFFF472B6, 0xFFFFFFFF, 0xFFF0ECFF, 0x3AC0A9FF},
             {0xFFFFC078, 0xFFF2643C, 0xFFE85C33, 0xFFFFB020, 0xFFFFFDFA, 0xFFFFF0E4, 0x40FFC08A},
             {0xFF7BF2DE, 0xFF11A79C, 0xFF0E9E93, 0xFF35C7E0, 0xFFFAFFFE, 0xFFE6FAF7, 0x3A6FE8DC},
@@ -106,20 +106,20 @@ public final class Theme {
 
     /** 玻璃卡底色：白里透一点主题色，切主题时整页的「色调」变了但不影响可读性。 */
     public static int cardTop(Context c) {
-        return Ui.isDark(c) ? mix(0xFF1E2126, p(c)[2], 0.08f) : mix(0xFFFFFFFF, p(c)[0], 0.035f);
+        return Ui.isDark(c) ? 0xFF161A20 : 0xFFFFFFFF;
     }
 
     public static int cardMid(Context c) {
-        return Ui.isDark(c) ? mix(0xFF17191E, p(c)[2], 0.06f) : 0xEFFFFFFF;
+        return Ui.isDark(c) ? 0xFF161A20 : 0xFFFFFFFF;
     }
 
     public static int cardBottom(Context c) {
-        return Ui.isDark(c) ? mix(0xFF131519, p(c)[2], 0.05f) : mix(0xFFFFFFFF, p(c)[1], 0.02f);
+        return Ui.isDark(c) ? 0xFF161A20 : 0xFFFFFFFF;
     }
 
     /** 弹窗底：几乎不透明，避免下层内容透上来。 */
     public static int windowBg(Context c) {
-        return Ui.isDark(c) ? mix(0xFF0B0B14, p(c)[2], 0.10f) : mix(0xFFF7F8FD, p(c)[0], 0.05f);
+        return Ui.isDark(c) ? 0xFF0E1116 : 0xFFF5F9FF;
     }
 
     /** 新图标 / 启动图里的品牌主色（生成资源时对齐用）。 */

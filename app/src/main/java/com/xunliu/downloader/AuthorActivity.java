@@ -443,8 +443,8 @@ public class AuthorActivity extends AppCompatActivity {
         android.view.ViewGroup g = (android.view.ViewGroup) row;
         for (int i = 0; i < g.getChildCount(); i++) {
             View cell = g.getChildAt(i);
-            cell.setBackground(Ui.subtle(this, 16f));
-            int ph = Ui.dp(this, 10), pv = Ui.dp(this, 10);
+            cell.setBackground(Ui.subtle(this, 12f));   // Aurora Clean：统计改成一行小数字块
+            int ph = Ui.dp(this, 8), pv = Ui.dp(this, 7);
             cell.setPadding(ph, pv, ph, pv);
             android.view.ViewGroup.LayoutParams lp = cell.getLayoutParams();
             if (lp instanceof android.widget.LinearLayout.LayoutParams) {

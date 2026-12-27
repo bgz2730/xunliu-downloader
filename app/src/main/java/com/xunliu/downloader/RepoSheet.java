@@ -801,7 +801,7 @@ public final class RepoSheet {
                 }
                 go.setBackground(upgrading
                         ? Ui.gradient(act, 14f, 0xFFFFC978, 0xFFF08A2C)
-                        : (installable ? Ui.gradient(act, 14f, 0xFF7CD3FF, 0xFF2C9AF0)
+                        : (installable ? Ui.gradient(act, 14f, 0xFF5B93F8, 0xFF3B7BF6)
                         : Ui.subtle(act, 14f)));
                 go.setText(goText);
                 if (upgrading) go.getPaint().setFakeBoldText(true);

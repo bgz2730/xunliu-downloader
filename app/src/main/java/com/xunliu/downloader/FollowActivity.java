@@ -230,7 +230,7 @@ public class FollowActivity extends AppCompatActivity {
             chip.setPadding(Ui.dp(this, 13), Ui.dp(this, 6), Ui.dp(this, 13), Ui.dp(this, 6));
             boolean on = typeFilter.equals(t);
             chip.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(this));
-            chip.setBackground(on ? Ui.gradient(this, 14f, 0xFF7CD3FF, 0xFF2C9AF0)
+            chip.setBackground(on ? Ui.gradient(this, 14f, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.chip(this, 14f));
             if (on) chip.getPaint().setFakeBoldText(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -485,7 +485,7 @@ public class FollowActivity extends AppCompatActivity {
         android.text.SpannableString sp = new android.text.SpannableString(head + "\n" + tail);
         try {
             highlight(sp, head, "已安装 " + ins, Ui.col(this, R.color.success));
-            highlight(sp, head, "可更新 " + upd, 0xFF2C9AF0);
+            highlight(sp, head, "可更新 " + upd, 0xFF3B7BF6);
             highlight(sp, head, "可下载 " + dl, Ui.textSecondary(this));
         } catch (Throwable ignored) {
         }

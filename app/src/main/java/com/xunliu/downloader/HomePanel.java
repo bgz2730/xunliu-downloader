@@ -408,7 +408,7 @@ public final class HomePanel {
             c.setGravity(Gravity.CENTER);
             c.setPadding(Ui.dp(act, 13), Ui.dp(act, 6), Ui.dp(act, 13), Ui.dp(act, 6));
             boolean on = k.equals(followKind);
-            c.setBackground(on ? Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0) : Ui.chip(act, 999f));
+            c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, 999f));
             c.setTextColor(on ? Color.WHITE : Ui.textSecondary(act));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = Ui.dp(act, 7);
@@ -658,7 +658,7 @@ public final class HomePanel {
         } else {
             tag.setText("可下载");
             tag.setTextColor(Color.WHITE);
-            tag.setBackground(Ui.gradient(act, 11f, 0xFF7CD3FF, 0xFF2C9AF0));
+            tag.setBackground(Ui.gradient(act, 11f, 0xFF5B93F8, 0xFF3B7BF6));
         }
         card.addView(tag);
 
@@ -717,7 +717,7 @@ public final class HomePanel {
         c.setGravity(Gravity.CENTER);
         c.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
         boolean on = kind.equals(msgFilter);
-        c.setBackground(on ? Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0) : Ui.chip(act, 999f));
+        c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, 999f));
         c.setTextColor(on ? Color.WHITE : Ui.textSecondary(act));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = Ui.dp(act, 7);

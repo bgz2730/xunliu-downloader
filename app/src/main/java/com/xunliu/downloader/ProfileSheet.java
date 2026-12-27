@@ -240,7 +240,7 @@ final class ProfileSheet {
         letter.setTextColor(0xFFFFFFFF);
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.gradient(box.getContext(), 999f, 0xFF9EC9FF, 0xFF4A8FE0));
+        letter.setBackground(Ui.gradient(box.getContext(), 999f, 0xFFC6DBFF, 0xFF3B7BF6));
         box.addView(letter, new FrameLayout.LayoutParams(-1, -1));
         if (TextUtils.isEmpty(url)) return;
         Bitmap bmp = ImageLoader.cached(url);

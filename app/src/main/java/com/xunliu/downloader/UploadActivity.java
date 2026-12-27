@@ -496,7 +496,7 @@ public class UploadActivity extends AppCompatActivity {
     // ------------------------------------------------------------ 样式
 
     private void styleBtn(View v) {
-        v.setBackground(Ui.gradient(this, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+        v.setBackground(Ui.gradient(this, 16f, 0xFF5B93F8, 0xFF3B7BF6));
     }
 
     private void styleInput(View v) {

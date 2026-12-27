@@ -35,7 +35,7 @@ public final class Theme {
 
     /** {亮色起, 亮色止, 强调色, 辅助色, 背景上, 背景下, 光斑} */
     private static final int[][] LIGHT = {
-            {0xFF3E8BFF, 0xFF2F7CF6, 0xFF2F7CF6, 0xFF16A34A, 0xFFFBFDFF, 0xFFF5F9FF, 0x142F7CF6},
+            {0xFF3E8BFF, 0xFF3B7BF6, 0xFF3B7BF6, 0xFF16A34A, 0xFFFBFDFF, 0xFFF5F9FF, 0x142F7CF6},
             {0xFFC4A7FF, 0xFF6D5DF6, 0xFF6A55EA, 0xFFF472B6, 0xFFFFFFFF, 0xFFF0ECFF, 0x3AC0A9FF},
             {0xFFFFC078, 0xFFF2643C, 0xFFE85C33, 0xFFFFB020, 0xFFFFFDFA, 0xFFFFF0E4, 0x40FFC08A},
             {0xFF7BF2DE, 0xFF11A79C, 0xFF0E9E93, 0xFF35C7E0, 0xFFFAFFFE, 0xFFE6FAF7, 0x3A6FE8DC},
@@ -153,19 +153,18 @@ public final class Theme {
         int id = id(c);
         if (id == 0) return color;
         switch (color) {
-            case 0xFF7CD3FF:
+            case 0xFF5B93F8:
             case 0xFF8EC5FF:
             case 0xFF8FD7FF:
-            case 0xFF9EC9FF:
+            case 0xFFC6DBFF:
             case 0xFFBFE6FF:
             case 0xFFB79BFF:
             case 0xFFC4A7FF:
                 return accentFrom(c);
-            case 0xFF2C9AF0:
+            case 0xFF3B7BF6:
             case 0xFF3C8DF5:
             case 0xFF2C7BE5:
             case 0xFF3AA6EE:
-            case 0xFF4A8FE0:
             case 0xFF4EA8FF:
             case 0xFF7B5CE5:
             case 0xFF7C6BF0:

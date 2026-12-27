@@ -320,7 +320,7 @@ public final class SelfUpdate {
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
         go.getPaint().setFakeBoldText(true);
-        go.setBackground(Ui.gradient(act, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+        go.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         go.setPadding(0, Ui.dp(act, 13), 0, Ui.dp(act, 13));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
         glp.topMargin = Ui.dp(act, 10);

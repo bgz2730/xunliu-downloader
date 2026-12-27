@@ -61,7 +61,7 @@ class DownloadChoice {
         name.setPadding(0, Ui.dp(act, 3), 0, Ui.dp(act, 10));
         box.addView(name);
 
-        box.addView(row(act, "软件内下载", "多线程 + 镜像加速，可断点续传", 0xFF2C9AF0, new View.OnClickListener() {
+        box.addView(row(act, "软件内下载", "多线程 + 镜像加速，可断点续传", 0xFF3B7BF6, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();

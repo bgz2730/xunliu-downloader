@@ -87,7 +87,7 @@ final class RepoManager {
         b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(a, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+            b.setBackground(Ui.gradient(a, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(a));
             b.setBackground(Ui.chip(a, 999f));

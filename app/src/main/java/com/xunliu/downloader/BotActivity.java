@@ -59,7 +59,7 @@ public class BotActivity extends Activity {
         });
 
         View send = findViewById(R.id.send);
-        send.setBackground(Ui.gradient(this, 14f, 0xFF7CD3FF, 0xFF2C9AF0));
+        send.setBackground(Ui.gradient(this, 14f, 0xFF5B93F8, 0xFF3B7BF6));
         send.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -444,7 +444,7 @@ public class BotActivity extends Activity {
         TextView cancel = d.findViewById(R.id.cancelBtn);
         cancel.setBackground(Ui.subtle(this, 15f));
         TextView save = d.findViewById(R.id.saveBtn);
-        save.setBackground(Ui.gradient(this, 15f, 0xFF7CD3FF, 0xFF2C9AF0));
+        save.setBackground(Ui.gradient(this, 15f, 0xFF5B93F8, 0xFF3B7BF6));
 
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -3421,7 +3421,7 @@ public class BotActivity extends Activity {
         tv.setTextSize(13f);
         tv.setLineSpacing(Ui.dp(this, 4), 1f);
         tv.setTextColor(mine ? 0xFFFFFFFF : Ui.textPrimary(this));
-        tv.setBackground(mine ? Ui.gradient(this, 18f, 0xFF7CD3FF, 0xFF2C9AF0)
+        tv.setBackground(mine ? Ui.gradient(this, 18f, 0xFF5B93F8, 0xFF3B7BF6)
                 : Ui.cardSolid(this, 18f));
         int p = Ui.dp(this, 13);
         tv.setPadding(p, Ui.dp(this, 11), p, Ui.dp(this, 11));

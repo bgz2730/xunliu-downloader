@@ -26,8 +26,8 @@ import androidx.core.view.WindowInsetsCompat;
 /** 软件介绍 + 系统更新。 */
 public class AboutActivity extends AppCompatActivity {
 
-    private static final int BTN_FROM = 0xFF7CD3FF;
-    private static final int BTN_TO = 0xFF2C9AF0;
+    private static final int BTN_FROM = 0xFF5B93F8;
+    private static final int BTN_TO = 0xFF3B7BF6;
 
     private DownloadEngine engine;
     private TextView updateStatus;

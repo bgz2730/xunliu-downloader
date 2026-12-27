@@ -60,7 +60,7 @@ final class GithubPane {
 
         avatar = new ImageView(act);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        avatar.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(act, 50), Ui.dp(act, 50));
         alp.rightMargin = Ui.dp(act, 12);
         row.addView(avatar, alp);
@@ -343,7 +343,7 @@ final class GithubPane {
         b.setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 14), Ui.dp(act, 8));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+            b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(act));
             b.setBackground(Ui.chip(act, 999f));
@@ -363,7 +363,7 @@ final class GithubPane {
             accountState.setText(TextUtils.isEmpty(u) ? "已登录" : "@" + u);
             tokenState.setText("令牌已保存 · 正在读取账号信息…");
             avatar.setImageDrawable(null);
-            avatar.setBackground(Ui.gradient(act, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+            avatar.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         }
         load();
     }

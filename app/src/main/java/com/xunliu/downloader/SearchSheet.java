@@ -56,8 +56,8 @@ public final class SearchSheet {
         final LinearLayout suggestBox = d.findViewById(R.id.searchSuggest);
         final HorizontalScrollView suggestScroll = d.findViewById(R.id.searchSuggestScroll);
 
-        input.setBackground(Ui.subtle(act, 14f));
-        go.setBackground(Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        input.setBackground(Ui.subtle(act, 999f));
+        go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
 
         title.setText("搜索 · " + query);
         sub.setText("正在找…");
@@ -547,7 +547,7 @@ public final class SearchSheet {
             boolean on = modes[i][0].equals(sort[0]);
             c.setText(modes[i][1]);
             c.setAlpha(1f);
-            c.setBackground(on ? Ui.gradient(act, 999f, 0xFF7CD3FF, 0xFF2C9AF0)
+            c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.softGlass(act, 999f));
             c.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(act));
             c.getPaint().setFakeBoldText(on);

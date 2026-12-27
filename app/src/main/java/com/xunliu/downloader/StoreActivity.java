@@ -34,8 +34,8 @@ import java.util.List;
 /** GitHub 商店：搜仓库 → 挑 Release 安装包 → 站内直接下载，全部不跳浏览器。 */
 public class StoreActivity extends AppCompatActivity implements DownloadEngine.Listener {
 
-    private static final int BTN_FROM = 0xFF7CD3FF;
-    private static final int BTN_TO = 0xFF2C9AF0;
+    private static final int BTN_FROM = 0xFF5B93F8;
+    private static final int BTN_TO = 0xFF3B7BF6;
 
     private DownloadEngine engine;
     private StoreAdapter adapter;

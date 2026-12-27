@@ -254,7 +254,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 set(h.catTag, catText);
                 if ("flag".equals(catId)) {
                     h.catTag.setTextColor(0xFFFFFFFF);
-                    h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFF2F7CF6, 0xFF2F7CF6));
+                    h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFF3B7BF6, 0xFF3B7BF6));
                 } else {
                     h.catTag.setTextColor(Ui.textTertiary(ctx));
                     h.catTag.setBackground(Ui.subtle(ctx, 8f));

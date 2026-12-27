@@ -444,7 +444,7 @@ public class MsgActivity extends AppCompatActivity {
             boolean on = e.getKey().equals(filter);
             TextView v = e.getValue();
             v.setBackground(on
-                    ? Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF2C9AF0)
+                    ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.subtle(this, 999f));
             v.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(this));
             v.getPaint().setFakeBoldText(on);
@@ -461,7 +461,7 @@ public class MsgActivity extends AppCompatActivity {
         letter.setTextColor(0xFFFFFFFF);
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.gradient(this, 999f, 0xFF9EC9FF, 0xFF4A8FE0));
+        letter.setBackground(Ui.gradient(this, 999f, 0xFFC6DBFF, 0xFF3B7BF6));
         box.addView(letter, new android.widget.FrameLayout.LayoutParams(-1, -1));
         if (TextUtils.isEmpty(url)) return;
         android.graphics.Bitmap bmp = ImageLoader.cached(url);
@@ -571,8 +571,8 @@ public class MsgActivity extends AppCompatActivity {
             from = 0xFFB6C4DA;
             to = 0xFF8B9AAF;
         } else {
-            from = 0xFF7CD3FF;
-            to = 0xFF2C9AF0;
+            from = 0xFF5B93F8;
+            to = 0xFF3B7BF6;
         }
         badge.setBackground(Ui.gradient(this, 8f, from, to));
         badge.setTextColor(0xFFFFFFFF);

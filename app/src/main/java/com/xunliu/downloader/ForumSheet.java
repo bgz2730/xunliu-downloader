@@ -133,7 +133,7 @@ public final class ForumSheet {
         newBtn.setTextSize(11f);
         newBtn.setTextColor(Color.WHITE);
         newBtn.setPadding(Ui.dp(a, 12), Ui.dp(a, 7), Ui.dp(a, 12), Ui.dp(a, 7));
-        newBtn.setBackground(Ui.gradient(a, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        newBtn.setBackground(Ui.gradient(a, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         Anim.press(newBtn, 0.94f);
         tools.addView(newBtn);
 
@@ -172,7 +172,7 @@ public final class ForumSheet {
         send.setTextColor(Color.WHITE);
         send.setGravity(Gravity.CENTER);
         send.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
-        send.setBackground(Ui.gradient(a, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+        send.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams snd = new LinearLayout.LayoutParams(-2, -2);
         snd.leftMargin = Ui.dp(a, 8);
         composer.addView(send, snd);
@@ -508,7 +508,7 @@ public final class ForumSheet {
         b.setTextIsSelectable(true);
         if (mine) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(a, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+            b.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textPrimary(a));
             b.setBackground(Ui.subtle(a, 16f));
@@ -630,7 +630,7 @@ public final class ForumSheet {
         go.setTextSize(12.5f);
         go.setTextColor(Color.WHITE);
         go.setGravity(Gravity.CENTER);
-        go.setBackground(Ui.gradient(a, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+        go.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
         glp.topMargin = Ui.dp(a, 12);
         box.addView(go, glp);

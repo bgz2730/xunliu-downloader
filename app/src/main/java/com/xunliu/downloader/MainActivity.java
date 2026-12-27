@@ -53,8 +53,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private static final int ACCENT = 0xFF4EA8FF;
 
-    private static final int BTN_FROM = 0xFF7CD3FF;
-    private static final int BTN_TO = 0xFF2C9AF0;
+    private static final int BTN_FROM = 0xFF5B93F8;
+    private static final int BTN_TO = 0xFF3B7BF6;
 
     private DownloadEngine engine;
     private TaskAdapter adapter;
@@ -584,7 +584,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ball.setTextColor(0xFFFFFFFF);
         ball.getPaint().setFakeBoldText(true);
         ball.setGravity(Gravity.CENTER);
-        ball.setBackground(Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        ball.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         ball.setElevation(dp(8));
         int side = dp(46);
         final android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(side, side);
@@ -770,7 +770,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         findViewById(R.id.btnRefresh).setBackground(Ui.subtle(this, 12f));
         TextView botEntry = findViewById(R.id.botEntry);
         // 机器人入口做成渐变胶囊：一眼能看到，也不抢内容
-        botEntry.setBackground(Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF7C6BF0));
+        botEntry.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF7C6BF0));
         botEntry.setTextColor(0xFFFFFFFF);
         botEntry.getPaint().setFakeBoldText(true);
         botEntry.setPadding(Ui.dp(this, 13), Ui.dp(this, 7), Ui.dp(this, 13), Ui.dp(this, 7));

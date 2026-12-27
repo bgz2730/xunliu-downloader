@@ -74,7 +74,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         final EditText tokenInput = findViewById(R.id.tokenInput);
         tokenInput.setBackground(Ui.subtle(this, 14f));
         final TextView loginBtn = findViewById(R.id.loginBtn);
-        loginBtn.setBackground(Ui.gradient(this, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
+        loginBtn.setBackground(Ui.gradient(this, 16f, 0xFF5B93F8, 0xFF3B7BF6));
         final TextView loginState = findViewById(R.id.loginState);
 
         findViewById(R.id.btnHomepage).setBackground(Ui.subtle(this, 14f));
@@ -278,7 +278,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         for (int i = 0; i < tabRow.getChildCount(); i++) {
             TextView chip = (TextView) tabRow.getChildAt(i);
             boolean on = String.valueOf(chip.getTag()).equals(tab);
-            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF2C9AF0)
+            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.subtle(this, 999f));
             chip.setTextColor(on ? android.graphics.Color.WHITE : Ui.textSecondary(this));
             chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);

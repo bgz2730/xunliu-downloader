@@ -94,7 +94,7 @@ final class MenuSheet {
         okView.setTextSize(12.5f);
         okView.setGravity(Gravity.CENTER);
         okView.setTextColor(0xFFFFFFFF);
-        okView.setBackground(Ui.gradient(act, 14f, 0xFF7CD3FF, 0xFF2C9AF0));
+        okView.setBackground(Ui.gradient(act, 14f, 0xFF5B93F8, 0xFF3B7BF6));
         okView.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
         okView.getPaint().setFakeBoldText(true);
         btns.addView(okView, new LinearLayout.LayoutParams(0,
@@ -372,7 +372,7 @@ final class MenuSheet {
         ok.setTextSize(12.5f);
         ok.setGravity(Gravity.CENTER);
         ok.setTextColor(0xFFFFFFFF);
-        ok.setBackground(Ui.gradient(act, 14f, 0xFF7CD3FF, 0xFF2C9AF0));
+        ok.setBackground(Ui.gradient(act, 14f, 0xFF5B93F8, 0xFF3B7BF6));
         ok.getPaint().setFakeBoldText(true);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

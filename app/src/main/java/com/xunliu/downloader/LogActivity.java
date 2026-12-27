@@ -268,7 +268,7 @@ public class LogActivity extends AppCompatActivity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         t.setTextColor(primary ? 0xFFFFFFFF : Ui.textSecondary(this));
-        t.setBackground(primary ? Ui.gradient(this, 12f, 0xFF7CD3FF, 0xFF2C9AF0) : Ui.subtle(this, 12f));
+        t.setBackground(primary ? Ui.gradient(this, 12f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.subtle(this, 12f));
         t.setOnClickListener(l);
         return t;
     }

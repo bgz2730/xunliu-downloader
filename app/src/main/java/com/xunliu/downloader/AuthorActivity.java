@@ -316,7 +316,7 @@ public class AuthorActivity extends AppCompatActivity {
             TextView chip = (TextView) row.getChildAt(i);
             String t = String.valueOf(chip.getTag());
             boolean on = t.equals(typeFilter);
-            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF2C9AF0)
+            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.subtle(this, 999f));
             chip.setTextColor(on ? android.graphics.Color.WHITE : Ui.textSecondary(this));
             chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);

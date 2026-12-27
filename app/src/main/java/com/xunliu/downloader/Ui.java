@@ -1,6 +1,7 @@
 package com.xunliu.downloader;
 
 import android.content.Context;
+import android.view.View;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -255,6 +256,16 @@ public final class Ui {
     /** 分组卡内的行分割线颜色。 */
     public static int lineColor(Context c) {
         return isDark(c) ? 0xFF232830 : 0xFFE4ECF2;
+    }
+
+
+    /** 玻璃卡内的 1dp 行分割线（目标稿 .ac+.ac{border-top:1px solid var(--line)}）。 */
+    public static View hairline(final Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(lineColor(c));
+        v.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 1f)));
+        return v;
     }
 
     /** 页面底色（Aurora Clean #F5F9FF）。 */

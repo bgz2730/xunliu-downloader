@@ -68,6 +68,7 @@ public class MsgActivity extends AppCompatActivity {
         // 目标稿：整个列表是一张玻璃卡，行与行之间靠留白和分割线，不再「一行一张卡」
         list.setBackgroundResource(R.drawable.bg_glass_card);
         list.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        list.setClipToPadding(false);
         empty = findViewById(R.id.empty);
         summary = findViewById(R.id.summary);
         chipRow = findViewById(R.id.msgChips);
@@ -247,6 +248,7 @@ public class MsgActivity extends AppCompatActivity {
         for (final Msgs.M m : items) {
             View r = Msgs.AUTHOR.equals(m.kind) ? authorCard(m) : row(m, fmt);
             if (i < 8) Anim.riseIn(r, 35L * i);
+            if (i > 0) list.addView(Ui.hairline(this));
             list.addView(r);
             i++;
         }

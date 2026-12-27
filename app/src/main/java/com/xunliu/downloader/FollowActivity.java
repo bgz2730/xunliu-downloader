@@ -64,6 +64,7 @@ public class FollowActivity extends AppCompatActivity {
         // 目标稿：整个列表是一张玻璃卡，行与行之间靠留白和分割线，不再「一行一张卡」
         list.setBackgroundResource(R.drawable.bg_glass_card);
         list.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        list.setClipToPadding(false);
         filters = findViewById(R.id.filters);
         empty = findViewById(R.id.empty);
         summary = findViewById(R.id.summary);
@@ -460,6 +461,7 @@ public class FollowActivity extends AppCompatActivity {
             View r = row(it);
             // 错峰浮入：一屏关注一次性「啪」地出现太生硬
             if (firstPaint && i < 8) Anim.riseIn(r, 35L * i);
+            if (i > 0) list.addView(Ui.hairline(this));   // 目标稿：卡内行之间一条 1dp 细线
             list.addView(r);
             i++;
         }

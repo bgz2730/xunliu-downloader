@@ -53,9 +53,41 @@ public final class Ver {
         }
     }
 
+    /**
+     * 展示用版本名。三种情况分开处理（2.16.11）：
+     *  · 正常 semver（v1.4.2 / 1.4.2-beta）→ "v" + 数字段，去掉重复的 v（vv3.3.2 → v3.3.2）；
+     *  · 非 semver tag（beta / nightly / latest）→ 原样展示，不再硬加 v 变成「vbeta」；
+     *  · 纯数字 tag（1000004 这种构建号）→ 不当版本名，写成「构建 1000004」。
+     */
     public static String pretty(String tag) {
+        if (tag == null) return "";
+        String raw = tag.trim();
+        if (raw.isEmpty()) return "";
+        String v = of(raw);
+        if (v.isEmpty()) return raw.replaceFirst("^[vV]+", "");
+        // 纯数字：大概率是 versionCode / 构建号，不要伪装成 1.0.1 这种版本名
+        if (v.matches("\\d{4,}")) return "构建 " + v;
+        return "v" + v;
+    }
+
+    /**
+     * 拼「vX」用的裸数字：v3.3.2 → 3.3.2，vv3.3.2 → 3.3.2（不会拼出 vv）；
+     * 非 semver（beta / nightly）原样返回去掉前置 v 的文本。
+     */
+    public static String strip(String tag) {
+        if (tag == null) return "";
+        String raw = tag.trim();
+        if (raw.isEmpty()) return "";
+        String v = of(raw);
+        if (v.isEmpty()) return raw.replaceFirst("^[vV]+", "");
+        if (v.matches("\\d{4,}")) return v;
+        return v;
+    }
+
+    /** 是否像 semver（至少两段数字）：用来决定「可更新」胶囊要不要展示具体版本。 */
+    public static boolean isSemver(String tag) {
         String v = of(tag);
-        return v.isEmpty() ? (tag == null ? "" : tag) : "v" + v;
+        return v.matches("\\d+(\\.\\d+)+");
     }
 
     public static String lower(String s) {

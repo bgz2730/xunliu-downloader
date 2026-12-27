@@ -149,6 +149,7 @@ public final class Msgs {
     public static boolean addChat(Context c, String repoFull, String speaker, String avatar,
                                   String topic, String body, String link, long when) {
         if (body == null) body = "";
+        body = Html.plain(body);          // 2.16.11：<img>/<a> 等标签不再裸露，图片写成「[图片]」
         body = body.replace("\r", "").trim();
         if (body.length() > 320) body = body.substring(0, 320) + "…";
         if (body.isEmpty()) body = "（只有图片/附件）";

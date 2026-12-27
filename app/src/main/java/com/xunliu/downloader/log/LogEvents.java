@@ -269,6 +269,13 @@ public final class LogEvents {
     public static final String UPDATE_CHECK = "update.check";
 
     // ------------------------------------------------ 自更新（2.16.9 细分为一套）
+    /** 前台自动检查（启动 / 切回前台触发；60 秒短冷却，不受 12 小时节流限制）。 */
+    public static final String UPDATE_AUTO_CHECK = "update.auto.check";
+    /** 真正把弹窗摆出来了（区分「查到但被忽略」与「弹了」）。 */
+    public static final String UPDATE_POPUP_SHOW = "update.popup.show";
+    /** 用户在弹窗里勾了「忽略本次更新」并关闭。 */
+    public static final String UPDATE_POPUP_IGNORE = "update.popup.ignore";
+
     /** 开始查一次更新（本地时间戳、manual、绑定仓库）。 */
     public static final String UPDATE_CHECK_START = "update.check.start";
     /** 查完：耗时、远端/本地版本、versionCode、结果（found/none/fail）。 */

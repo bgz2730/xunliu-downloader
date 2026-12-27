@@ -393,8 +393,8 @@ public class MsgActivity extends AppCompatActivity {
 
     /** 当前自动检查节奏，写清楚别让人猜。 */
     private String watchText() {
-        long gap = UpdateWatch.intervalMs(this) / 1000L;
-        return gap <= 5 ? "每 " + gap + " 秒自动检查" : "每 " + (gap / 60) + " 分钟自动检查";
+        // 2.16.11：59 秒以前会被算成「每 0 分钟」，这里交给 Fmt 统一处理
+        return Fmt.everyGap(UpdateWatch.intervalMs(this));
     }
 
     /** 分类胶囊：全部 / 新版本 / 可更新 / 系统，带条数。 */

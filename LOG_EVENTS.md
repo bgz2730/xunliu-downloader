@@ -1653,3 +1653,31 @@ blind / probed    目标线路是否在测速覆盖范围内
 - 校验失败会先删文件再报错，`update.verify.ok:0` 配 `update.download.fail` 不出现（下载本身是成功的，失败在校验）。
 - `update.verify` 的 `hash_ok` 在「正文没写 sha256」时恒为 `1`，但 `hash` 与 `hash_expect` 都是空串 —— 一看就知道没校验过，不是校验通过。
 - 自动检查失败（超时/限流/离线）只落 `update.fail`，**不弹任何界面**，30 分钟后再试。
+
+## 二之二十五、2.16.11：自更新「叫醒」与弹窗自证（在二之二十四之上只加 3 个事件）
+
+2.16.9 那套有个坑：自动检查被 `12 小时` 节流挡着，`update.prompt` 又只在「真正弹了」时记，
+结果日志里分不清「没查」「查了没新版」「查了有新版但被节流/被跳过吞掉」。这一版把链路拆开记账：
+
+### 1. 新增事件
+
+| 事件 | msg | d 字段 |
+| --- | --- | --- |
+| `update.auto.check` | 自动检查触发（启动 / 切回前台） | `repo`、`local`、`local_vc`、`gap_ms`（距上次成功检查多少毫秒）、`auto_on`（1=设置里开着自动检查） |
+| `update.popup.show` | 更新弹窗已展示 | `remote`、`local`、`local_vc`、`remote_vc`、`size`、`has_asset`（1=有 APK 资产，0=只能去 Release 页）、`how`（`auto`/`manual`） |
+| `update.popup.ignore` | 用户勾了「忽略本次更新」 | `remote`、`remote_vc`、`how`（`later`/`install`/`github`：从哪个出口写的忽略） |
+
+### 2. 与旧事件的关系（兼容约定）
+
+- `update.prompt` 仍然保留、仍然会写（值是同一时刻的同一批字段），`update.popup.show` 是它的**同义加强版**：
+  多了 `how` 与 `has_asset`。老脚本读 `update.prompt` 不受影响；新脚本建议读 `update.popup.show`。
+- `update.skip` 仍表示「用户点了跳过此版本」；`update.popup.ignore` 表示「勾了复选框后从任意出口离开」。
+  两者都会写 `skip_vc`，但语义不同：前者是一次点击，后者是一次「以后别再提」的承诺。
+- 判定「这个版本还要不要弹」的口径：`remote.versionCode <= skip_vc` → 不弹；`> skip_vc` → 自动清掉忽略并重新弹。
+
+### 3. 怎么用这三条自证「为什么没弹」
+
+1. 有 `update.auto.check`、无 `update.check.start` → 被 60 秒冷却挡住（连着切前后台），不是网络问题。
+2. 有 `update.check.end` 且 `newer:0` → 真的没有新版（看 `remote`/`remote_vc` 对不对）。
+3. 有 `update.check.end` 且 `newer:1`、无 `update.popup.show` → 被 `skip_vc` 忽略（对照最近一条 `update.popup.ignore`）。
+4. 有 `update.popup.show` → 弹窗确实出现了；此后没下载就说明用户在界面上没点。

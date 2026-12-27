@@ -106,6 +106,14 @@ public class App extends Application {
         // 线路预热 / 接口 Context / root 自检：都放在启动这一下，后面点下载不用等
         try {
             GithubApi.init(this);
+            // 2.16.11：自带仓库的包名映射。不修这条，关注/消息里本软件永远显示「本机未安装」——
+            // PkgIndex 是靠「下过这个仓库的包」或「源码里读 applicationId」建索引的，自己的包它读不到。
+            try {
+                if (!PkgIndex.has(this, AppConfig.SELF_REPO)) {
+                    PkgIndex.set(this, AppConfig.SELF_REPO, getPackageName(), "自带");
+                }
+            } catch (Throwable ignored) {
+            }
             RepoVer.attach(this);   // 恢复「这些仓库没有 Release」的结论，搜索时直接跳过
             Mirrors.warm(this);
             Root.autoCheck(this, null);

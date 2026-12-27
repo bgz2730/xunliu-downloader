@@ -27,6 +27,10 @@ final class GithubPane {
     private LinearLayout repoBox;
     private TextView accountState;
     private TextView tokenState;
+    /** 顶部统计：@login · 公开仓库 N 个 · 关注者 M 个。N 用列表实际条数，避免「2 个」却列了 3 个。 */
+    private String statLogin = "";
+    private int statRepos = -1;
+    private int statFollowers = -1;
     private ImageView avatar;
 
     GithubPane(Activity act) {
@@ -357,14 +361,14 @@ final class GithubPane {
                         JSONObject o = new JSONObject(body);
                         final String login = o.optString("login");
                         final String url = o.optString("avatar_url");
-                        final int repos = o.optInt("public_repos");
                         final int followers = o.optInt("followers");
                         act.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
                                 accountState.setText("@" + login);
-                                tokenState.setText("公开仓库 " + repos + " 个 · 关注者 " + followers
-                                        + " · 额度 5000 次/小时");
+                                statLogin = login;
+                                statFollowers = followers;
+                                paintStat();
                                 ImageLoader.load(url, new ImageLoader.Callback() {
                                     @Override
                                     public void onLoaded(Bitmap bmp) {
@@ -402,6 +406,17 @@ final class GithubPane {
                 });
     }
 
+    /** 把账号 + 数量合成一行；数字还没到就先写「正在读取」。 */
+    private void paintStat() {
+        if (tokenState == null) return;
+        String who = TextUtils.isEmpty(statLogin) ? "已登录" : "@" + statLogin;
+        StringBuilder sb = new StringBuilder(who);
+        if (statRepos >= 0) sb.append(" · 公开仓库 ").append(statRepos).append(" 个");
+        if (statFollowers >= 0) sb.append(" · 关注者 ").append(statFollowers).append(" 个");
+        sb.append(" · 额度 5000 次/小时");
+        tokenState.setText(sb.toString());
+    }
+
     private void fillRepos(String body, String error) {
         if (repoBox == null) return;
         repoBox.removeAllViews();
@@ -411,6 +426,8 @@ final class GithubPane {
         }
         try {
             JSONArray arr = new JSONArray(body);
+            statRepos = arr.length();      // 顶部数字跟列表走，不再用 public_repos 这个另一口径
+            paintStat();
             if (arr.length() == 0) {
                 repoBox.addView(hint("还没有仓库，去 GitHub 页面上传一个吧"));
                 return;
@@ -418,7 +435,7 @@ final class GithubPane {
             for (int i = 0; i < arr.length(); i++) {
                 final JSONObject o = arr.getJSONObject(i);
                 final String full = o.optString("full_name");
-                final String desc = o.optString("description");
+                final String desc = Js.clean(o.optString("description"));   // 2.16.11: JSON null 不再显示字面量 null
                 final int stars = o.optInt("stargazers_count");
                 LinearLayout r = new LinearLayout(act);
                 r.setOrientation(LinearLayout.HORIZONTAL);
@@ -442,9 +459,9 @@ final class GithubPane {
                 n.setSingleLine(true);
                 n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 t.addView(n);
-                if (!TextUtils.isEmpty(desc)) {
+                {
                     TextView d = new TextView(act);
-                    d.setText(desc);
+                    d.setText(TextUtils.isEmpty(desc) ? "无描述" : desc);
                     d.setTextSize(9.5f);
                     d.setTextColor(Ui.textTertiary(act));
                     d.setSingleLine(true);

@@ -353,7 +353,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         bar.setGravity(Gravity.CENTER_HORIZONTAL);
 
         clockView = new TextView(this);
-        clockView.setTextSize(30f);
+        clockView.setTextSize(22f);        // 2.16.11：30sp 太占地方，压到 22sp 让推荐列表进首屏
         clockView.setTextColor(Ui.textPrimary(this));
         clockView.setGravity(Gravity.CENTER);
         clockView.getPaint().setFakeBoldText(true);
@@ -365,7 +365,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         line.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        llp.topMargin = dp(6);
+        llp.topMargin = dp(2);
         bar.addView(line, llp);
 
         dateView = new TextView(this);
@@ -377,7 +377,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         weatherChip.setTextSize(11.5f);
         weatherChip.setTextColor(Ui.textSecondary(this));
         weatherChip.setBackground(Ui.chip(this, 999f));
-        weatherChip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        weatherChip.setPadding(dp(10), dp(3), dp(10), dp(3));
         weatherChip.setText("天气加载中…");
         weatherChip.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -402,14 +402,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         homeCard = cardBox;
         cardBox.setOrientation(LinearLayout.VERTICAL);
         cardBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        cardBox.setBackground(Ui.cardSolid(this, 24f));
-        int cp = dp(16);
-        cardBox.setPadding(cp, dp(14), cp, dp(14));
+        cardBox.setBackground(Ui.cardSolid(this, 20f));
+        int cp = dp(14);
+        cardBox.setPadding(cp, dp(8), cp, dp(8));   // 上下各 8dp：整张卡从 ~110dp 收到 ~70dp
         cardBox.addView(bar);
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.bottomMargin = dp(12);
+        blp.bottomMargin = dp(8);
         box.addView(cardBox, 0, blp);
 
         updateClock();
@@ -2540,6 +2540,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             r.sw = new androidx.appcompat.widget.SwitchCompat(this);
             r.sw.setClickable(false);
             r.sw.setFocusable(false);
+            // 统一极光蓝：轨道/滑块都跟着强调色，避免系统默认的绿色在浅色冰蓝里很跳
+            int accent = Ui.col(this, R.color.accent);
+            r.sw.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+            r.sw.setTrackTintList(android.content.res.ColorStateList.valueOf(
+                    0x337CD3FF | (accent & 0xFF000000)));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
             slp.leftMargin = dp(8);
             r.root.addView(r.sw, slp);

@@ -24,6 +24,21 @@ public final class Fmt {
         return size(bps) + "/s";
     }
 
+    /**
+     * 自动检查间隔的人话（2.16.11）：59 秒不会再显示成「每 0 分钟」。
+     * ms ≤ 0 或「关闭」→「仅手动」；不足 1 分钟 →「每 N 秒」；其余按分钟并向上取整。
+     */
+    public static String everyGap(long ms) {
+        long s = Math.max(0, ms) / 1000L;
+        if (s <= 0) return "仅手动";
+        if (s < 60) return "每 " + s + " 秒自动检查";
+        long m = (s + 59) / 60;      // 向上取整：61 秒说「每 2 分钟」，不说「每 1 分钟」
+        if (m < 60) return "每 " + m + " 分钟自动检查";
+        long h = (m + 59) / 60;
+        if (h < 24) return "每 " + h + " 小时自动检查";
+        return "每 " + (h / 24) + " 天自动检查";
+    }
+
     /** 数字用「千 / 万 / 亿」展示：1234 -> 1.2千，25400 -> 2.5万。 */
     public static String count(long n) {
         if (n < 0) n = 0;

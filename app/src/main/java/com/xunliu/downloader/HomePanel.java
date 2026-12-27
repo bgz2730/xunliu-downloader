@@ -458,7 +458,7 @@ public final class HomePanel {
         for (Follows.Item it : items) {
             if (!"全部".equals(followKind) && !followKindOf(it).equals(followKind)) continue;
             boolean ios = "IPA".equals(followKindOf(it));
-            String remote = it.remote();
+            String remote = Ver.strip(it.remote());
             Detect.Result det = ios ? null : Detect.of(act, it.repo(), it, remote);
             if (hideIns && !ios && det != null && det.exists()) continue;
             boolean up = ios
@@ -507,7 +507,7 @@ public final class HomePanel {
 
     /** 本机装的比远端旧 → 可更新。 */
     private boolean canUp(Follows.Item it) {
-        String remote = it.remote();
+        String remote = Ver.strip(it.remote());
         if (TextUtils.isEmpty(remote)) return false;
         if ("IPA".equals(followKindOf(it))) {
             return !TextUtils.isEmpty(it.tag) && Ver.cmp(remote, it.tag) > 0;
@@ -602,7 +602,7 @@ public final class HomePanel {
         String kind = followKindOf(it);
         boolean ios = row.ios;
         Detect.Result det = row.det == null ? new Detect.Result() : row.det;
-        String remote = it.remote();
+        String remote = Ver.strip(it.remote());
         boolean canUpdate = row.up;
         boolean iosNewer = ios && !TextUtils.isEmpty(remote) && !TextUtils.isEmpty(it.tag)
                 && Ver.cmp(remote, it.tag) > 0;
@@ -637,7 +637,7 @@ public final class HomePanel {
         tag.setPadding(tp, Ui.dp(act, 5), tp, Ui.dp(act, 5));
         tag.setTextSize(9.5f);
         if (canUpdate) {
-            tag.setText("可更新 v" + det.ver + "→v" + remote);
+            tag.setText("可更新");
             tag.setTextColor(Color.WHITE);
             tag.setBackground(Ui.gradient(act, 11f, 0xFF8CEBA1, 0xFF35C86E));
             tag.getPaint().setFakeBoldText(true);
@@ -996,7 +996,7 @@ public final class HomePanel {
     }
 
     private String watchText() {
-        long gap = UpdateWatch.intervalMs(act) / 1000L;
-        return gap <= 5 ? "每 " + gap + " 秒自动检查" : "每 " + (gap / 60) + " 分钟自动检查";
+        // 2.16.11：59 秒以前会被算成「每 0 分钟」，这里交给 Fmt 统一处理
+        return Fmt.everyGap(UpdateWatch.intervalMs(act));
     }
 }

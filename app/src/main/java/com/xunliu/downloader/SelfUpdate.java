@@ -54,8 +54,17 @@ public final class SelfUpdate {
     }
 
     private static final String PREF = "xunliu_self_update";
-    /** 自动检查的最小间隔：12 小时（2.16.9 由 6 小时放宽，日志里 6 小时一次纯属白查）。 */
+    /**
+     * 后台静默检查的最小间隔：12 小时。**只用于「不想打扰」的场景**（due()），
+     * 前台自动弹窗不再受它限制 —— 见 {@link #QUICK_GAP_MS}。
+     */
     private static final long AUTO_GAP_MS = 12 * 3600_000L;
+    /**
+     * 前台自动检查的短冷却：60 秒（2.16.11）。
+     * 启动 / 切回前台都会真查一次；查到新版就弹。用户没勾「忽略」就关掉时，
+     * 60 秒后再进前台还会继续弹，直到他勾了忽略或装了新版。
+     */
+    private static final long QUICK_GAP_MS = 60_000L;
     /** 查失败后多久再试：30 分钟（避免每 12 小时一次全砸在断网点上）。 */
     private static final long FAIL_GAP_MS = 30 * 60_000L;
     /** 手动检查的最短间隔：800ms（连点合并，不弹一串 toast）。 */
@@ -69,6 +78,8 @@ public final class SelfUpdate {
     private static boolean checking = false;
     private static boolean showing = false;
     private static long manualAt = 0;
+    /** 上一次前台自动检查的时间（只用内存，杀进程后重新开始，正好符合「重进必弹」）。 */
+    private static long autoAt = 0;
 
     /** 正在盯的那条更新下载任务（同一个包不会盯两条）。 */
     private static String watchTaskId = "";
@@ -92,13 +103,40 @@ public final class SelfUpdate {
         sp(c).edit().putBoolean("auto", on).apply();
     }
 
-    /** 用户「跳过此版本」记住的版本号；同一个版本不再自动弹。 */
+    /** 用户「跳过此版本」记住的版本名（旧字段，保留兼容；新逻辑只看 skip_vc）。 */
     public static String skipped(Context c) {
         return sp(c).getString("skip", "");
     }
 
     public static void setSkipped(Context c, String versionName) {
         sp(c).edit().putString("skip", versionName == null ? "" : versionName.trim()).apply();
+    }
+
+    /** 被忽略的 versionCode（0 = 没忽略任何版本）。 */
+    public static int ignoredVersionCode(Context c) {
+        return sp(c).getInt("skip_vc", 0);
+    }
+
+    /** 勾了「忽略本次更新」：同时记 versionCode 与版本名，旧字段也写，兼容上一版数据。 */
+    public static void setIgnored(Context c, int versionCode, String versionName) {
+        sp(c).edit()
+                .putInt("skip_vc", Math.max(0, versionCode))
+                .putString("skip", versionName == null ? "" : versionName.trim())
+                .apply();
+    }
+
+    public static void clearIgnored(Context c) {
+        sp(c).edit().remove("skip_vc").putString("skip", "").apply();
+    }
+
+    /** 这个版本是不是已经被「忽略本次更新」挡掉了（远端 ≤ 被忽略的 versionCode 就算同版本或更旧）。 */
+    private static boolean ignored(Context c, UpdateChecker.Info info) {
+        if (info == null) return false;
+        int vc = ignoredVersionCode(c);
+        if (vc > 0 && info.versionCode > 0) return info.versionCode <= vc;
+        String name = sp(c).getString("skip", "");
+        return info.versionName != null && !name.isEmpty()
+                && info.versionName.equalsIgnoreCase(name);
     }
 
     /** 上次检查的时间戳（成功/失败都记，给 due() 判节流）。 */
@@ -133,10 +171,18 @@ public final class SelfUpdate {
 
     // ------------------------------------------------------------ 两个入口
 
-    /** 自动检查：到点才查，有新版且没被跳过才弹窗；全程静默，不打扰。 */
+    /**
+     * 前台自动检查（启动 / 切回前台）：**不受 12 小时节流限制**，只受 60 秒短冷却。
+     * 查到新版就弹窗 —— 这正是「发布新版后旧版本一进前台就提醒」的那条路。
+     * 开关关掉（autoOn=false）时整条静默，手动「检查更新」仍可用。
+     */
     public static void auto(final Activity act) {
         if (act == null || act.isFinishing()) return;
-        if (!due(act) || checking || showing) return;
+        if (act.isDestroyed()) return;
+        if (!autoOn(act) || checking || showing) return;
+        long now = System.currentTimeMillis();
+        if (now - autoAt < QUICK_GAP_MS) return;   // 同一次前台会话里最多 60 秒查一次
+        autoAt = now;
         run(act, false, null);
     }
 
@@ -162,6 +208,7 @@ public final class SelfUpdate {
         final String repo = UpdateChecker.repo(app);
         final long t0 = System.currentTimeMillis();
         logCheckStart(app, repo, manual);
+        if (!manual) logAutoCheck(app, repo);
         UpdateChecker.check(app, new UpdateChecker.Callback() {
             @Override
             public void onResult(final UpdateChecker.Info info, final String error) {
@@ -190,9 +237,11 @@ public final class SelfUpdate {
                     if (manual) Tip.show(act, "已是最新版本 v" + AppConfig.VERSION_NAME);
                     return;
                 }
-                if (!manual && info.versionName != null
-                        && info.versionName.equalsIgnoreCase(skipped(app))) {
-                    return;   // 用户主动跳过过这个版本
+                if (!manual) {
+                    // 更高的版本出现 → 自动解禁（忽略只针对那一个版本）
+                    int vc = ignoredVersionCode(app);
+                    if (vc > 0 && info.versionCode > vc) clearIgnored(app);
+                    if (ignored(app, info)) return;   // 这个版本用户勾过「忽略本次更新」
                 }
                 show(act, info);
             }
@@ -253,6 +302,18 @@ public final class SelfUpdate {
             card.addView(body, blp);
         }
 
+        // 复选框：默认不勾。「忽略本次更新」只作用于这一个版本，换更高的版本会自己解禁。
+        final android.widget.CheckBox ignore = new android.widget.CheckBox(act);
+        ignore.setText("忽略本次更新（此版本不再提醒）");
+        ignore.setTextSize(11.5f);
+        ignore.setTextColor(Ui.textSecondary(act));
+        ignore.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                Ui.col(act, R.color.accent)));
+        ignore.setChecked(false);
+        LinearLayout.LayoutParams iglp = new LinearLayout.LayoutParams(-1, -2);
+        iglp.topMargin = Ui.dp(act, 12);
+        card.addView(ignore, iglp);
+
         final TextView go = new TextView(act);
         go.setText(info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新");
         go.setTextSize(13.5f);
@@ -262,7 +323,7 @@ public final class SelfUpdate {
         go.setBackground(Ui.gradient(act, 16f, 0xFF7CD3FF, 0xFF2C9AF0));
         go.setPadding(0, Ui.dp(act, 13), 0, Ui.dp(act, 13));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
-        glp.topMargin = Ui.dp(act, 16);
+        glp.topMargin = Ui.dp(act, 10);
         card.addView(go, glp);
 
         LinearLayout row = new LinearLayout(act);
@@ -270,17 +331,17 @@ public final class SelfUpdate {
         row.setPadding(0, Ui.dp(act, 10), 0, 0);
         card.addView(row);
 
-        TextView skip = new TextView(act);
-        skip.setText("跳过此版本");
-        skip.setTextSize(12f);
-        skip.setGravity(Gravity.CENTER);
-        skip.setTextColor(Ui.textSecondary(act));
-        skip.setBackground(Ui.subtle(act, 14f));
-        skip.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
+        TextView later = new TextView(act);
+        later.setText("稍后");
+        later.setTextSize(12f);
+        later.setGravity(Gravity.CENTER);
+        later.setTextColor(Ui.textSecondary(act));
+        later.setBackground(Ui.subtle(act, 14f));
+        later.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
         LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp1.rightMargin = Ui.dp(act, 10);
-        row.addView(skip, lp1);
+        row.addView(later, lp1);
 
         TextView gh = new TextView(act);
         gh.setText("去 GitHub 查看");
@@ -296,6 +357,10 @@ public final class SelfUpdate {
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (ignore.isChecked()) {
+                    setIgnored(act, info.versionCode, info.versionName);
+                    logPopupIgnore(act, info, "update");
+                }
                 d.dismiss();
                 if (info.url == null || info.url.isEmpty()) {
                     logDownloadFail(act, info, "", "no_asset", 0);
@@ -305,18 +370,23 @@ public final class SelfUpdate {
                 }
             }
         });
-        skip.setOnClickListener(new View.OnClickListener() {
+        later.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (ignore.isChecked()) {
+                    setIgnored(act, info.versionCode, info.versionName);
+                    logPopupIgnore(act, info, "later");
+                }
                 d.dismiss();
-                setSkipped(act, info.versionName);
-                logSkip(act, info, "button");
-                Tip.show(act, "已跳过 " + Ver.pretty(info.versionName) + "，下个版本再提醒");
             }
         });
         gh.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (ignore.isChecked()) {
+                    setIgnored(act, info.versionCode, info.versionName);
+                    logPopupIgnore(act, info, "github");
+                }
                 d.dismiss();
                 openRelease(act, info);
             }
@@ -345,7 +415,7 @@ public final class SelfUpdate {
             d.show();
             sp(act).edit().putString("prompted",
                     info.versionName == null ? "" : info.versionName).apply();
-            logPrompt(act, info);
+            logPopupShow(act, info);
         } catch (Throwable e) {
             showing = false;
         }
@@ -662,6 +732,20 @@ public final class SelfUpdate {
         }
     }
 
+    /** 前台自动检查单独一条：能一眼看出「是启动/切回前台触发的」，与后台 12 小时心跳区分。 */
+    private static void logAutoCheck(Context c, String repo) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("repo", repo);                        // 绑定仓库
+            d.put("local", AppConfig.VERSION_NAME);      // 本机版本名
+            d.put("local_vc", AppConfig.VERSION_CODE);   // 本机 versionCode
+            d.put("gap_ms", QUICK_GAP_MS);               // 前台短冷却（毫秒）
+            d.put("auto_on", autoOn(c) ? 1 : 0);          // 自动检查开关（关掉时这条不会出现）
+            Logx.event(Logx.UX, LogEvents.UPDATE_AUTO_CHECK, "前台自动检查更新", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void logCheckEnd(Context c, String repo, long ms, UpdateChecker.Info info,
                                     String error, boolean newer, boolean manual) {
         try {
@@ -725,7 +809,7 @@ public final class SelfUpdate {
         }
     }
 
-    private static void logPrompt(Context c, UpdateChecker.Info info) {
+    private static void logPopupShow(Context c, UpdateChecker.Info info) {
         try {
             JSONObject d = new JSONObject();
             d.put("remote", info.versionName == null ? "" : info.versionName);   // 弹窗里的版本
@@ -735,7 +819,19 @@ public final class SelfUpdate {
             d.put("size", info.size);                                            // APK 字节
             d.put("skipped_before", info.versionName != null
                     && info.versionName.equalsIgnoreCase(skipped(c)) ? 1 : 0);   // 曾被跳过（手动检查会再弹）
-            Logx.event(Logx.UX, LogEvents.UPDATE_PROMPT, "展示更新弹窗", d);
+            Logx.event(Logx.UX, LogEvents.UPDATE_POPUP_SHOW, "展示更新弹窗", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logPopupIgnore(Context c, UpdateChecker.Info info, String how) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("remote", info.versionName == null ? "" : info.versionName);   // 被忽略的版本名
+            d.put("remote_vc", info.versionCode);                                // 被忽略的 versionCode（下次靠它比）
+            d.put("how", how);                                                   // update / later / github
+            d.put("persist", 1);                                                 // 1=写进偏好，重启后仍然不弹
+            Logx.event(Logx.UX, LogEvents.UPDATE_POPUP_IGNORE, "已忽略此版本更新", d);
         } catch (Throwable ignored) {
         }
     }

@@ -75,15 +75,15 @@ public final class GithubClient {
                             JSONObject it = items.optJSONObject(i);
                             if (it == null) continue;
                             Repo r = new Repo();
-                            r.fullName = it.optString("full_name");
-                            r.name = it.optString("name");
+                            r.fullName = Js.str(it, "full_name");
+                            r.name = Js.str(it, "name");
                             JSONObject owner = it.optJSONObject("owner");
-                            r.owner = owner == null ? "" : owner.optString("login");
-                            r.avatarUrl = owner == null ? "" : owner.optString("avatar_url");
+                            r.owner = owner == null ? "" : Js.str(owner, "login");
+                            r.avatarUrl = owner == null ? "" : Js.str(owner, "avatar_url");
                             if (r.avatarUrl.isEmpty() && !r.owner.isEmpty()) {
                                 r.avatarUrl = "https://github.com/" + r.owner + ".png?size=128";
                             }
-                            r.desc = it.optString("description");
+                            r.desc = Js.str(it, "description");
                             r.stars = it.optInt("stargazers_count");
                             r.forks = it.optInt("forks_count");
                             JSONArray tp = it.optJSONArray("topics");
@@ -334,10 +334,10 @@ public final class GithubClient {
                         if (it == null) continue;
                         if (it.optBoolean("fork")) continue;
                         Repo r = new Repo();
-                        r.fullName = it.optString("full_name");
-                        r.name = it.optString("name");
+                        r.fullName = Js.str(it, "full_name");
+                        r.name = Js.str(it, "name");
                         r.owner = login;
-                        r.desc = it.optString("description");
+                        r.desc = Js.str(it, "description");
                         r.stars = it.optInt("stargazers_count");
                         r.forks = it.optInt("forks_count");
                         r.avatarUrl = "https://github.com/" + login + ".png?size=128";
@@ -372,8 +372,8 @@ public final class GithubClient {
                         JSONObject it = arr.optJSONObject(i);
                         if (it == null) continue;
                         Owner o = new Owner();
-                        o.login = it.optString("login");
-                        o.avatarUrl = it.optString("avatar_url");
+                        o.login = Js.str(it, "login");
+                        o.avatarUrl = Js.str(it, "avatar_url");
                         if (o.avatarUrl.isEmpty() && !o.login.isEmpty()) {
                             o.avatarUrl = "https://github.com/" + o.login + ".png?size=128";
                         }
@@ -397,12 +397,12 @@ public final class GithubClient {
             if (it == null) continue;
             if (it.optBoolean("fork")) continue;
             Repo r = new Repo();
-            r.fullName = it.optString("full_name");
-            r.name = it.optString("name");
+            r.fullName = Js.str(it, "full_name");
+            r.name = Js.str(it, "name");
             String owner = it.optJSONObject("owner") == null ? ""
                     : it.optJSONObject("owner").optString("login");
             r.owner = owner;
-            r.desc = it.optString("description");
+            r.desc = Js.str(it, "description");
             r.stars = it.optInt("stargazers_count");
             r.forks = it.optInt("forks_count");
             JSONArray tp = it.optJSONArray("topics");
@@ -421,14 +421,14 @@ public final class GithubClient {
     private static Owner parseOwner(JSONObject o) {
         Owner w = new Owner();
         if (o == null) return w;
-        w.login = o.optString("login");
-        w.name = o.optString("name");
-        w.avatarUrl = o.optString("avatar_url");
+        w.login = Js.str(o, "login");
+        w.name = Js.str(o, "name");
+        w.avatarUrl = Js.str(o, "avatar_url");
         if (w.avatarUrl.isEmpty() && !w.login.isEmpty()) {
             w.avatarUrl = "https://github.com/" + w.login + ".png?size=200";
         }
-        w.bio = o.optString("bio");
-        w.location = o.optString("location");
+        w.bio = Js.str(o, "bio");
+        w.location = Js.str(o, "location");
         w.blog = o.optString("blog");
         w.followers = o.optInt("followers");
         w.following = o.optInt("following");
@@ -441,7 +441,7 @@ public final class GithubClient {
         Release r = new Release();
         if (o == null) return r;
         r.tag = o.optString("tag_name");
-        r.name = o.optString("name");
+        r.name = Js.str(o, "name");
         r.body = o.optString("body");
         r.date = o.optString("published_at");
 
@@ -450,7 +450,7 @@ public final class GithubClient {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject a = arr.optJSONObject(i);
             if (a == null) continue;
-            String name = a.optString("name");
+            String name = Js.str(a, "name");
             String url = a.optString("browser_download_url");
             if (name.isEmpty() || url.isEmpty()) continue;
             Asset as = new Asset();

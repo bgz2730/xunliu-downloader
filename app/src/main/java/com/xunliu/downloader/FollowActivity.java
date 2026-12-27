@@ -144,7 +144,7 @@ public class FollowActivity extends AppCompatActivity {
         sb.append("\n下载目录里的安装包 ").append(LocalPacks.all(this).size()).append(" 个");
         sb.append("\n本地索引（仓库→真实包名）").append(PkgIndex.size(this)).append(" 条\n");
         for (Follows.Item it : Follows.all(this)) {
-            String remote = it.remote();
+            String remote = Ver.strip(it.remote());
             Detect.Result r = Detect.of(this, it.repo(), it, remote);
             LocalPacks.Pack lp = LocalPacks.find(this, it.name, it.full);
             sb.append("\n· ").append(it.name)
@@ -352,8 +352,8 @@ public class FollowActivity extends AppCompatActivity {
     }
 
     private String watchText() {
-        long gap = UpdateWatch.intervalMs(this) / 1000L;
-        return gap <= 5 ? "每 " + gap + " 秒自动检查" : "每 " + (gap / 60) + " 分钟自动检查";
+        // 2.16.11：59 秒以前会被算成「每 0 分钟」，这里交给 Fmt 统一处理
+        return Fmt.everyGap(UpdateWatch.intervalMs(this));
     }
 
     /** {已安装, 可更新, 可下载} */
@@ -419,7 +419,7 @@ public class FollowActivity extends AppCompatActivity {
         for (Follows.Item it : items) {
             Detect.Result r = Detect.of(this, it.repo(), it, it.remote());
             boolean sure = r.exists() && r.evidence;
-            String remote = it.remote();
+            String remote = Ver.strip(it.remote());
             boolean ios = "IPA".equals(kindOf(it));
             if (!ios) {
                 if (sure) {
@@ -514,7 +514,7 @@ public class FollowActivity extends AppCompatActivity {
         final Detect.Result ins = ios ? new Detect.Result() : Detect.of(this, it.repo(), it, it.remote());
         final boolean iosNewer = ios && !TextUtils.isEmpty(it.latestTag)
                 && !TextUtils.isEmpty(it.tag) && Ver.cmp(it.latestTag, it.tag) > 0;
-        final String remote = it.remote();
+        final String remote = Ver.strip(it.remote());
         // 只有「证据确凿」才写已安装：包名是下载来的 / 手动指定过 / 名字完全一致。
         // 「有点像」的匹配只作为提示，避免把没装的写成已装。
         // 只认「实证」：包名来自安装包 / 本地索引 / 手动指定。名字像不算。
@@ -586,7 +586,7 @@ public class FollowActivity extends AppCompatActivity {
         } else if (insSure) {
             sb.append("本机已安装 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
             if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
-            if (canUpdate) sb.append(" · 本机偏旧");
+            if (canUpdate) sb.append(" · 可更新 → v").append(remote);
         } else if (ins.exists()) {
             // 认出来但证据不够硬（例如名字只像了一半）：不写「已安装」，只提示可确认
             sb.append("本机疑似有同类应用 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver)
@@ -604,6 +604,8 @@ public class FollowActivity extends AppCompatActivity {
         meta.setText(sb.toString());
         meta.setTextSize(10.5f);
         meta.setTextColor(Ui.textTertiary(this));
+        meta.setMaxLines(2);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
         meta.setPadding(0, Ui.dp(this, 3), 0, 0);
         texts.addView(meta);
 
@@ -641,7 +643,7 @@ public class FollowActivity extends AppCompatActivity {
             tag.setTextColor(Ui.textTertiary(this));
             tag.setBackground(Ui.chip(this, 11f));
         } else if (canUpdate) {
-            tag.setText("可更新 v" + ins.ver + "→v" + remote);
+            tag.setText("可更新");
             tag.setTextColor(0xFFFFFFFF);
             tag.setBackground(Ui.gradient(this, 11f, 0xFF8CEBA1, 0xFF35C86E));
             tag.getPaint().setFakeBoldText(true);

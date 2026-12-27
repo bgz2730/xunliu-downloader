@@ -1044,7 +1044,7 @@ public class UploadActivity extends AppCompatActivity {
         lastBuildLog = "";
         final TextView state = findViewById(R.id.buildState);
         final String wf = ".github/workflows/build-apk.yml";
-        prog(22, "· 写入云端编译脚本 " + wf);
+        prog(22, "⑤ 写入云端编译脚本 " + wf);
         prog(24, "⑤ 写入云端编译脚本 " + wf);
         state.setText(state.getText() + "\n\n正在写入云端编译脚本 " + wf + " …");
         GithubApi.putText(this, repo, wf, SourceKit.workflow(this),
@@ -1070,7 +1070,7 @@ public class UploadActivity extends AppCompatActivity {
                                             state.setText(state.getText() + "\n✗ 触发失败：" + err
                                                     + "\n点右上「Actions ›」进去点一次 Run workflow 即可");
                                         } else {
-                                            prog(36, "· 已触发，等待 runner（通常 1-3 分钟）");
+                                            prog(36, "⑥ 已触发，等待 runner（通常 1-3 分钟）");
                                             state.setText(state.getText() + "\n✓ " + done
                                                     + " · APK 编译中，稍后回来看状态");
                                             pollRun(state, repo, 0);

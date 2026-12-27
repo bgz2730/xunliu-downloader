@@ -218,34 +218,53 @@ public final class Ui {
             @Override
             public Drawable build() {
                 boolean dark = isDark(c);
+                // 轻玻璃：一层半透明白 + 1dp 白色高光边（HyperGO 风），仍只占一层，不堆 LayerDrawable
                 GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(dp(c, rad(radiusDp)));
-                g.setColor(dark ? 0xFF161A20 : 0xFFFFFFFF);
-                g.setStroke(dp(c, 1f), dark ? 0xFF242A33 : 0xFFE8F0F9);
+                g.setCornerRadius(dp(c, cardRadius(radiusDp)));
+                g.setColor(dark ? 0xCC1B2027 : 0xCCFFFFFF);
+                g.setStroke(dp(c, 1f), dark ? 0x33FFFFFF : 0x66FFFFFF);
                 return g;
             }
         });
     }
 
-    /** 卡片主圆角：全站 14dp；小圆角（标签/输入框）仍按传入值走。 */
+    /** 卡片主圆角：HyperGO 玻璃卡 24dp；标签/输入框按传入值；999 仍是全圆胶囊。 */
+    private static float cardRadius(float radiusDp) {
+        if (radiusDp >= 999f) return 999f;
+        return radiusDp >= 18f ? 24f : radiusDp;
+    }
+
     private static float rad(float radiusDp) {
-        if (radiusDp >= 999f) return 999f;      // 胶囊（导航选中、圆点）保持全圆
-        return radiusDp > 16f ? 14f : radiusDp;  // 大卡一律收到 14dp
+        return cardRadius(radiusDp);
+    }
+
+    /** 悬浮导航胶囊底（#E8FFFFFF，32dp 圆角）。 */
+    public static Drawable navCapsule(final Context c) {
+        return cached(c, "navcap" + (isDark(c) ? "d" : "l"), new Builder() {
+            @Override
+            public Drawable build() {
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(c, 32f));
+                g.setColor(isDark(c) ? 0xE81B2027 : 0xE8FFFFFF);
+                g.setStroke(dp(c, 1f), isDark(c) ? 0x22FFFFFF : 0x66FFFFFF);
+                return g;
+            }
+        });
     }
 
     /** 分组卡内的行分割线颜色。 */
     public static int lineColor(Context c) {
-        return isDark(c) ? 0xFF232830 : 0xFFEEF3F9;
+        return isDark(c) ? 0xFF232830 : 0xFFE4ECF2;
     }
 
     /** 页面底色（Aurora Clean #F5F9FF）。 */
     public static int bgColor(Context c) {
-        return isDark(c) ? 0xFF0E1116 : 0xFFF5F9FF;
+        return isDark(c) ? 0xFF0E1116 : 0xFFF7F9FC;
     }
 
     /** 骨架/占位块底色。 */
     public static int skeletonColor(Context c) {
-        return isDark(c) ? 0xFF232830 : 0xFFEAF2F8;
+        return isDark(c) ? 0xFF232830 : 0xFFE8F1F7;
     }
 
     public static Drawable glass(final Context c, final float radiusDp) {
@@ -354,7 +373,7 @@ public final class Ui {
         // 次级面（输入框、小按钮、未选 chip）：一层浅灰蓝，不加描边
         GradientDrawable body = new GradientDrawable();
         body.setCornerRadius(dp(c, radiusDp));
-        body.setColor(isDark(c) ? 0xFF1B2027 : 0xFFF2F7FD);
+        body.setColor(isDark(c) ? 0xFF1B2027 : 0xB3FFFFFF);
         return body;
     }
 
@@ -440,8 +459,8 @@ public final class Ui {
     public static Drawable navActive(Context c, int accent) {
         // 选中项：浅蓝圆角底（#EAF2FF），不再描一圈蓝边 —— 导航要「轻」，不要一块大玻璃
         GradientDrawable body = new GradientDrawable();
-        body.setCornerRadius(dp(c, 14));
-        body.setColor(isDark(c) ? withAlpha(accent, 0x33) : 0xFFEAF2FF);
+        body.setCornerRadius(dp(c, 24));
+        body.setColor(isDark(c) ? withAlpha(accent, 0x33) : 0xFFE4E7EC);
         return body;
     }
 
@@ -452,7 +471,7 @@ public final class Ui {
             public Drawable build() {
                 GradientDrawable body = new GradientDrawable();
                 body.setCornerRadius(dp(c, radiusDp));
-                body.setColor(isDark(c) ? 0xFF1B2027 : 0xFFF4F7FB);
+                body.setColor(isDark(c) ? 0xFF1B2027 : 0xB3FFFFFF);
                 return body;
             }
         });

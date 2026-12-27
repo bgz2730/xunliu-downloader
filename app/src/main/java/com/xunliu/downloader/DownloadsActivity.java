@@ -82,6 +82,15 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
 
         list = findViewById(R.id.list);
         empty = findViewById(R.id.empty);
+        View go = findViewById(R.id.emptyGo);
+        if (go != null) {
+            go.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    finish();   // 回商店首页
+                }
+            });
+        }
         TextView sumDir = findViewById(R.id.sumDir);
         if (sumDir != null) {
             sumDir.setText("文件保存到 Download/迅流下载/ · 下完自动从列表移除（文件保留）");

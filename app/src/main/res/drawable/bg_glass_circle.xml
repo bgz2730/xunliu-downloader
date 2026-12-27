@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 空状态用的玻璃圆：半透明白 + 白色高光边 + 24dp? 这里是正圆 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#CCFFFFFF" />
+    <stroke android:width="1dp" android:color="#66FFFFFF" />
+</shape>

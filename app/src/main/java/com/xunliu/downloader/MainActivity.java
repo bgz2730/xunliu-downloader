@@ -142,7 +142,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 w.setStatusBarColor(0x00000000);
                 w.setNavigationBarColor(0x00000000);
             }
-            w.setBackgroundDrawableResource(R.drawable.bg_aurora_clean);
+            w.setBackgroundDrawableResource(R.drawable.bg_aurora_glass);
         } catch (Throwable ignored) {
         }
 
@@ -186,18 +186,26 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         RenderWatch.attach(getWindow());
         Ui.bars(this, Prefs.dark(this));
         // 会流动的极光底（跟着主题换色），替换掉 XML 里那张静态图
-        Backdrop.install(this);
+        // 2.18.0：HyperGO 目标稿是柔和静态极光，改用 bg_aurora_glass 静态 Drawable，
+        // 不再叠加自绘流动背景（少一个全屏自绘层，滚动更稳）。
         // 120Hz 机型：**不再**在这里调 Ui.highRefresh()。
         // 2.16.4 修的是「同一个窗口被两次 setAttributes」：上面 DisplayWatch.requestHighFrameRate
         // 已经用 preferredDisplayModeId 设过一遍（还记了 fps.request），这里再用
         // preferredRefreshRate 覆盖一次，等于后一次把前一次的选择顶掉，日志里的 requested_hz
         // 也就不是最终生效的值。高刷只留一个入口，见 Ui.highRefresh 的注释。
 
+        TextView titleV = findViewById(R.id.title);
+        if (titleV != null) {
+            titleV.setText("商店就绪");
+            titleV.setTextSize(33f);
+            titleV.setTextColor(Ui.col(this, R.color.ink));
+        }
         TextView ver = findViewById(R.id.verChip);
         if (ver != null) {
             ver.setText("v" + AppConfig.VERSION_NAME + " · 站内直下 · 云端编译");
             ver.setBackground(Ui.chip(this, 14f));
         }
+        refreshHomeSub();
 
         engine = DownloadEngine.get(this);
         engine.setListener(this);
@@ -258,7 +266,128 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 loadRecommend(true);
             }
         });
+        content.post(new Runnable() {
+            @Override
+            public void run() {
+                buildQuickEntries();     // 4 个快捷入口插在分类 chips 下面
+            }
+        });
         enterAnimation();
+    }
+
+    /**
+     * 首页副信息（2.18.0）：「已关注 N · 可更新 M · vX.Y.Z」。
+     * 只读本地数据（Follows 列表 + 自更新缓存），不发网络；每次回前台刷新一次。
+     */
+    private void refreshHomeSub() {
+        TextView sub = findViewById(R.id.subtitle);
+        if (sub == null) return;
+        int n = 0, upd = 0;
+        try {
+            java.util.List<Follows.Item> list = Follows.all(this);
+            n = list == null ? 0 : list.size();
+            for (Follows.Item it : list) {
+                try {
+                    String remote = Ver.strip(it.remote());
+                    Detect.Result r = Detect.of(this, it.repo(), it, "");
+                    if (r != null && r.exists() && !TextUtils.isEmpty(remote)
+                            && Ver.cmp(remote, r.ver) > 0) upd++;
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        sub.setText("已关注 " + n + " · 可更新 " + upd + " · v" + AppConfig.VERSION_NAME);
+        sub.setTextColor(Ui.col(this, R.color.ink_sub));
+        sub.setTextSize(12.5f);
+    }
+
+    /** 快捷入口（4 个）：下载任务 / 关注更新 / 上传源码 / 日志诊断。 */
+    private void buildQuickEntries() {
+        if (!(content instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup box = (android.view.ViewGroup) content;
+        View anchor = findViewById(R.id.catScroll);
+        int idx = anchor == null ? box.getChildCount() : box.indexOfChild(anchor) + 1;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = dp(12);
+        row.setLayoutParams(rlp);
+        String[] icons = {"↓", "★", "↑", "!"};
+        String[] labels = {"下载任务", "关注更新", "上传源码", "日志诊断"};
+        Runnable[] acts = new Runnable[]{
+                new Runnable() { public void run() { openDownloads(); } },
+                new Runnable() { public void run() { openPanel(HomePanel.TAB_FOLLOW); } },
+                new Runnable() { public void run() {
+                    startActivity(new android.content.Intent(MainActivity.this, UploadActivity.class)); } },
+                new Runnable() { public void run() {
+                    startActivity(new android.content.Intent(MainActivity.this, LogActivity.class)); } }
+        };
+        for (int i = 0; i < 4; i++) {
+            final Runnable act = acts[i];
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setBackground(Ui.chip(this, 18f));
+            tile.setPadding(dp(6), dp(10), dp(6), dp(10));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) tlp.leftMargin = dp(8);
+            tile.setLayoutParams(tlp);
+            Anim.press(tile, 0.96f);
+            TextView ic = new TextView(this);
+            ic.setText(icons[i]);
+            ic.setTextSize(16f);
+            ic.setTextColor(Ui.col(this, R.color.accent));
+            ic.setGravity(Gravity.CENTER);
+            ic.getPaint().setFakeBoldText(true);
+            tile.addView(ic);
+            TextView lb = new TextView(this);
+            lb.setText(labels[i]);
+            lb.setTextSize(10.5f);
+            lb.setTextColor(Ui.textSecondary(this));
+            lb.setPadding(0, dp(3), 0, 0);
+            tile.addView(lb);
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Track.click("MainActivity", "快捷入口");
+                    act.run();
+                }
+            });
+            row.addView(tile);
+        }
+        box.addView(row, idx);
+        attachSearchFab();
+    }
+
+    /** 右侧独立 54dp 圆形搜索按钮（悬浮在导航胶囊右边）。 */
+    private void attachSearchFab() {
+        if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
+        final android.view.ViewGroup decor = (android.view.ViewGroup) findViewById(R.id.root);
+        if (decor.findViewWithTag("homeSearchFab") != null) return;
+        int side = dp(54);
+        android.widget.FrameLayout fab = new android.widget.FrameLayout(this);
+        fab.setTag("homeSearchFab");
+        fab.setBackground(Ui.navCapsule(this));
+        fab.setElevation(dp(6));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_search);
+        ic.setColorFilter(Ui.col(this, R.color.accent));
+        android.widget.FrameLayout.LayoutParams ilp = new android.widget.FrameLayout.LayoutParams(
+                dp(22), dp(22));
+        ilp.gravity = Gravity.CENTER;
+        fab.addView(ic, ilp);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(side, side);
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.rightMargin = dp(16);
+        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(62) + dp(10);
+        decor.addView(fab, lp);
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                SearchSheet.open(MainActivity.this, "", null);
+            }
+        });
     }
 
     /** 首屏进场：插画 / 标题 / 胶囊 / 入口卡依次浮上来，比「啪一下全出来」精致很多。 */
@@ -346,7 +475,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         android.view.ViewGroup box = (android.view.ViewGroup) content;
         // 兜底：即使某些机型/窗口模式没把极光铺满，露出来的也是主题色，不会是黑块
         View rootView = findViewById(R.id.root);
-        if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_aurora_clean);
+        if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_aurora_glass);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -611,10 +740,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void setupStore() {
         searchInput = findViewById(R.id.searchInput);
         storeLabel = findViewById(R.id.storeLabel);
-        storeLabel.setTextSize(13f);
-        storeLabel.setTextColor(Ui.textPrimary(this));
+        storeLabel.setTextSize(12f);
+        storeLabel.setTextColor(Ui.col(this, R.color.ink_group));
         storeLabel.getPaint().setFakeBoldText(true);
-        storeLabel.setLetterSpacing(0.04f);
+        storeLabel.setLetterSpacing(0.06f);
         storeHint = findViewById(R.id.storeHint);
         repoList = findViewById(R.id.repoList);
         // 滚动期间的掉帧单独统计（滚动往往只有 1~2 秒，摊进全局 5 秒窗口会被稀释）
@@ -1851,12 +1980,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void setupNav() {
         // 导航条原本是半透明玻璃，下面的列表文字会透上来糊成一团，改成近乎不透明的卡
-        // Aurora Clean：导航条是一张白卡（14dp 圆角 + 1dp 细边 + 轻阴影），不是一块玻璃板
-        navBar.setBackground(Ui.auroraCard(this, 14f));
-        navBar.setElevation(dp(8));
+        // HyperGO：悬浮胶囊 #E8FFFFFF / 32dp 圆角 / 62dp 高，右侧另有独立 54dp 圆形搜索按钮
+        navBar.setBackground(Ui.navCapsule(this));
+        navBar.setElevation(dp(6));
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
-        lp.bottomMargin = navigationBarHeight() + dp(8);
+        lp.bottomMargin = navigationBarHeight() + dp(14);
         navBar.setLayoutParams(lp);
 
         ImageView iStore = findViewById(R.id.navStoreIcon);
@@ -2543,11 +2672,23 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             r.sw = new androidx.appcompat.widget.SwitchCompat(this);
             r.sw.setClickable(false);
             r.sw.setFocusable(false);
-            // 统一极光蓝：轨道/滑块都跟着强调色，避免系统默认的绿色在浅色冰蓝里很跳
+            // HyperGO：开=#3B7BF6、关=#D8DEE9（滑块与轨道同一状态色，不再跟系统绿混搭）
             int accent = Ui.col(this, R.color.accent);
-            r.sw.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
-            r.sw.setTrackTintList(android.content.res.ColorStateList.valueOf(
-                    0x337CD3FF | (accent & 0xFF000000)));
+            int off = Ui.col(this, R.color.switch_off);
+            android.content.res.ColorStateList track = new android.content.res.ColorStateList(
+                    new int[][]{
+                            new int[]{android.R.attr.state_checked},
+                            new int[]{}
+                    },
+                    new int[]{Ui.withAlpha(accent, 0xE6), off});
+            android.content.res.ColorStateList thumb = new android.content.res.ColorStateList(
+                    new int[][]{
+                            new int[]{android.R.attr.state_checked},
+                            new int[]{}
+                    },
+                    new int[]{accent, Ui.textHint(this)});
+            r.sw.setTrackTintList(track);
+            r.sw.setButtonTintList(thumb);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
             slp.leftMargin = dp(8);
             r.root.addView(r.sw, slp);

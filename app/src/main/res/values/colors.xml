@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ===== 亮色（白）主题：默认 ===== -->
-    <color name="accent">#2F7CF6</color>
-    <color name="accent_deep">#1D5FE0</color>
-    <color name="text_primary">#FF0F172A</color>
-    <color name="text_secondary">#FF64748B</color>
-    <color name="text_tertiary">#FF94A3B8</color>
-    <color name="text_soft">#FF94A3B8</color>
-    <color name="text_hint">#FFB6C2D2</color>
+    <color name="accent">#3B7BF6</color>
+    <color name="accent_deep">#2C63D6</color>
+    <color name="text_primary">#FF142634</color>
+    <color name="text_secondary">#FF667085</color>
+    <color name="text_tertiary">#FF8A94A6</color>
+    <color name="text_soft">#FF8A94A6</color>
+    <color name="text_hint">#FFA7B0BE</color>
     <color name="link">#FF1E7BD6</color>
-    <color name="divider">#FFEEF3F9</color>
-    <color name="danger">#FFEF4444</color>
+    <color name="divider">#FFE4ECF2</color>
+    <color name="danger">#FFDC2626</color>
     <color name="done_green">#FF15915A</color>
     <color name="ic_launcher_background">#8B7BEF</color>
     <!-- 新增：更柔和的辅助色，用于标签、状态点、强调线 -->
     <color name="accent_2">#2FBFA0</color>
     <color name="accent_soft">#332C86E0</color>
     <color name="mint_soft">#2E2FBFA0</color>
-    <color name="success">#FF16A34A</color>
+    <color name="success">#FF16803C</color>
     <color name="warn">#FFF59E0B</color>
     <color name="chip_bg">#99FFFFFF</color>
     <color name="chip_rim">#2E7C87A0</color>
 
     <!-- 窗口与玻璃 -->
-    <color name="window_bg">#FFF5F9FF</color>
+    <color name="window_bg">#FFF7F9FC</color>
     <color name="glass_1">#D9FFFFFF</color>
     <color name="glass_2">#A6FFFFFF</color>
     <color name="glass_3">#8CFFFFFF</color>
@@ -69,4 +69,21 @@
     <color name="aurora_dark_card">#FF161A20</color>
     <color name="aurora_dark_rim">#FF242A33</color>
     <color name="aurora_dark_line">#FF232830</color>
+
+    <!-- ===== HyperGO 轻玻璃极光（2.18.0）===== -->
+    <color name="glass_card">#CCFFFFFF</color>
+    <color name="glass_card_rim">#66FFFFFF</color>
+    <color name="glass_nav">#E8FFFFFF</color>
+    <color name="glass_sub">#B3FFFFFF</color>
+    <color name="nav_sel">#E4E7EC</color>
+    <color name="aurora_1">#FFBFE4FF</color>
+    <color name="aurora_2">#FFC6F3E6</color>
+    <color name="aurora_3">#FFF7F9FC</color>
+    <color name="ink">#FF1B2B38</color>
+    <color name="ink_title">#FF142634</color>
+    <color name="ink_card">#FF111827</color>
+    <color name="ink_sub">#FF667085</color>
+    <color name="ink_value">#FF8A94A6</color>
+    <color name="ink_group">#FF7B8794</color>
+    <color name="switch_off">#FFD8DEE9</color>
 </resources>

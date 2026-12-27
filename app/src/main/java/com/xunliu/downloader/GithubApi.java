@@ -219,11 +219,11 @@ public final class GithubApi {
                     JSONObject o = new JSONObject(request("GET", "/user", null));
                     Owner me = new Owner();
                     me.login = o.optString("login");
-                    me.name = o.optString("name");
-                    me.bio = o.optString("bio");
+                    me.name = Js.str(o, "name");
+                    me.bio = Js.str(o, "bio");
                     me.avatarUrl = o.optString("avatar_url");
-                    me.location = o.optString("location");
-                    me.blog = o.optString("blog");
+                    me.location = Js.str(o, "location");
+                    me.blog = Js.str(o, "blog");
                     me.followers = o.optInt("followers");
                     me.following = o.optInt("following");
                     me.repos = o.optInt("public_repos");
@@ -254,11 +254,11 @@ public final class GithubApi {
                         JSONObject it = arr.optJSONObject(i);
                         if (it == null) continue;
                         Repo r = new Repo();
-                        r.fullName = it.optString("full_name");
-                        r.name = it.optString("name");
+                        r.fullName = Js.str(it, "full_name");
+                        r.name = Js.str(it, "name");
                         JSONObject ow = it.optJSONObject("owner");
                         r.owner = ow == null ? "" : ow.optString("login");
-                        r.desc = it.optString("description");
+                        r.desc = Js.str(it, "description");
                         r.stars = it.optInt("stargazers_count");
                         r.forks = it.optInt("forks_count");
                         JSONArray tp = it.optJSONArray("topics");
@@ -511,11 +511,11 @@ public final class GithubApi {
     private static Repo toRepo(JSONObject it) {
         if (it == null) return null;
         Repo r = new Repo();
-        r.fullName = it.optString("full_name");
-        r.name = it.optString("name");
+        r.fullName = Js.str(it, "full_name");
+        r.name = Js.str(it, "name");
         JSONObject ow = it.optJSONObject("owner");
         r.owner = ow == null ? "" : ow.optString("login");
-        r.desc = it.optString("description");
+        r.desc = Js.str(it, "description");
         r.stars = it.optInt("stargazers_count");
         r.forks = it.optInt("forks_count");
         JSONArray tp = it.optJSONArray("topics");

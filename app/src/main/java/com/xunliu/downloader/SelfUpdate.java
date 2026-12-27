@@ -81,6 +81,15 @@ public final class SelfUpdate {
     /** 上一次前台自动检查的时间（只用内存，杀进程后重新开始，正好符合「重进必弹」）。 */
     private static long autoAt = 0;
 
+    /**
+     * 查到的「有新版」结果缓存。作用只有一个：**未勾忽略时，切回前台立刻重弹，不再等网络**。
+     * 网络冷却（QUICK_GAP_MS）只限制「再发一次请求」，不参与「要不要弹窗」的判断 ——
+     * 以前这两件事共用 autoAt，导致关掉弹窗后 60 秒内回前台什么都不发生。
+     * 装了新版 / 查到不是新版 / 勾了忽略都会把它清掉或让它失效。
+     */
+    private static UpdateChecker.Info pending = null;
+    private static long pendingAt = 0;
+
     /** 正在盯的那条更新下载任务（同一个包不会盯两条）。 */
     private static String watchTaskId = "";
     private static Runnable watchRun = null;
@@ -177,13 +186,36 @@ public final class SelfUpdate {
      * 开关关掉（autoOn=false）时整条静默，手动「检查更新」仍可用。
      */
     public static void auto(final Activity act) {
-        if (act == null || act.isFinishing()) return;
-        if (act.isDestroyed()) return;
-        if (!autoOn(act) || checking || showing) return;
+        if (!resumed(act)) return;
+        if (!autoOn(act)) return;
+        if (checking || showing) return;            // 正在查 / 正在弹：不叠窗
+        // ① 手里已经有「有新版本」的结论：直接重弹，不受网络冷却限制。
+        //    这就是「关掉弹窗 → 切后台 → 再回来仍然弹」的那条路（只要用户没勾忽略）。
+        if (pending != null && UpdateChecker.isNewer(pending) && !ignored(act, pending)) {
+            show(act, pending);
+            return;
+        }
+        // ② 没有缓存才联网，且受 60 秒短冷却约束（只防重复请求）
         long now = System.currentTimeMillis();
-        if (now - autoAt < QUICK_GAP_MS) return;   // 同一次前台会话里最多 60 秒查一次
+        if (now - autoAt < QUICK_GAP_MS) return;
         autoAt = now;
         run(act, false, null);
+    }
+
+    /** 弹窗/重弹前的硬条件：Activity 还在、没销毁、已经 resumed（不在动画/销毁中途弹）。 */
+    private static boolean resumed(Activity a) {
+        if (a == null) return false;
+        try {
+            if (a.isFinishing()) return false;
+            if (Build.VERSION.SDK_INT >= 17 && a.isDestroyed()) return false;
+            if (a instanceof androidx.lifecycle.LifecycleOwner) {
+                return ((androidx.lifecycle.LifecycleOwner) a).getLifecycle()
+                        .getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED);
+            }
+        } catch (Throwable ignored) {
+            return true;   // 生命周期查不到时退回「只要没 finishing 就弹」
+        }
+        return true;
     }
 
     /** 手动检查：无视节流和跳过，一定联网；连点按 800ms 合并，不会弹一串 toast。 */
@@ -226,6 +258,7 @@ public final class SelfUpdate {
                 }
                 if (act.isFinishing()) return;
                 if (error != null) {
+                    // 失败静默：不动 pending（上一轮查到的新版仍然可以重弹）
                     if (manual) {
                         Tip.show(act, "检查失败：" + shortMsg(error));
                         if (done != null) done.onDone(info, error);
@@ -234,6 +267,7 @@ public final class SelfUpdate {
                 }
                 if (done != null) done.onDone(info, null);
                 if (!newer) {
+                    if (!manual) pending = null;      // 远端已经不新了：缓存的结论作废
                     if (manual) Tip.show(act, "已是最新版本 v" + AppConfig.VERSION_NAME);
                     return;
                 }
@@ -241,9 +275,13 @@ public final class SelfUpdate {
                     // 更高的版本出现 → 自动解禁（忽略只针对那一个版本）
                     int vc = ignoredVersionCode(app);
                     if (vc > 0 && info.versionCode > vc) clearIgnored(app);
+                    // 缓存结论：即使这次被忽略/没弹，也留着，下次回前台按最新策略再判
+                    pending = info;
+                    pendingAt = System.currentTimeMillis();
                     if (ignored(app, info)) return;   // 这个版本用户勾过「忽略本次更新」
                 }
-                show(act, info);
+                // 手动检查不受忽略/冷却限制：一定弹
+                if (resumed(act)) show(act, info);
             }
         });
     }
@@ -252,7 +290,19 @@ public final class SelfUpdate {
 
     /** 发现新版本。冰蓝玻璃卡：标题 + 当前→最新 + 大小 + 更新内容 + 立即更新/跳过此版本/去 GitHub 查看。 */
     public static void show(final Activity act, final UpdateChecker.Info info) {
-        if (act == null || act.isFinishing() || showing) return;
+        if (info == null) return;
+        // 一律回主线程再弹：调用点可能是网络回调线程，也可能是 onResume
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            final Activity a = act;
+            MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    show(a, info);
+                }
+            });
+            return;
+        }
+        if (!resumed(act) || showing) return;
         showing = true;
         final Dialog d = new Dialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -261,33 +311,66 @@ public final class SelfUpdate {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 20);
-        card.setPadding(p, Ui.dp(act, 22), p, Ui.dp(act, 16));
-        card.setBackground(Ui.sheetBg(act, 28f));
+        card.setPadding(p, Ui.dp(act, 20), p, Ui.dp(act, 16));
+        // 目标稿（预览 17）：24dp 圆角玻璃卡 #FFFFFFEB + 1dp #66FFFFFF 高光边 + 轻阴影
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(Ui.dp(act, 24));
+        bg.setColor(0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
+        card.setBackground(bg);
+        card.setElevation(Ui.dp(act, 8));
 
         TextView title = new TextView(act);
         title.setText("发现新版本 " + Ver.pretty(info.versionName));
-        title.setTextSize(17f);
+        title.setTextSize(19f);
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
         card.addView(title);
 
         TextView sub = new TextView(act);
-        sub.setTextSize(11.5f);
+        sub.setTextSize(12.5f);
         sub.setTextColor(Ui.textTertiary(act));
-        sub.setPadding(0, Ui.dp(act, 6), 0, 0);
+        sub.setPadding(0, Ui.dp(act, 8), 0, 0);
         StringBuilder sb = new StringBuilder();
-        sb.append("本机 v").append(AppConfig.VERSION_NAME).append("（").append(AppConfig.VERSION_CODE).append("）");
-        sb.append(" → 最新 ").append(Ver.pretty(info.versionName));
-        if (info.codeFromBody && info.versionCode > 0) sb.append("（").append(info.versionCode).append("）");
-        if (info.size > 0) sb.append(" · ").append(sizeStr(info.size));
-        sb.append(" · ").append(TextUtils.isEmpty(info.channel) ? "GitHub" : info.channel);
+        sb.append("当前 ").append(Ver.show(AppConfig.VERSION_NAME, "?"))
+                .append("（vc").append(AppConfig.VERSION_CODE).append("）");
+        sb.append(" → 新版本 ").append(Ver.pretty(info.versionName));
+        if (info.codeFromBody && info.versionCode > 0) {
+            sb.append("（vc").append(info.versionCode).append("）");
+        }
         sub.setText(sb.toString());
         card.addView(sub);
 
+        String extra = (info.size > 0 ? sizeStr(info.size) : "")
+                + " · " + (TextUtils.isEmpty(info.channel) ? "GitHub" : info.channel);
+        String extra2 = extra.startsWith(" · ") ? extra.substring(3) : extra;
+        if (!extra2.isEmpty()) {
+            TextView meta = new TextView(act);
+            meta.setText(extra2);
+            meta.setTextSize(10.5f);
+            meta.setTextColor(Ui.textHint(act));
+            meta.setPadding(0, Ui.dp(act, 4), 0, 0);
+            card.addView(meta);
+        }
+
         String note = info.note == null ? "" : info.note.trim();
         if (!note.isEmpty()) {
-            // 更新说明可能很长（Release 正文），这里限 12 行 + 末尾省略：
-            // 弹窗高度可控，也不会因为一段 Markdown 把「立即更新」顶出屏幕。
+            // 更新说明：浅色 quote 区（左侧 3dp 强调条 + #F4F7FB 圆角底），限 12 行防把按钮顶出屏幕
+            LinearLayout quote = new LinearLayout(act);
+            quote.setOrientation(LinearLayout.HORIZONTAL);
+            android.graphics.drawable.GradientDrawable qbg = new android.graphics.drawable.GradientDrawable();
+            qbg.setCornerRadius(Ui.dp(act, 14));
+            qbg.setColor(0xF4F7FB);
+            quote.setBackground(qbg);
+            quote.setClipToOutline(true);
+
+            View bar = new View(act);
+            android.graphics.drawable.GradientDrawable bbg = new android.graphics.drawable.GradientDrawable();
+            bbg.setColor(Ui.col(act, R.color.accent));
+            bar.setBackground(bbg);
+            quote.addView(bar, new LinearLayout.LayoutParams(Math.max(2, Ui.dp(act, 3)),
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+
             TextView body = new TextView(act);
             body.setText(note);
             body.setTextSize(12f);
@@ -295,17 +378,18 @@ public final class SelfUpdate {
             body.setLineSpacing(Ui.dp(act, 4), 1.06f);
             body.setMaxLines(12);
             body.setEllipsize(TextUtils.TruncateAt.END);
-            body.setPadding(Ui.dp(act, 14), Ui.dp(act, 12), Ui.dp(act, 14), Ui.dp(act, 12));
-            body.setBackground(Ui.subtle(act, 16f));
+            body.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
+            quote.addView(body, new LinearLayout.LayoutParams(0, -2, 1f));
+
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
             blp.topMargin = Ui.dp(act, 14);
-            card.addView(body, blp);
+            card.addView(quote, blp);
         }
 
         // 复选框：默认不勾。「忽略本次更新」只作用于这一个版本，换更高的版本会自己解禁。
         final android.widget.CheckBox ignore = new android.widget.CheckBox(act);
         ignore.setText("忽略本次更新（此版本不再提醒）");
-        ignore.setTextSize(11.5f);
+        ignore.setTextSize(12f);
         ignore.setTextColor(Ui.textSecondary(act));
         ignore.setButtonTintList(android.content.res.ColorStateList.valueOf(
                 Ui.col(act, R.color.accent)));
@@ -314,44 +398,36 @@ public final class SelfUpdate {
         iglp.topMargin = Ui.dp(act, 12);
         card.addView(ignore, iglp);
 
+        // 按钮行：稍后（白玻璃次按钮）+ 立即更新（#3B7BF6 蓝胶囊），等宽 44dp
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(-1, -2);
+        brlp.topMargin = Ui.dp(act, 16);
+        card.addView(btnRow, brlp);
+
+        TextView later = new TextView(act);
+        later.setText("稍后");
+        later.setTextSize(13.5f);
+        later.setGravity(Gravity.CENTER);
+        later.setTextColor(Ui.textSecondary(act));
+        later.getPaint().setFakeBoldText(true);
+        android.graphics.drawable.GradientDrawable lbg = new android.graphics.drawable.GradientDrawable();
+        lbg.setCornerRadius(Ui.dp(act, 999));
+        lbg.setColor(0xCCFFFFFF);
+        lbg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
+        later.setBackground(lbg);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f);
+        lp1.rightMargin = Ui.dp(act, 10);
+        btnRow.addView(later, lp1);
+
         final TextView go = new TextView(act);
         go.setText(info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新");
         go.setTextSize(13.5f);
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
         go.getPaint().setFakeBoldText(true);
-        go.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
-        go.setPadding(0, Ui.dp(act, 13), 0, Ui.dp(act, 13));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
-        glp.topMargin = Ui.dp(act, 10);
-        card.addView(go, glp);
-
-        LinearLayout row = new LinearLayout(act);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, Ui.dp(act, 10), 0, 0);
-        card.addView(row);
-
-        TextView later = new TextView(act);
-        later.setText("稍后");
-        later.setTextSize(12f);
-        later.setGravity(Gravity.CENTER);
-        later.setTextColor(Ui.textSecondary(act));
-        later.setBackground(Ui.subtle(act, 14f));
-        later.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = Ui.dp(act, 10);
-        row.addView(later, lp1);
-
-        TextView gh = new TextView(act);
-        gh.setText("去 GitHub 查看");
-        gh.setTextSize(12f);
-        gh.setGravity(Gravity.CENTER);
-        gh.setTextColor(Ui.textSecondary(act));
-        gh.setBackground(Ui.subtle(act, 14f));
-        gh.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        row.addView(gh, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        btnRow.addView(go, new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f));
 
         // 点「立即更新」但没 APK 资产时，直接把出口转成 Release 页
         go.setOnClickListener(new View.OnClickListener() {
@@ -380,22 +456,12 @@ public final class SelfUpdate {
                 d.dismiss();
             }
         });
-        gh.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (ignore.isChecked()) {
-                    setIgnored(act, info.versionCode, info.versionName);
-                    logPopupIgnore(act, info, "github");
-                }
-                d.dismiss();
-                openRelease(act, info);
-            }
-        });
-
         d.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface dialog) {
                 showing = false;
+                // 没勾「忽略本次更新」：pending 留着，切回前台/重进会直接重弹；
+                // 勾了的话 skip_vc 已经把 ignored() 置真，pending 弹不出来，等更高的版本自动解禁。
             }
         });
         d.setContentView(card);
@@ -655,12 +721,14 @@ public final class SelfUpdate {
             return;
         }
         try {
-            if (!Installer.open(c, apk)) {
-                Tip.show(c, "拉起安装失败，已打开设置页", true);
-                try {
-                    c.startActivity(Installer.settingsIntent(c));
-                } catch (Throwable ignored) {
-                }
+            if (Installer.open(c, apk)) {
+                clearPending();   // 拉起安装成功：这次的「待弹」作废，装完就是最新版
+                return;
+            }
+            Tip.show(c, "拉起安装失败，已打开设置页", true);
+            try {
+                c.startActivity(Installer.settingsIntent(c));
+            } catch (Throwable ignored) {
             }
         } catch (Throwable e) {
             logInstall(c, info, "error", shortMsg(e.getMessage()));
@@ -822,6 +890,17 @@ public final class SelfUpdate {
             Logx.event(Logx.UX, LogEvents.UPDATE_POPUP_SHOW, "展示更新弹窗", d);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** 装上/放弃某版本后清缓存（安装完成路径调用，避免「已经装了还一直弹」）。 */
+    public static void clearPending() {
+        pending = null;
+        pendingAt = 0;
+    }
+
+    /** 缓存里待弹的版本（只读，给日志/调试用）。 */
+    public static String pendingVersion() {
+        return pending == null ? "" : Ver.pretty(pending.versionName);
     }
 
     private static void logPopupIgnore(Context c, UpdateChecker.Info info, String how) {

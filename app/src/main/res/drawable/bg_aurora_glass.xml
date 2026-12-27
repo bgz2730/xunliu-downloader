@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HyperGO 轻玻璃极光底（2.18.0）：
-     一层 135° 线性 #BFE4FF → #C6F3E6 → #F7F9FC，再叠两块很淡的径向光斑（右上偏青、左下偏蓝）。
-     全部是静态 Drawable，没有自绘 View、没有动画，滚动时不产生额外绘制。 -->
+<!-- HyperGO 极光底：左上 #BFE4FF → 中右 #C6F3E6 → 底部 #F7F9FC，
+     叠两枚半透明白色椭圆光斑（右上、左下）。静态 Drawable，无动画。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
@@ -12,25 +11,31 @@
                 android:endColor="#FFF7F9FC" />
         </shape>
     </item>
-    <item>
-        <shape android:shape="rectangle">
+    <item
+        android:width="320dp"
+        android:height="230dp"
+        android:gravity="top|end">
+        <shape android:shape="oval">
             <gradient
                 android:type="radial"
-                android:centerX="0.86"
-                android:centerY="0.10"
-                android:gradientRadius="300dp"
-                android:startColor="#66E8FBFF"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="160dp"
+                android:startColor="#80FFFFFF"
                 android:endColor="#00FFFFFF" />
         </shape>
     </item>
-    <item>
-        <shape android:shape="rectangle">
+    <item
+        android:width="360dp"
+        android:height="250dp"
+        android:gravity="bottom|start">
+        <shape android:shape="oval">
             <gradient
                 android:type="radial"
-                android:centerX="0.10"
-                android:centerY="0.92"
-                android:gradientRadius="340dp"
-                android:startColor="#4DD8E8FF"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="180dp"
+                android:startColor="#66FFFFFF"
                 android:endColor="#00FFFFFF" />
         </shape>
     </item>

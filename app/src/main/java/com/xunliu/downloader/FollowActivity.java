@@ -30,6 +30,7 @@ public class FollowActivity extends AppCompatActivity {
     private LinearLayout filters;
     private View empty;
     private TextView summary;
+    private android.widget.ScrollView scroll;
     private String typeFilter = "全部";
 
     @Override
@@ -55,19 +56,27 @@ public class FollowActivity extends AppCompatActivity {
                                         | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
                         bar.setPadding(Ui.dp(FollowActivity.this, 12),
                                 b.top + Ui.dp(FollowActivity.this, 6),
-                                Ui.dp(FollowActivity.this, 14), Ui.dp(FollowActivity.this, 6));
+                                Ui.dp(FollowActivity.this, 16), Ui.dp(FollowActivity.this, 4));
+                        // 底部 = 130dp + 系统导航栏：滚到底最后一条完整露出，不被悬浮导航/搜索圆钮压住
+                        if (scroll != null) {
+                            scroll.setPadding(Ui.dp(FollowActivity.this, 16), 0,
+                                    Ui.dp(FollowActivity.this, 16),
+                                    Ui.dp(FollowActivity.this, 130) + b.bottom);
+                        }
                         return insets;
                     }
                 });
 
         list = findViewById(R.id.list);
-        // 目标稿：整个列表是一张玻璃卡，行与行之间靠留白和分割线，不再「一行一张卡」
+        // 整页只有一张玻璃卡：#CCFFFFFF / 24dp / 1dp #66FFFFFF 边，卡内 4dp 18dp 内边距
         list.setBackgroundResource(R.drawable.bg_glass_card);
-        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        list.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8));
         list.setClipToPadding(false);
         filters = findViewById(R.id.filters);
         empty = findViewById(R.id.empty);
         summary = findViewById(R.id.summary);
+        scroll = findViewById(R.id.scroll);
+        if (scroll != null) scroll.setClipToPadding(false);
 
         findViewById(R.id.back).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -152,9 +161,9 @@ public class FollowActivity extends AppCompatActivity {
             Detect.Result r = Detect.of(this, it.repo(), it, remote);
             LocalPacks.Pack lp = LocalPacks.find(this, it.name, it.full);
             sb.append("\n· ").append(it.name)
-                    .append(remote.isEmpty() ? "（作者版本未知）" : "（作者最新 v" + remote + "）");
+                    .append(remote.isEmpty() ? "（作者版本未知）" : "（作者最新 " + Ver.show(remote, "?") + "）");
             if (r.exists()) {
-                sb.append("\n   本机：").append(r.pkg).append(" v").append(r.ver)
+                sb.append("\n   本机：").append(r.pkg).append(" ").append(Ver.show(r.ver, "?"))
                         .append(" · 可信度 ").append(r.score)
                         .append(r.why.isEmpty() ? "" : " · " + r.why);
                 if (!remote.isEmpty()) {
@@ -190,49 +199,21 @@ public class FollowActivity extends AppCompatActivity {
         });
     }
 
-    /** 顶部一个 root 状态胶囊：点一下就去申请/复查 root。 */
-    private void rootChip() {
-        TextView chip = new TextView(this);
-        int st = Root.state(this);
-        chip.setText("root：" + Root.text(this));
-        chip.setTextSize(10f);
-        chip.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
-        chip.setTextColor(st == Root.GRANTED ? Ui.col(this, R.color.success) : Ui.textHint(this));
-        chip.setBackground(Ui.chip(this, 13f));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 6);
-        chip.setLayoutParams(lp);
-        chip.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Tip.show(FollowActivity.this, "正在向系统申请 root…");
-                Root.request(FollowActivity.this, new Runnable() {
-                    @Override
-                    public void run() {
-                        Tip.show(FollowActivity.this, Root.state(FollowActivity.this) == Root.GRANTED
-                                        ? "已获得最高权限，检查会更全面" : "没拿到 root，继续用普通权限", true);
-                        rootChip();
-                        build();
-                    }
-                });
-            }
-        });
-        filters.addView(chip);
-    }
-
     private void buildFilters() {
         filters.removeAllViews();
         final String[] types = {"全部", "APK", "IPA"};
         for (final String t : types) {
             TextView chip = new TextView(this);
             chip.setText(t);
-            chip.setTextSize(11f);
-            chip.setPadding(Ui.dp(this, 13), Ui.dp(this, 6), Ui.dp(this, 13), Ui.dp(this, 6));
+            chip.setTextSize(12f);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setMinHeight(Ui.dp(this, 32));
+            chip.setPadding(Ui.dp(this, 16), Ui.dp(this, 7), Ui.dp(this, 16), Ui.dp(this, 7));
             boolean on = typeFilter.equals(t);
-            chip.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(this));
-            chip.setBackground(on ? Ui.gradient(this, 14f, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.chip(this, 14f));
+            // 选中：实心 #3B7BF6 白字；未选：#A8FFFFFF 半透明白 + #31465A 文字；都是 999dp 全圆角
+            chip.setTextColor(on ? 0xFFFFFFFF : 0xFF31465A);
+            chip.setBackground(on ? Ui.solid(this, 999f, 0xFF3B7BF6)
+                    : Ui.solid(this, 999f, 0xA8FFFFFF));
             if (on) chip.getPaint().setFakeBoldText(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -248,8 +229,6 @@ public class FollowActivity extends AppCompatActivity {
             });
             filters.addView(chip);
         }
-        // 类型胶囊重建后，root 状态胶囊要跟着补回来（否则点一次筛选就没了）
-        rootChip();
     }
 
     @Override
@@ -357,7 +336,10 @@ public class FollowActivity extends AppCompatActivity {
 
     private String watchText() {
         // 2.16.11：59 秒以前会被算成「每 0 分钟」，这里交给 Fmt 统一处理
-        return Fmt.everyGap(UpdateWatch.intervalMs(this));
+        if (!Prefs.autoCheck(this)) return "仅手动检查";
+        long gap = UpdateWatch.intervalMs(this);
+        if (gap <= 0) return "仅手动检查";
+        return Fmt.everyGap(gap);
     }
 
     /** {已安装, 可更新, 可下载} */
@@ -383,6 +365,17 @@ public class FollowActivity extends AppCompatActivity {
             if (typeFilter.equals("全部") || typeFilter.equals(kindOf(it))
                     || "全部".equals(kindOf(it))) out.add(it);
         }
+        // 设置里勾了「可更新排最前」：本机装的是旧版 / 本地包比作者旧的那些提到最上面
+        if (Prefs.followFirstUpdate(this)) {
+            List<Follows.Item> up = new ArrayList<>();
+            List<Follows.Item> rest = new ArrayList<>();
+            for (Follows.Item it : out) {
+                if (needsUpdate(it)) up.add(it);
+                else rest.add(it);
+            }
+            up.addAll(rest);
+            out = up;
+        }
         if (!"全部".equals(typeFilter)) return out;
         // 全部里也把 APK / IPA 这类能直接装的排前面
         List<Follows.Item> head = new ArrayList<>();
@@ -393,6 +386,22 @@ public class FollowActivity extends AppCompatActivity {
         }
         head.addAll(tail);
         return head;
+    }
+
+    /** 这一条是不是「本机能更新」（含本地安装包待更新）。 */
+    private boolean needsUpdate(Follows.Item it) {
+        try {
+            if ("IPA".equals(kindOf(it))) return false;
+            String remote = it.remote();
+            if (TextUtils.isEmpty(remote)) return false;
+            Detect.Result r = Detect.of(this, it.repo(), it, remote);
+            if (r.exists() && r.evidence && !TextUtils.isEmpty(r.ver)
+                    && Ver.cmp(remote, r.ver) > 0) return true;
+            LocalPacks.Pack lp = LocalPacks.find(this, it.name, it.full);
+            return lp != null && !TextUtils.isEmpty(lp.ver) && Ver.cmp(remote, lp.ver) > 0;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static String kindOf(Follows.Item it) {
@@ -461,39 +470,36 @@ public class FollowActivity extends AppCompatActivity {
             View r = row(it);
             // 错峰浮入：一屏关注一次性「啪」地出现太生硬
             if (firstPaint && i < 8) Anim.riseIn(r, 35L * i);
-            if (i > 0) list.addView(Ui.hairline(this));   // 目标稿：卡内行之间一条 1dp 细线
+            if (i > 0) {
+                // 卡内行之间 1dp #33B4C6D7 细线（不是每条一张卡，也没有大间距）
+                View line = new View(this);
+                line.setBackgroundColor(0x33B4C6D7);
+                line.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
+                list.addView(line);
+            }
             list.addView(r);
             i++;
         }
     }
 
-    /** 顶部统计：已安装 / 可更新 / 可下载 三个数字上色 + 账号与自动检查信息。 */
+    /** 副标题：一行说清「N 个关注 · M 个可更新 · 每 6 小时自动检查」，不再有第二行「盯着 xxx」。 */
     private void paintSummary(int total, int ins, int upd, int dl, int packUpd) {
         if (total <= 0) {
-            summary.setText("还没有关注 · 在资源面板点「关注」就能跟进作者的新版本"
-                    + "\n" + watchText());
-            summary.setTextSize(11.5f);
+            summary.setText("还没有关注 · 在资源面板点「关注」就能跟进作者的新版本");
+            summary.setTextSize(12f);
             return;
         }
-        String acct = "";
+        String head = total + " 个关注 · " + upd + " 个可更新 · " + watchText();
+        android.text.SpannableString sp = new android.text.SpannableString(head);
         try {
-            acct = GithubApi.user(this);
-        } catch (Throwable ignored) {
-        }
-        String head = "已安装 " + ins + " · 可更新 " + upd + " · 可下载 " + dl
-                + (packUpd > 0 ? "（本地包待更新 " + packUpd + "）" : "");
-        String tail = (TextUtils.isEmpty(acct) ? "未登录 · 关注仅存本机" : "跟随账号 @" + acct)
-                + " · " + total + " 个关注 · " + watchText() + " · " + safeFeed();
-        android.text.SpannableString sp = new android.text.SpannableString(head + "\n" + tail);
-        try {
-            highlight(sp, head, "已安装 " + ins, Ui.col(this, R.color.success));
-            highlight(sp, head, "可更新 " + upd, 0xFF3B7BF6);
-            highlight(sp, head, "可下载 " + dl, Ui.textSecondary(this));
+            highlight(sp, head, upd + " 个可更新", 0xFF3B7BF6);
         } catch (Throwable ignored) {
         }
         summary.setText(sp);
-        summary.setTextSize(11.5f);
-        summary.setLineSpacing(Ui.dp(this, 4), 1f);
+        summary.setTextSize(12f);
+        summary.setSingleLine(true);
+        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
     }
 
     private static void highlight(android.text.SpannableString sp, String all, String part, int color) {
@@ -505,14 +511,6 @@ public class FollowActivity extends AppCompatActivity {
                 i, i + part.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
-    private String safeFeed() {
-        try {
-            return AuthorFeed.summary(this);
-        } catch (Throwable t) {
-            return "作者动态待检查";
-        }
-    }
-
     private View row(final Follows.Item it) {
         final String kindNow = kindOf(it);
         final boolean ios = "IPA".equals(kindNow);
@@ -520,58 +518,45 @@ public class FollowActivity extends AppCompatActivity {
         final boolean iosNewer = ios && !TextUtils.isEmpty(it.latestTag)
                 && !TextUtils.isEmpty(it.tag) && Ver.cmp(it.latestTag, it.tag) > 0;
         final String remote = Ver.strip(it.remote());
-        // 只有「证据确凿」才写已安装：包名是下载来的 / 手动指定过 / 名字完全一致。
-        // 「有点像」的匹配只作为提示，避免把没装的写成已装。
         // 只认「实证」：包名来自安装包 / 本地索引 / 手动指定。名字像不算。
         final boolean insSure = ins.exists() && ins.evidence;
         final boolean noRes = RepoVer.noRes(it.full);
         final boolean canUpdate = insSure && !TextUtils.isEmpty(remote)
                 && Ver.cmp(remote, ins.ver) > 0;
-        final boolean localNewer = insSure && !TextUtils.isEmpty(remote)
-                && Ver.cmp(remote, ins.ver) < 0;
+        // 本机 >= 作者最新：显示「已安装 · 已是最新」，绝不出现「本机 v2.19.0 · 最新 v2.18.4」这种矛盾
+        final boolean upToDate = insSure && !canUpdate;
         // 本机没装、但下过旧版本的安装包（apk/apks/xapk/zip）：作者发新版一样算可更新
         final LocalPacks.Pack pack = ios ? null : LocalPacks.find(this, it.name, it.full);
         final boolean packUpdate = pack != null && !canUpdate && !TextUtils.isEmpty(remote)
                 && Ver.cmp(remote, pack.ver) > 0;
 
-        final LinearLayout card = new LinearLayout(this);
+        LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        card.setBackgroundColor(0x00000000);      // 行透明：玻璃底在 list 上
-        int pad = Ui.dp(this, 14);
-        card.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 12));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = 0;
-        card.setLayoutParams(clp);
+        card.setBackgroundColor(0x00000000);      // 行透明：玻璃底在整张 list 上
+        card.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         card.setClickable(true);
         Anim.press(card, 0.98f);
 
-        if (canUpdate || packUpdate) {
-            View bar = new View(this);
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 3), Ui.dp(this, 38));
-            blp.rightMargin = Ui.dp(this, 10);
-            bar.setLayoutParams(blp);
-            bar.setBackground(Ui.solid(this, 2f, Ui.col(this, R.color.success)));
-            card.addView(bar);
-        }
-
+        // 头像：统一 46dp 圆形；网络图 centerCrop + 圆裁剪，没图/失败用首字母柔和渐变圆兜底
         android.widget.FrameLayout iconBox = new android.widget.FrameLayout(this);
-        int side = Ui.dp(this, 48);
+        int side = Ui.dp(this, 46);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
         ilp.rightMargin = Ui.dp(this, 12);
         iconBox.setLayoutParams(ilp);
         int[] cs = it.repo().colors();
-        iconBox.setBackground(Ui.gradient(this, 999f, cs[0], cs[1]));   // 圆形头像底座
+        iconBox.setBackground(Ui.gradient(this, 999f, cs[0], cs[1]));
         TextView letter = new TextView(this);
         letter.setText(TextUtils.isEmpty(it.name) ? "G" : it.name.substring(0, 1).toUpperCase());
-        letter.setTextSize(17f);
+        letter.setTextSize(16f);
         letter.setTextColor(0xFFFFFFFF);
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(android.view.Gravity.CENTER);
         iconBox.addView(letter, new android.widget.FrameLayout.LayoutParams(-1, -1));
         ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setVisibility(View.GONE);
         iconBox.addView(avatar, new android.widget.FrameLayout.LayoutParams(-1, -1));
         bindAvatar(it, avatar, letter);
@@ -583,108 +568,92 @@ public class FollowActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView name = new TextView(this);
         name.setText(it.name);
-        name.setTextSize(14f);
-        name.setTextColor(Ui.textPrimary(this));
+        name.setTextSize(15f);
+        name.setTextColor(Ui.col(this, R.color.ink_card));   // #111827
         name.getPaint().setFakeBoldText(true);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(name);
 
+        // 副标题只留一行：本机 vX · 最新 vY（长版本号如 Shizuku fix01… 单行省略）
         TextView meta = new TextView(this);
         StringBuilder sb = new StringBuilder();
         if (noRes) {
-            sb.append("作者没上传可下载的安装包 · 点开看主页");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 v").append(remote);
+            sb.append("作者没上传安装包");
+            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
         } else if (ios) {
-            sb.append("iOS 安装包 · 安卓本机装不了，只跟进版本");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
-        } else if (insSure) {
-            // Aurora Clean：第二行只留两个版本号，状态交给右侧小徽标
-            sb.append("本机 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 v").append(remote);
+            sb.append("iOS 包");
+            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
+        } else if (canUpdate) {
+            sb.append("本机 ").append(Ver.show(ins.ver, "?"))
+                    .append(" · 最新 ").append(Ver.show(remote, "?"));
+        } else if (upToDate) {
+            sb.append("本机 ").append(Ver.show(ins.ver, "?")).append(" · 已是最新");
         } else if (ins.exists()) {
-            // 认出来但证据不够硬（例如名字只像了一半）：不写「已安装」，只提示可确认
-            sb.append("本机疑似有同类应用 v").append(TextUtils.isEmpty(ins.ver) ? "?" : ins.ver)
-                    .append(" · 长按可指定");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
+            // 认出来但证据不够硬（名字只像了一半）：不写「已安装」，只提示可确认
+            sb.append("疑似本机 ").append(Ver.show(ins.ver, "?")).append(" · 长按可指定");
         } else if (pack != null) {
-            sb.append("本机未装 · 本地包 v").append(pack.ver)
+            sb.append("本地包 ").append(Ver.show(pack.ver, "?"))
                     .append("（").append(pack.ext().toUpperCase(java.util.Locale.US)).append("）");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 作者最新 v").append(remote);
+            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
         } else if (!TextUtils.isEmpty(remote)) {
-            sb.append("本机未找到 · 作者最新 v").append(remote).append(" · 认不出可长按指定");
+            sb.append("最新 ").append(Ver.show(remote, "?")).append(" · 长按可指定");
         } else {
             sb.append("等待检查作者版本…");
         }
         meta.setText(sb.toString());
-        meta.setTextSize(10.5f);
-        meta.setTextColor(Ui.textTertiary(this));
-        meta.setMaxLines(2);
+        meta.setTextSize(12f);
+        meta.setTextColor(Ui.textSecondary(this));
+        meta.setSingleLine(true);
         meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
         meta.setPadding(0, Ui.dp(this, 3), 0, 0);
         texts.addView(meta);
-
-        TextView subline = new TextView(this);
-        String pkgLine;
-        if (insSure && !TextUtils.isEmpty(ins.pkg)) {
-            pkgLine = ins.pkg;
-        } else if (!ios) {
-            // 顺手把「这台机器到底扫到了多少应用」写出来：认不出时用户能判断是没装还是没扫到
-            int[] cnt = Detect.counts(this);
-            pkgLine = "@" + it.owner + " · 已扫描 " + cnt[0] + " 个应用（第三方 " + cnt[1] + "）";
-        } else {
-            pkgLine = "@" + it.owner;
-        }
-        subline.setText(("全部".equals(kindNow) ? "关注全部" : "关注 " + kindNow) + " · " + pkgLine);
-        subline.setTextSize(9.5f);
-        subline.setTextColor(Ui.textHint(this));
-        subline.setPadding(0, Ui.dp(this, 2), 0, 0);
-        subline.setSingleLine(true);
-        subline.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(subline);
         card.addView(texts);
 
+        // 右侧徽标：缩小、柔和（浅色底 + 彩色文字），圆角 999dp
         TextView tag = new TextView(this);
-        int tp = Ui.dp(this, 8);
-        tag.setPadding(tp, Ui.dp(this, 3), tp, Ui.dp(this, 3));
-        tag.setTextSize(10f);
+        String badgeText;
+        int badgeTextColor, badgeFill;
         if (iosNewer) {
-            tag.setText("有新版本");
-            tag.setTextColor(0xFFFFFFFF);
-            tag.setBackground(Ui.gradient(this, 11f, 0xFF9BB8FF, 0xFF5A7BF0));
-            tag.getPaint().setFakeBoldText(true);
+            badgeText = "有新版本";
+            badgeTextColor = 0xFF2563EB;
+            badgeFill = softFill(0xFFEAF2FF, 0x2A2563EB);
         } else if (ios) {
-            tag.setText("iOS 包");
-            tag.setTextColor(Ui.textTertiary(this));
-            tag.setBackground(Ui.chip(this, 11f));
+            badgeText = "iOS 包";
+            badgeTextColor = 0xFF667085;
+            badgeFill = softFill(0xFFEEF2F6, 0x2A98A2B3);
         } else if (canUpdate) {
-            tag.setText("可更新");
-            tag.setTextColor(Ui.col(this, R.color.success));
-            tag.setBackground(Ui.solid(this, 8f, Ui.isDark(this) ? 0x2A16A34A : 0xFFE7F7EC));
-            tag.getPaint().setFakeBoldText(true);
+            badgeText = "可更新";
+            badgeTextColor = 0xFF16803C;
+            badgeFill = softFill(0xFFE7F7EE, 0x2A16A34A);
         } else if (noRes) {
-            tag.setText("无资源");
-            tag.setTextColor(Ui.textTertiary(FollowActivity.this));
-            tag.setBackground(Ui.chip(FollowActivity.this, 11f));
+            badgeText = "无资源";
+            badgeTextColor = 0xFF667085;
+            badgeFill = softFill(0xFFEEF2F6, 0x2A98A2B3);
         } else if (packUpdate) {
-            tag.setText("本地包可更新");
-            tag.setTextColor(Ui.col(this, R.color.warn));
-            tag.setBackground(Ui.solid(this, 8f, Ui.isDark(this) ? 0x2AF59E0B : 0xFFFFF4E5));
-            tag.getPaint().setFakeBoldText(true);
-        } else if (insSure && localNewer) {
-            tag.setText("本机较新");
-            tag.setTextColor(Ui.col(this, R.color.success));
-            tag.setBackground(Ui.chip(this, 11f));
+            badgeText = "本地包可更新";
+            badgeTextColor = 0xFFB45309;
+            badgeFill = softFill(0xFFFFF4E5, 0x2AF59E0B);
         } else if (insSure) {
-            tag.setText("已是最新");
-            tag.setTextColor(Ui.col(this, R.color.success));
-            tag.setBackground(Ui.chip(this, 11f));
+            badgeText = "已安装";
+            badgeTextColor = 0xFF667085;
+            badgeFill = softFill(0xFFEEF2F6, 0x2A98A2B3);
         } else {
-            tag.setText("可下载");
-            tag.setTextColor(Ui.textTertiary(this));
-            tag.setBackground(Ui.chip(this, 11f));
+            badgeText = "可下载";
+            badgeTextColor = 0xFF667085;
+            badgeFill = softFill(0xFFEEF2F6, 0x2A98A2B3);
         }
-        card.addView(tag);
+        tag.setText(badgeText);
+        tag.setTextSize(11f);
+        tag.setSingleLine(true);
+        tag.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        tag.setTextColor(badgeTextColor);
+        tag.setBackground(Ui.solid(this, 999f, badgeFill));
+        if (canUpdate || packUpdate || iosNewer) tag.getPaint().setFakeBoldText(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 10);
+        card.addView(tag, tlp);
 
         card.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -716,6 +685,15 @@ public class FollowActivity extends AppCompatActivity {
             }
         });
         return card;
+    }
+
+    /** 浅色徽标底：深色模式给同色系的低透明版本，避免一大块饱和色。 */
+    private int softFill(int light, int dark) {
+        try {
+            return Ui.isDark(this) ? dark : light;
+        } catch (Throwable t) {
+            return light;
+        }
     }
 
     /** 长按：取消关注 / 手动指定已安装应用 / root 深度检查。 */
@@ -831,12 +809,22 @@ public class FollowActivity extends AppCompatActivity {
                                                 ? ("已获得 root，多读到 " + RootScan.extras().size() + " 个包")
                                                 : "未获得 root 权限，继续用普通权限检查", true);
                                 Detect.invalidate();
-                                rootChip();
                                 build();
                             }
                         });
                     }
                 }, "不用", null);
+    }
+
+    /** 圆形头像：网络图按 centerCrop 填满再圆裁剪；缩放后仍清晰（filterBitmap）。 */
+    private android.graphics.drawable.Drawable roundCrop(android.graphics.Bitmap bmp) {
+        androidx.core.graphics.drawable.RoundedBitmapDrawable d =
+                androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(getResources(), bmp);
+        d.setCircular(true);
+        d.setAntiAlias(true);
+        d.setFilterBitmap(true);
+        d.setGravity(android.view.Gravity.FILL);   // 填满 = centerCrop，不拉伸变形
+        return d;
     }
 
     private void bindAvatar(final Follows.Item it, final ImageView iv, final TextView letter) {
@@ -845,7 +833,7 @@ public class FollowActivity extends AppCompatActivity {
         if (TextUtils.isEmpty(it.owner)) return;
         android.graphics.Bitmap cached = ImageLoader.cached(url);
         if (cached != null) {
-            iv.setImageDrawable(RepoSheet.circle(this, cached));
+            iv.setImageDrawable(roundCrop(cached));
             iv.setVisibility(View.VISIBLE);
             letter.setVisibility(View.GONE);
             return;
@@ -855,7 +843,7 @@ public class FollowActivity extends AppCompatActivity {
             @Override
             public void onLoaded(android.graphics.Bitmap bmp) {
                 if (bmp == null || iv.getTag() == null || !iv.getTag().equals(url)) return;
-                iv.setImageDrawable(RepoSheet.circle(FollowActivity.this, bmp));
+                iv.setImageDrawable(roundCrop(bmp));
                 iv.setVisibility(View.VISIBLE);
                 letter.setVisibility(View.GONE);
             }

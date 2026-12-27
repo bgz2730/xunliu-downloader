@@ -60,8 +60,10 @@ public class Repo {
 
     public String starsText() {
         if (stars <= 0) return "";
-        if (stars < 1000) return "★ " + stars;
-        double k = stars / 1000.0;
-        return String.format(java.util.Locale.US, "★ %.1fk", k);
+        // 原来 1000 以上一律保留一位小数：1700 和 1849 都写成「★ 1.8k」，
+        // 一屏好几条看着像同一个数（其实是格式化把差距吃掉了）。
+        // 10 万以内直接给精确值 + 千分位，肉眼能分清；只有特别大的才折成 k。
+        if (stars < 100000) return "★ " + String.format(java.util.Locale.US, "%,d", stars);
+        return String.format(java.util.Locale.US, "★ %.1fk", stars / 1000.0);
     }
 }

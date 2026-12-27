@@ -41,6 +41,7 @@ public final class PkgIndex {
     private static final String PREF = "xunliu_pkg_index";
     private static final String KEY = "map";
 
+    private static final int CACHE_MAX = 800;                                 // 超过就不再加（内存兜底）
     private static final Map<String, String> CACHE = new HashMap<>();       // full → pkg
     private static final Map<String, String> SRC = new HashMap<>();         // full → 来源
     private static boolean loaded = false;
@@ -74,7 +75,7 @@ public final class PkgIndex {
                 if (v == null) continue;
                 String pkg = v.optString("pkg");
                 if (TextUtils.isEmpty(pkg)) continue;
-                CACHE.put(k.toLowerCase(Locale.US), pkg);
+                if (CACHE.size() < CACHE_MAX) CACHE.put(k.toLowerCase(Locale.US), pkg);
                 SRC.put(k.toLowerCase(Locale.US), v.optString("src"));
             }
         } catch (Throwable ignored) {
@@ -122,7 +123,7 @@ public final class PkgIndex {
         String k = full.toLowerCase(Locale.US);
         String old = SRC.get(k);
         if ("manual".equals(old) && !"manual".equals(src)) return;
-        CACHE.put(k, pkg);
+        if (CACHE.size() < CACHE_MAX) CACHE.put(k, pkg);
         SRC.put(k, src == null ? "" : src);
         save(c);
     }

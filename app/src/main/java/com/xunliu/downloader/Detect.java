@@ -379,6 +379,17 @@ public final class Detect {
             repo.name = follow.name;
             if (TextUtils.isEmpty(repo.owner)) repo.owner = follow.owner;
         }
+        // ⓪ 自带仓库：包名就是自己。老版本从旧 APK 升上来时索引可能是空的，
+        //    所以这条先按包名硬查一次，保证关注/消息里本软件不会显示成「本机未找到」。
+        if (repo != null && AppConfig.SELF_REPO.equalsIgnoreCase(repo.fullName)) {
+            Result self = known(c, c.getPackageName());
+            if (!TextUtils.isEmpty(self.ver)) {
+                self.evidence = true;
+                self.why = "自带仓库：本机就是它";
+                return self;
+            }
+        }
+
         // ① 索引优先：本地索引里记了这个仓库的真实包名，就直接按包名查系统安装列表，
         //    装了就比版本，没装就是「可下载」——不再靠名字猜（penguin-store 就是这么做的）
         if (repo != null) {

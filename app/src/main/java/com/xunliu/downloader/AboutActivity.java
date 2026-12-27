@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -43,7 +44,6 @@ public class AboutActivity extends AppCompatActivity {
         Prefs.apply(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_about);
-        Backdrop.install(this);
         Anim.pageIn(this);   // 页面进场：内容逐层浮上来
         Ui.bars(this, Prefs.dark(this));
 
@@ -54,18 +54,37 @@ public class AboutActivity extends AppCompatActivity {
         updateBtn = findViewById(R.id.updateBtn);
         checkBtn = findViewById(R.id.checkBtn);
 
-        // 卡片统一用毛玻璃：0 头部 1 标题 2 版本行 3 引言 4 更新 5 功能 6 信息
-        ViewGroup box = findViewById(R.id.content);
-        for (int i = 3; i < box.getChildCount(); i++) {
-            box.getChildAt(i).setBackground(Ui.glass(this, 22f));
+        // 卡片统一用轻玻璃（目标稿：#CCFFFFFF + 26dp 圆角 + 1dp 白色高光边）
+        for (int id : new int[]{R.id.deviceCard, R.id.linksCard, R.id.updateCard,
+                R.id.featureCard, R.id.infoCard}) {
+            View v = findViewById(id);
+            if (v != null) v.setBackground(Ui.auroraCard(this, 26f));
         }
 
-        checkBtn.setBackground(Ui.gradient(this, 14f, BTN_FROM, BTN_TO));
-        updateBtn.setBackground(Ui.gradient(this, 16f, 0xFF8CEBA1, 0xFF35C86E));
+        checkBtn.setBackground(Ui.gradient(this, 999f, BTN_FROM, BTN_TO));
+        updateBtn.setBackground(Ui.gradient(this, 999f, 0xFF8CEBA1, 0xFF35C86E));
+
+        // 品牌名用蓝→青的渐变字（目标稿里 HyperGO 那个渐变标题）
+        final TextView brand = findViewById(R.id.brandName);
+        if (brand != null) {
+            brand.post(new Runnable() {
+                @Override
+                public void run() {
+                    android.text.TextPaint p = brand.getPaint();
+                    p.setShader(new android.graphics.LinearGradient(
+                            0, 0, brand.getWidth() * 0.9f, brand.getHeight(),
+                            new int[]{0xFF2E7FD6, 0xFF2FA98C},
+                            null, android.graphics.Shader.TileMode.CLAMP));
+                    brand.invalidate();
+                }
+            });
+        }
+
+        buildDeviceCard();
+        buildLinksCard();
 
         ((TextView) findViewById(R.id.versionLine)).setText(
-                "v" + AppConfig.VERSION_NAME + " · 构建于 " + AppConfig.BUILD_DATE
-                        + " · 包名 " + getPackageName());
+                "v" + AppConfig.VERSION_NAME + " (" + AppConfig.VERSION_CODE + ")");
 
         ((TextView) findViewById(R.id.infoText)).setText(
                 "版本：" + AppConfig.VERSION_NAME + "（versionCode " + AppConfig.VERSION_CODE + "）\n"
@@ -113,6 +132,149 @@ public class AboutActivity extends AppCompatActivity {
         });
 
         applyInsets();
+    }
+
+    /** 关于页顶部那行返回 + 全页里的设备信息卡：全部取真机真实值，不写死。 */
+    private void buildDeviceCard() {
+        LinearLayout card = findViewById(R.id.deviceCard);
+        if (card == null) return;
+        String name = "";
+        try {
+            name = android.provider.Settings.Global.getString(
+                    getContentResolver(), "device_name");
+        } catch (Throwable ignored) {
+        }
+        if (name == null || name.trim().isEmpty()) name = android.os.Build.MODEL;
+
+        aboutRow(card, "设备名称", null, name, false, null);
+        aboutRow(card, "设备型号", null, android.os.Build.MODEL, false, null);
+        aboutRow(card, "Android 版本", null, android.os.Build.VERSION.RELEASE
+                + "（API " + android.os.Build.VERSION.SDK_INT + "）", false, null);
+        aboutRow(card, "OS 版本", null,
+                emptyTo(android.os.Build.DISPLAY, android.os.Build.ID), false, null);
+        aboutRow(card, "硬件代号", null,
+                emptyTo(android.os.Build.DEVICE, "unknown") + " / "
+                        + emptyTo(android.os.Build.BOARD, "unknown"), false, null);
+    }
+
+    private static String emptyTo(String v, String fallback) {
+        return v == null || v.trim().isEmpty() ? fallback : v.trim();
+    }
+
+    /** 链接卡：仓库 / 反馈 / 建议 / 设备信息全量。行高与设置页一致。 */
+    private void buildLinksCard() {
+        LinearLayout card = findViewById(R.id.linksCard);
+        if (card == null) return;
+        final String repo = AppConfig.SELF_REPO;
+        aboutRow(card, "GitHub 仓库", "查看源码、版本和进展，欢迎点个 Star", null, true,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openUrl("https://github.com/" + repo);
+                    }
+                });
+        aboutRow(card, "反馈问题", "把遇到的情况、系统日志贴到 issue 里", null, true,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openUrl("https://github.com/" + repo + "/issues/new");
+                    }
+                });
+        aboutRow(card, "提建议", "想要的功能，先记下来，作者排期时能看到", null, true,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openUrl("https://github.com/" + repo + "/issues/new?labels=enhancement");
+                    }
+                });
+        aboutRow(card, "设备信息 · 全量", "内核、分区、SELinux、应用列表都在里面", null, true,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        DeviceInfo.show(AboutActivity.this);
+                    }
+                });
+    }
+
+    /**
+     * 一行：左标题（可带副文），右侧当前值或 ›。
+     * 行间自动补 1dp 分割线，线从左侧 0 起（目标稿里分割线是整卡宽度）。
+     */
+    private void aboutRow(LinearLayout card, String title, String sub, String value,
+                          boolean chevron, final Runnable click) {
+        if (card.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.lineColor(this));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 1)));
+            card.addView(line, lp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+        row.setMinimumHeight(Ui.dp(this, 54));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16.5f);
+        t.setTextColor(Ui.col(this, R.color.ink_card));
+        t.getPaint().setFakeBoldText(true);
+        col.addView(t);
+
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = new TextView(this);
+            s.setText(sub);
+            s.setTextSize(13f);
+            s.setTextColor(Ui.col(this, R.color.ink_note));
+            s.setPadding(0, Ui.dp(this, 4), 0, 0);
+            s.setLineSpacing(Ui.dp(this, 3), 1f);
+            col.addView(s);
+        }
+        row.addView(col);
+
+        if (value != null && !value.isEmpty()) {
+            TextView v = new TextView(this);
+            v.setText(value);
+            v.setTextSize(14.5f);
+            v.setTextColor(Ui.col(this, R.color.ink_value));
+            v.setMaxLines(1);
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            v.setPadding(Ui.dp(this, 10), 0, 0, Ui.dp(this, 1));
+            row.addView(v);
+        }
+        if (chevron) {
+            TextView arrow = new TextView(this);
+            arrow.setText("›");
+            arrow.setTextSize(17f);
+            arrow.setTextColor(Ui.col(this, R.color.ink_value));
+            arrow.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 2), Ui.dp(this, 1));
+            row.addView(arrow);
+        }
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+        if (click != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    click.run();
+                }
+            });
+            Anim.press(row, 0.99f);
+        }
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Throwable t) {
+            toast("打不开链接：" + url);
+        }
     }
 
     /** 后台数一遍应用列表，回来补一行「已读到 N 个应用」；读不到就是权限没生效。 */

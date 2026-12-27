@@ -89,6 +89,19 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private int recRetry = 0;
     /** 「换一批」为了凑够条数已经补了几轮（每次换一批清零）。 */
     private int recFill = 0;
+    /** 已经收工的那一轮 reqSeq：迟到的旧回调看到它就直接丢。 */
+    private int recDoneReq = -1;
+    private final java.util.Random recRnd = new java.util.Random();
+    private Runnable recFuse;
+    /** 固定兜底词：不依赖分类种子词，保证任何分类都有一条能出货的链。 */
+    private static final String[] REC_FALLBACK = {
+            "android", "magisk", "lsposed", "kernelsu", "zygisk",
+            "android app", "open source android", "github android tool"
+    };
+    /** 一次「换一批」最多试几个候选词。 */
+    private static final int REC_TRY = 8;
+    /** 一次「换一批」的总预算：超了就用手里已有的，没有则兜底热门，绝不再转圈。 */
+    private static final long REC_CHAIN_MS = 14000;
     private final java.util.Set<String> seen = new java.util.HashSet<>();
     private TextView pullTip;
     private final java.util.Map<String, TextView> catChips = new java.util.LinkedHashMap<>();
@@ -230,6 +243,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
 
         engine = DownloadEngine.get(this);
+        engine.setMaxRunning(Prefs.dlMax(this));   // 最多同时下载任务数（默认 1）
         engine.setListener(this);
 
         scroll = findViewById(R.id.scroll);
@@ -241,13 +255,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 全局悬浮机器人：不在某个 tab 里，挂在最外层，切页面也不消失
         attachBotBall();
 
-        // 整个主界面塞进一块圆角屏幕里：外侧留一点边，四个角是圆的
+        // 目标稿是整屏极光底：不再把主界面塞进一块圆角白卡里（那层白会盖掉蓝→薄荷渐变）
         View rootView = findViewById(R.id.root);
         if (rootView != null) {
-            rootView.setBackground(Ui.sheetBg(this, 30f));
-            Ui.clipRound(rootView, 30f);
-            int edge = dp(9);
-            rootView.setPadding(edge, dp(4), edge, edge);
+            rootView.setBackgroundResource(R.drawable.bg_aurora_glass);
+            rootView.setPadding(0, 0, 0, 0);
         }
 
 
@@ -317,16 +329,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         sub.setText("已关注 " + n + " · 可更新 " + upd
                 + "\n版本 v" + AppConfig.VERSION_NAME + " (" + AppConfig.VERSION_CODE + ")");
-        sub.setTextColor(Ui.col(this, R.color.ink_sub));
-        sub.setTextSize(12.5f);
-        sub.setLineSpacing(dp(3), 1f);
+        sub.setTextColor(Ui.col(this, R.color.ink_note));
+        sub.setTextSize(13f);
+        sub.setLineSpacing(dp(5), 1f);
     }
 
     /** 快捷入口（4 个）：填进首页 XML 里的 quickBox 玻璃卡。 */
     private void buildQuickEntries() {
         LinearLayout row = findViewById(R.id.quickBox);
         if (row == null || row.getChildCount() > 0) return;
-        String[] icons = {"↓", "♥", "↑", "≡"};
+        int[] iconRes = {R.drawable.ic_download, R.drawable.ic_heart,
+                R.drawable.ic_add, R.drawable.ic_settings};
         String[] labels = {"下载任务", "关注更新", "上传源码", "日志诊断"};
         final Runnable[] acts = new Runnable[]{
                 new Runnable() { public void run() { openDownloads(); } },
@@ -341,24 +354,25 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(4), dp(6), dp(4), dp(6));
+            tile.setPadding(dp(4), dp(2), dp(4), dp(2));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
             tile.setLayoutParams(tlp);
             Anim.press(tile, 0.96f);
-            TextView ic = new TextView(this);
-            ic.setText(icons[i]);
-            ic.setTextSize(15f);
-            ic.setTextColor(Ui.col(this, R.color.ink));
-            ic.setGravity(Gravity.CENTER);
-            ic.setBackground(Ui.chip(this, 14f));
-            int side = dp(38);
+            ImageView ic = new ImageView(this);
+            ic.setImageResource(iconRes[i]);
+            // 图标统一 20dp #1F3A4F，垫 40dp 圆角 14dp 底托（#B8FFFFFF / 1dp #99FFFFFF）
+            ic.setColorFilter(Ui.col(this, R.color.icon_quick));
+            ic.setBackgroundResource(R.drawable.bg_quick_icon_box);
+            ic.setElevation(dp(1.5f));
+            ic.setPadding(dp(10), dp(10), dp(10), dp(10));
+            int side = dp(40);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
             tile.addView(ic, ilp);
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
-            lb.setTextSize(11f);
-            lb.setTextColor(0xFF1F3A4F);
-            lb.setPadding(0, dp(7), 0, 0);
+            lb.setTextSize(12f);
+            lb.setTextColor(Ui.col(this, R.color.chip_text));
+            lb.setPadding(0, dp(8), 0, 0);
             tile.addView(lb);
             tile.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -376,22 +390,23 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
         final android.view.ViewGroup decor = (android.view.ViewGroup) findViewById(R.id.root);
         if (decor.findViewWithTag("homeSearchFab") != null) return;
-        int side = dp(54);
+        int side = dp(58);
         android.widget.FrameLayout fab = new android.widget.FrameLayout(this);
         fab.setTag("homeSearchFab");
-        fab.setBackground(Ui.navCapsule(this));
+        fab.setBackgroundResource(R.drawable.bg_nav_circle);
         fab.setElevation(dp(6));
         ImageView ic = new ImageView(this);
         ic.setImageResource(R.drawable.ic_search);
-        ic.setColorFilter(Ui.col(this, R.color.accent));
+        ic.setColorFilter(Ui.col(this, R.color.ink_brand));
         android.widget.FrameLayout.LayoutParams ilp = new android.widget.FrameLayout.LayoutParams(
-                dp(22), dp(22));
+                dp(23), dp(23));
         ilp.gravity = Gravity.CENTER;
         fab.addView(ic, ilp);
         android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(side, side);
         lp.gravity = Gravity.BOTTOM | Gravity.END;
         lp.rightMargin = dp(16);
-        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(62) + dp(10);
+        // 与导航胶囊同一基线：并排站在右边，不再叠在胶囊上方
+        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2);
         decor.addView(fab, lp);
         fab.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -489,33 +504,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_aurora_glass);
 
         LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setGravity(Gravity.CENTER_HORIZONTAL);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
 
+        // 目标稿首页顶部没有时钟卡：日期 + 天气压成一行淡灰小字，放在品牌行下面
         clockView = new TextView(this);
-        clockView.setTextSize(22f);        // 2.16.11：30sp 太占地方，压到 22sp 让推荐列表进首屏
+        clockView.setVisibility(View.GONE);   // 时间不再单列（状态栏已有），只留日期与天气
         clockView.setTextColor(Ui.textPrimary(this));
-        clockView.setGravity(Gravity.CENTER);
-        clockView.getPaint().setFakeBoldText(true);
         clockView.setIncludeFontPadding(false);
         bar.addView(clockView);
 
-        LinearLayout line = new LinearLayout(this);
-        line.setOrientation(LinearLayout.HORIZONTAL);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        llp.topMargin = dp(2);
-        bar.addView(line, llp);
-
         dateView = new TextView(this);
-        dateView.setTextSize(11.5f);
-        dateView.setTextColor(Ui.textSecondary(this));
-        line.addView(dateView);
+        dateView.setTextSize(12.5f);
+        dateView.setTextColor(Ui.col(this, R.color.ink_note));
+        bar.addView(dateView);
 
         weatherChip = new TextView(this);
-        weatherChip.setTextSize(11.5f);
-        weatherChip.setTextColor(Ui.textSecondary(this));
+        weatherChip.setTextSize(12.5f);
+        weatherChip.setTextColor(Ui.col(this, R.color.ink_note));
         weatherChip.setBackground(Ui.chip(this, 999f));
         weatherChip.setPadding(dp(10), dp(3), dp(10), dp(3));
         weatherChip.setText("天气加载中…");
@@ -535,22 +541,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         wlp.leftMargin = dp(8);
-        line.addView(weatherChip, wlp);
+        bar.addView(weatherChip, wlp);
 
-        // 时间/日期/天气装进一张柔光小卡：不再是几行漂浮的字，整体更像一个设计过的部件
-        final LinearLayout cardBox = new LinearLayout(this);
+        final LinearLayout cardBox = bar;
         homeCard = cardBox;
-        cardBox.setOrientation(LinearLayout.VERTICAL);
-        cardBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        cardBox.setBackground(Ui.cardSolid(this, 20f));
-        int cp = dp(14);
-        cardBox.setPadding(cp, dp(8), cp, dp(8));   // 上下各 8dp：整张卡从 ~110dp 收到 ~70dp
-        cardBox.addView(bar);
+        // 2 号图首页没有日期/天气那一行：节点保留，只是不上屏
+        cardBox.setVisibility(View.GONE);
+        int cp = dp(2);
+        cardBox.setPadding(cp, 0, cp, 0);
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.bottomMargin = dp(8);
-        box.addView(cardBox, 0, blp);
+        blp.topMargin = dp(10);
+        blp.leftMargin = dp(2);
+        // 日期/天气那一行塞进标题区的竖列（品牌行下面），不再单占一张卡
+        View heroCol = findViewById(R.id.heroCol);
+        android.view.ViewGroup host = heroCol instanceof android.view.ViewGroup
+                ? (android.view.ViewGroup) heroCol : box;
+        host.addView(cardBox, Math.min(2, host.getChildCount()), blp);
 
         updateClock();
         clockHandler.removeCallbacks(clockTick);
@@ -577,6 +585,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     /** 右下角的机器人小圆球：可拖动，点一下开对话，长按收起。 */
     private void attachBotBall() {
+        // 目标稿首屏没有悬浮球：默认不挂，避免压在导航胶囊上
+        if (true) return;
         if (!(getWindow().getDecorView() instanceof android.view.ViewGroup)) return;
         final android.view.ViewGroup decor = (android.view.ViewGroup) getWindow().getDecorView();
         final TextView ball = new TextView(this);
@@ -760,19 +770,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 滚动期间的掉帧单独统计（滚动往往只有 1~2 秒，摊进全局 5 秒窗口会被稀释）
         ScrollWatch.attach(repoList, "MainActivity");
 
-        searchInput.setBackground(Ui.subtle(this, 999f));
-        searchInput.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
-        searchInput.setCompoundDrawablePadding(dp(8));
-        searchInput.setPadding(dp(18), dp(13), dp(14), dp(13));
-        searchInput.setMinHeight(dp(46));
+        // 2 号图：搜索框是白玻璃胶囊（背景写在 XML），左侧图标也在 XML 里，这里只留输入本身
+        searchInput.setBackground(null);
+        searchInput.setPadding(0, 0, 0, 0);
         TextView searchBtnV = findViewById(R.id.searchBtn);
-        searchBtnV.setBackground(Ui.gradient(this, 999f, ACCENT, ACCENT));   // 目标稿 .sbtn：蓝色胶囊
+        searchBtnV.setBackgroundResource(R.drawable.bg_pill_primary);
         searchBtnV.setMinWidth(dp(64));
         searchBtnV.setGravity(Gravity.CENTER);
         searchBtnV.setTextSize(13f);
-        searchBtnV.setPadding(dp(18), dp(13), dp(18), dp(13));
         searchBtnV.setTextColor(Color.WHITE);
-        findViewById(R.id.btnRefresh).setBackground(Ui.subtle(this, 12f));
+        // 「换一批」：未选标签同款浅白胶囊
+        TextView refreshV = findViewById(R.id.btnRefresh);
+        refreshV.setBackgroundResource(R.drawable.bg_chip_fill);
+        refreshV.setTextColor(Ui.col(this, R.color.chip_text));
+        refreshV.setTextSize(12f);
+        refreshV.setTypeface(null, Typeface.NORMAL);
         TextView botEntry = findViewById(R.id.botEntry);
         // 2.18.3：目标稿首页不放机器人入口（XML 里已 visibility=gone），这里只保留逻辑不显示
         // 机器人入口做成渐变胶囊：一眼能看到，也不抢内容
@@ -869,7 +881,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         quickRow = findViewById(R.id.quickRow);
         historyRow = findViewById(R.id.historyRow);
         quickScroll = findViewById(R.id.quickScroll);
-        if (quickScroll != null) quickScroll.setVisibility(View.GONE);   // 常用玩机 chips 不再占一行
+        // 实用标签这行按新首页规格恢复（横向滚动 + 右侧渐隐）
         catScroll = findViewById(R.id.catScroll);
         historyScroll = findViewById(R.id.historyScroll);
         buildQuickRow();
@@ -1111,140 +1123,329 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         for (java.util.Map.Entry<String, TextView> e : catChips.entrySet()) {
             boolean on = e.getKey().equals(currentCat);
             TextView v = e.getValue();
-            v.setBackground(on ? Ui.gradient(this, 999f, ACCENT, ACCENT) : Ui.subtle(this, 999f));
-            v.setTextColor(on ? Color.WHITE : Ui.textSecondary(this));
+            v.setBackgroundResource(on ? R.drawable.bg_pill_primary : R.drawable.bg_chip_fill);
+            v.setTextColor(on ? Color.WHITE : Ui.col(this, R.color.chip_text));
             v.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
         }
     }
 
-    /** 随机推荐：每次换搜索词 + 随机翻页，往列表里追加，不限总量。 */
+    // ------------------------------------------------------------ 随机推荐（多候选回退链）
+
+    /**
+     * 随机推荐：不再赌「一次随机词 + 一个随机页」。
+     *
+     * <p>老实现的问题：随机词 + 高页码一起用，动不动就 0 条 / 403，然后整块空白，
+     * 或者「换一批」按下去再也不回来。现在改成串行回退链：
+     * 一个词空了就换下一个，累计到 REC_MIN 就上屏；最多试 REC_TRY 个词、总耗时不超过
+     * REC_CHAIN_MS；全程只有一个 loading 和一个 reqSeq，旧回调一律丢弃。
+     */
     private void loadRecommend(final boolean reset) {
         if ("热门仓库".equals(currentCat)) {           // 热门不分页、不走随机词
             loadTrending();
             return;
         }
-        // 下拉刷新/换分类属于「强制重来」，即使有请求在飞也要能打断，否则会一直卡住
         if (!reset && loadingStore) return;
-        if (loadingStore) reqSeq++;          // 作废上一轮的回调
+        final int myReq = ++reqSeq;
+        loadingStore = true;
         setSearchMode(false);
         buildHistoryRow();
-        loadingStore = true;
-        final int myReq = ++reqSeq;
         final String cat = currentCat;
         final boolean silent = silentNext;
         silentNext = false;
+
         if (reset) {
-            recQuery = Classifier.queryFor(cat, 0);
-            recPage = Classifier.randomPage();
-            recRetry = 0;
             recFill = 0;
-            recExhausted = false;      // 换一批：候选池重新开始，滑到底可以继续要
-            if (!silent) {
-                storeLabel.setText(cat.equals("全部") ? "随机推荐" : cat);
-                // 关键改动（2.16.3）：换一批不再「先清空、再铺骨架」。
-                // 已有卡片就留着旧内容，等新数据到了再整体替换（stale-while-revalidate）；
-                // 只有一条都没有时才铺浅色骨架。旧实现正是这里闪出 3 个深色块的。
-                if (shownRepos.isEmpty()) {
-                    storeHint.setText("正在从 GitHub 拉取资源…");
-                    showSkeleton(true);
-                } else {
-                    storeHint.setText("正在换一批…（旧内容先留着，新数据到了再替换）");
-                    showSkeleton(false);
-                }
-            }
+            recExhausted = false;
+            recQuery = Classifier.queryFor(cat, 0);
+            recPage = 1 + recRnd.nextInt(5);
+            // 只有「一条都没有」才铺骨架，且延迟 200ms；有旧卡片就一直留着（靠 DiffUtil 换）
+            if (!silent && shownRepos.isEmpty()) showSkeleton(true);
             if (btnMore != null) btnMore.setVisibility(View.GONE);
-        } else {
-            if (recQuery == null) recQuery = Classifier.queryFor(cat, 0);
-            recPage = recPage >= 9 ? Classifier.randomPage() : recPage + 1;
-            if (btnMore != null) btnMore.setText("加载中…");
+        } else if (btnMore != null) {
+            btnMore.setText("加载中…");
         }
-        final String query = recQuery;
-        final int page = recPage;
-        GithubClient.discover(query, page, new GithubClient.Callback<List<Repo>>() {
+
+        final java.util.List<Repo> acc = new java.util.ArrayList<>();
+        // 保险丝：单个请求卡住也要在预算内收工，别让「正在取资源…」一直挂着
+        recFuse = new Runnable() {
+            @Override
+            public void run() {
+                finishRec(myReq, acc, reset, silent);
+            }
+        };
+        uiHandler.postDelayed(recFuse, REC_CHAIN_MS + 1500);
+        runChain(myReq, buildChain(cat), acc, 0, System.currentTimeMillis(), reset, silent);
+    }
+
+    /** 候选链：3 个分类种子词（去重）+ 固定兜底词，整体打乱，每次「换一批」顺序都不同。 */
+    private java.util.List<String> buildChain(String cat) {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < 3; i++) {
+            String q = Classifier.queryFor(cat, 0);
+            if (q != null && !q.trim().isEmpty()) set.add(q.trim());
+        }
+        for (String f : REC_FALLBACK) set.add(f);
+        java.util.List<String> list = new java.util.ArrayList<>(set);
+        java.util.Collections.shuffle(list, recRnd);
+        return list;
+    }
+
+    /** 这一轮还在跑吗（被顶掉 / 已收工的都不算）。 */
+    private boolean recAlive(int myReq) {
+        return myReq == reqSeq && recDoneReq != myReq;
+    }
+
+    private static boolean containsName(java.util.List<Repo> list, String fullName) {
+        if (fullName == null) return false;
+        for (Repo r : list) {
+            if (r != null && fullName.equals(r.fullName)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 串行尝试候选词：单词为空 / 报错 / 403 就换下一个，累计到 REC_MIN 立刻收工。
+     * 页码只取 1~5（高页码经常返回空），线程上仍然是单个请求排队，不会并发压接口。
+     */
+    private void runChain(final int myReq, final java.util.List<String> chain,
+                          final java.util.List<Repo> acc, final int step, final long start,
+                          final boolean reset, final boolean silent) {
+        if (!recAlive(myReq)) return;
+        boolean enough = acc.size() >= REC_MIN;
+        boolean timeout = System.currentTimeMillis() - start > REC_CHAIN_MS;
+        if (enough || timeout || step >= Math.min(chain.size(), REC_TRY)) {
+            finishRec(myReq, acc, reset, silent);
+            return;
+        }
+        final String q = chain.get(step);
+        final int page = 1 + recRnd.nextInt(5);        // 1~5 页，避开高页码空结果
+        recQuery = q;
+        recPage = page;
+        if (storeHint != null) {
+            storeHint.setText(step == 0 ? "正在取资源…"
+                    : "正在补推荐（" + (step + 1) + "/" + Math.min(chain.size(), REC_TRY) + "）…");
+        }
+        GithubClient.discover(q, page, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
-                if (myReq != reqSeq) return;          // 过期回调直接丢
-                loadingStore = false;
-                showSkeleton(false);
-                if (btnMore != null) btnMore.setText("加载更多");
-                if (error != null) {
-                    final boolean rate = error.contains("403") || error.contains("rate");
-                    if (!shownRepos.isEmpty()) {
-                        // 已经有卡片：保留旧的，不清空、不铺骨架 —— 失败不该把用户看的东西弄没
-                        storeHint.setText(rate
-                                ? "GitHub 临时限流了（上一批还在，等 1 分钟再换）"
-                                : "这次没换成功（" + error + "），先把上一批留着");
-                    } else {
-                        storeHint.setText(rate
-                                ? "GitHub 临时限流了，等 1 分钟再下拉刷新"
-                                : "没拿到资源：" + error + "\n（检查网络 / 试试开代理，或下拉重试）");
+                if (!recAlive(myReq)) return;          // 旧一轮的回调：直接丢
+                if (data != null) {
+                    for (Repo r : data) {
+                        if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
+                        if (containsName(acc, r.fullName) || alreadyHave(r)) continue;
+                        if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
+                        acc.add(r);
                     }
-                    failPull("没拿到资源，稍后再试");
-                    return;
                 }
-                int size = data == null ? 0 : data.size();
-                if (size == 0) {
-                    // GitHub 真的返回 0 条：换关键词+换页再要，最多 3 次，绝不在这死循环
-                    if (recRetry < 3) {
-                        recRetry++;
-                        recQuery = Classifier.queryFor(cat, 0);
-                        recPage = Classifier.randomPage();
-                        storeHint.setText("这批空了，正在换关键词重试（" + recRetry + "/3）…");
-                        loadRecommend(false);
-                        return;
-                    }
-                    storeHint.setText("这个分类暂时没抽到资源，下拉一下再试");
-                    recExhausted = true;
-                    failPull("没抽到资源，再试一次");
-                    return;
-                }
-                if (silent && sameList(data)) return;   // 静默且同一批：什么都不做，界面纹丝不动
-                if (reset) {
-                    repos.clear();
-                    seen.clear();
-                }
-                int added = 0;
-                for (Repo r : data) {
-                    if (r.fullName != null && !seen.add(r.fullName)) continue;
-                    if (alreadyHave(r)) continue;
-                    if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
-                    repos.add(r);
-                    added++;
-                }
-                if (repos.size() > REC_MAX) {
-                    repos.subList(REC_MAX, repos.size()).clear();
-                }
-                // 不够 REC_MIN 条就换个关键词再补（最多 REC_FILL 轮）：
-                // 换一批时「补完再整体上屏」，绝不把「先到 3 条」的中间态摆给用户看 ——
-                // 之前「随机推荐只有 3 条」就是这里先 showRepos 了半批、后面又没人继续补。
-                if (repos.size() < REC_MIN && recFill < REC_FILL) {
-                    recFill++;
-                    recQuery = Classifier.queryFor(cat, 0);
-                    recPage = Classifier.randomPage();
-                    storeHint.setText("已取到 " + repos.size() + " 个，正在补满 " + REC_BATCH + " 个…");
-                    // 加载更多是「在旧内容后面加」，补一批可以先露出来；换一批必须等补完
-                    if (!reset && !shownRepos.isEmpty()) showRepos(false);
-                    loadRecommendMore(reset);
-                    return;
-                }
-                showRepos(reset);
-                // 2.16.4：这一页一条新的都没加进来（全是重复/被过滤）→ 标记「要不到新东西」，
-                // 滑到底时不再反复请求同一批（否则 onNearBottom 会一直重试、日志里一串空请求）
-                if (!reset && added == 0) recExhausted = true;
-                // 数量以「页面上真正摆出来多少条」为准，绝不再说比看到的更多
-                final int shown = shownRepos.size();
-                logBatch(size, shown);
-                storeHint.setText(shown == 0 ? "正在取资源…"
-                        : (cat.equals("全部") ? "随机推荐" : cat) + " · 共 " + shown + " 个 · 每 5 分钟自动换新");
-                if (btnMore != null) {
-                    // 够了就藏起来，没到上限才给「加载更多」
-                    btnMore.setText("加载更多");
-                    btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
-                }
-                // 只有「页面上真的出资源了」才算刷新成功
-                if (!shownRepos.isEmpty()) okPull(reset, shownRepos.size());
+                runChain(myReq, chain, acc, step + 1, start, reset, silent);
             }
         });
+    }
+
+    /**
+     * 严格过滤（RepoFilter）失败时降级成宽松过滤：只拦最危险的几类，
+     * 别把一整批因为一个词就清空。全部为空才用本地兜底热门，绝不留白。
+     */
+    private java.util.List<Repo> filterGood(java.util.List<Repo> src, boolean strict) {
+        java.util.List<Repo> out = new java.util.ArrayList<>();
+        if (src == null) return out;
+        for (Repo r : src) {
+            if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
+            if (strict ? RepoFilter.blocked(r) : RepoFilter.blockedLoose(r)) continue;
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** 本地兜底热门：一点网络都不用，保证首页永远有内容可看。 */
+    private java.util.List<Repo> fallbackHot() {
+        String[][] hot = {
+                {"topjohnwu/Magisk", "Magisk", "系统级 root 与模块管理器"},
+                {"LSPosed/LSPosed", "LSPosed", "基于 Zygisk 的 Xposed 框架"},
+                {"tiann/KernelSU", "KernelSU", "内核级 root 方案"},
+                {"KernelSU-Next/KernelSU-Next", "KernelSU Next", "KernelSU 的社区续作"},
+                {"bmax121/APatch", "APatch", "内核补丁式 root"},
+                {"Dr-TSNG/ZygiskNext", "Zygisk Next", "为 KernelSU / APatch 补上 Zygisk 支持"},
+                {"RikkaApps/Shizuku", "Shizuku", "免 root 直接调用系统 API"}
+        };
+        java.util.List<Repo> out = new java.util.ArrayList<>();
+        for (String[] h : hot) {
+            Repo r = new Repo();
+            r.fullName = h[0];
+            r.name = h[1];
+            int cut = h[0].indexOf('/');
+            r.owner = cut > 0 ? h[0].substring(0, cut) : "";
+            r.desc = h[2];
+            r.category = "模块与框架";
+            r.curated = true;
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** 收工：严格过滤 → 宽松过滤 → 兜底热门；然后上屏并复位所有 loading / 按钮 / 骨架。 */
+    private void finishRec(final int myReq, java.util.List<Repo> acc,
+                           boolean reset, boolean silent) {
+        if (!recAlive(myReq)) return;
+        recDoneReq = myReq;
+        loadingStore = false;
+        if (recFuse != null) {
+            uiHandler.removeCallbacks(recFuse);
+            recFuse = null;
+        }
+        showSkeleton(false);
+
+        java.util.List<Repo> good = filterGood(acc, true);
+        if (good.size() < REC_MIN) {
+            java.util.List<Repo> loose = filterGood(acc, false);
+            if (loose.size() > good.size()) good = loose;
+        }
+        boolean usedHot = false;
+        if (good.isEmpty()) {
+            if (!repos.isEmpty() || !shownRepos.isEmpty()) {
+                // 有旧数据：保留旧的，只提示一句，绝不清空
+                if (storeHint != null) storeHint.setText("这次没换到新的，先把上一批留着 · 再点换一批重试");
+                resetRecUi();
+                return;
+            }
+            good = fallbackHot();
+            usedHot = true;
+        }
+
+        java.util.List<Repo> picked = new java.util.ArrayList<>();
+        java.util.Set<String> keys = reset ? new java.util.HashSet<String>() : new java.util.HashSet<>(seen);
+        for (Repo r : good) {
+            if (r.fullName == null || !keys.add(r.fullName)) continue;
+            picked.add(r);
+            if (picked.size() >= REC_MAX) break;
+        }
+        // 还是不够就把兜底热门补进来（去重后追加，顶上「备用推荐」的提示）
+        if (picked.size() < REC_MIN) {
+            for (Repo r : fallbackHot()) {
+                if (r.fullName == null || !keys.add(r.fullName)) continue;
+                picked.add(r);
+                usedHot = true;
+                if (picked.size() >= REC_MIN) break;
+            }
+        }
+
+        if (silent && sameList(picked)) { resetRecUi(); return; }
+        if (reset) {
+            repos.clear();
+            seen.clear();
+        }
+        seen.addAll(keys);
+        repos.addAll(picked);
+        if (repos.size() > REC_MAX) repos.subList(REC_MAX, repos.size()).clear();
+        // 排序：1) 已知有可下载资产的仓库在前（RepoVer 里有「无资源」结论的沉到后面，
+        //          卡片上会标「暂无安装包 / 看主页」，别让用户点进去发现没得下）；
+        //       2) 同档里玩机 / 开源工具类靠前；3) 其余保持原顺序（Comparator 是稳定排序）。
+        java.util.Collections.sort(repos, new java.util.Comparator<Repo>() {
+            @Override
+            public int compare(Repo a, Repo b) {
+                int ra = RepoVer.noRes(a.fullName) ? 1 : 0;
+                int rb = RepoVer.noRes(b.fullName) ? 1 : 0;
+                if (ra != rb) return ra - rb;
+                return RepoFilter.prefer(b) - RepoFilter.prefer(a);
+            }
+        });
+
+        showRepos(reset);
+        logBatch(acc == null ? 0 : acc.size(), shownRepos.size());
+        if (btnMore != null) {
+            btnMore.setText("加载更多");
+            btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
+        }
+        if (storeHint != null) {
+            storeHint.setText(usedHot
+                    ? "网络限流，已显示备用推荐，点换一批重试"
+                    : (shownRepos.size() < REC_MIN ? "暂时只有 " + shownRepos.size() + " 条可用资源，点换一批再试" : ""));
+        }
+        if (!shownRepos.isEmpty()) okPull(reset, shownRepos.size());
+        resetRecUi();
+    }
+
+    /** 收工后统一复位：loading 标记、按钮文案、下拉胶囊。 */
+    private void resetRecUi() {
+        loadingStore = false;
+        if (recFuse != null) {
+            uiHandler.removeCallbacks(recFuse);
+            recFuse = null;
+        }
+        showSkeleton(false);
+        if (btnMore != null) btnMore.setText("加载更多");
+        if (pullActive) failPull("没换到新的");
+    }
+
+    /**
+     * 补一批：保留已有结果，把新一页合并进来（去重、上限 {@link #REC_MAX}）。
+     * 同样走候选链：一轮拿不到就换词，最多 REC_TRY 轮。
+     */
+    private void loadRecommendMore(final boolean replaceAll) {
+        if (loadingStore) return;
+        final int myReq = ++reqSeq;
+        loadingStore = true;
+        final String cat = currentCat;
+        final java.util.List<Repo> acc = new java.util.ArrayList<>();
+        if (btnMore != null) btnMore.setText("加载中…");
+        runChainMore(myReq, buildChain(cat), acc, 0, System.currentTimeMillis(), replaceAll);
+    }
+
+    private void runChainMore(final int myReq, final java.util.List<String> chain,
+                              final java.util.List<Repo> acc, final int step, final long start,
+                              final boolean replaceAll) {
+        if (!recAlive(myReq)) return;
+        boolean enough = acc.size() >= REC_MIN;
+        boolean timeout = System.currentTimeMillis() - start > REC_CHAIN_MS;
+        if (enough || timeout || step >= Math.min(chain.size(), REC_TRY)) {
+            finishMore(myReq, acc, replaceAll);
+            return;
+        }
+        final String q = chain.get(step);
+        final int page = 1 + recRnd.nextInt(5);
+        recQuery = q;
+        recPage = page;
+        if (storeHint != null) storeHint.setText("正在加载更多…");
+        GithubClient.discover(q, page, new GithubClient.Callback<List<Repo>>() {
+            @Override
+            public void onResult(List<Repo> data, String error) {
+                if (!recAlive(myReq)) return;
+                if (data != null) {
+                    for (Repo r : data) {
+                        if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
+                        if (containsName(acc, r.fullName) || alreadyHave(r)) continue;
+                        if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
+                        acc.add(r);
+                    }
+                }
+                runChainMore(myReq, chain, acc, step + 1, start, replaceAll);
+            }
+        });
+    }
+
+    private void finishMore(int myReq, java.util.List<Repo> acc, boolean replaceAll) {
+        if (!recAlive(myReq)) return;
+        recDoneReq = myReq;
+        loadingStore = false;
+        showSkeleton(false);
+        java.util.List<Repo> good = filterGood(acc, true);
+        if (good.isEmpty()) good = filterGood(acc, false);
+        int added = 0;
+        for (Repo r : good) {
+            if (r.fullName == null || !seen.add(r.fullName) || alreadyHave(r)) continue;
+            repos.add(r);
+            added++;
+            if (repos.size() >= REC_MAX) break;
+        }
+        showRepos(replaceAll);
+        if (!replaceAll && added == 0) recExhausted = true;
+        logBatch(acc.size(), shownRepos.size());
+        if (btnMore != null) {
+            btnMore.setText("加载更多");
+            btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
+        }
+        if (storeHint != null) storeHint.setText("");
+        if (!shownRepos.isEmpty()) okPull(false, shownRepos.size());
     }
 
     /** 后台静默刷新：只换数据，不动标题/骨架/滚动位置。 */
@@ -1435,56 +1636,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Anim.popIn(box);
     }
 
-    /**
-     * 补一批：保留已有结果，把新一页合并进来（去重、上限 {@link #REC_MAX}）。
-     *
-     * @param replaceAll true = 这批属于「换一批」：攒够 {@link #REC_MIN} 条才整体上屏（showRepos(true) 会清空重铺），
-     *                   补的过程中旧卡片一直留在屏幕上；false = 「加载更多」：先露出来再接下一页。
-     */
-    private void loadRecommendMore(final boolean replaceAll) {
-        final int myReq = ++reqSeq;
-        loadingStore = true;
-        final String cat = currentCat;
-        GithubClient.discover(recQuery, recPage, new GithubClient.Callback<List<Repo>>() {
-            @Override
-            public void onResult(List<Repo> data, String error) {
-                if (myReq != reqSeq) return;
-                loadingStore = false;
-                int addedHere = 0;
-                if (data != null) {
-                    for (Repo r : data) {
-                        if (r.fullName == null || !seen.add(r.fullName) || alreadyHave(r)) continue;
-                        if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
-                        repos.add(r);
-                        addedHere++;
-                        if (repos.size() >= REC_MAX) break;
-                    }
-                }
-                // 还没够 REC_MIN 条、补的次数也没用完：继续换个关键词补，别停在这儿只给 3 条
-                if (repos.size() < REC_MIN && recFill < REC_FILL) {
-                    recFill++;
-                    recQuery = Classifier.queryFor(cat, 0);
-                    recPage = Classifier.randomPage();
-                    storeHint.setText("已取到 " + repos.size() + " 个，正在补满 " + REC_BATCH + " 个…");
-                    if (!replaceAll) showRepos(false);   // 加载更多：边补边看
-                    loadRecommendMore(replaceAll);
-                    return;
-                }
-                showRepos(replaceAll);
-                if (!replaceAll && addedHere == 0) recExhausted = true;   // 补了也没有新东西，别再要了
-                final int shown = shownRepos.size();
-                logBatch(data == null ? 0 : data.size(), shown);
-                storeHint.setText((cat.equals("全部") ? "随机推荐" : cat)
-                        + " · 共 " + shown + " 个 · 每 5 分钟自动换新");
-                if (btnMore != null) {
-                    btnMore.setText("加载更多");
-                    btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
-                }
-                if (!shownRepos.isEmpty()) okPull(false, shownRepos.size());
-            }
-        });
-    }
-
     /** 记一条 store.batch：这一批到底取到几条、真正摆出来几条（回答「为什么只看到 3 条」）。 */
     private void logBatch(int got, int shown) {
         try {
@@ -1630,7 +1781,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         pullBar.setGravity(Gravity.CENTER_VERTICAL);
         pullBar.setBackground(Ui.cardSolid(this, 999f));
         pullBar.setElevation(dp(10));
-        pullBar.setPadding(dp(12), dp(6), dp(16), dp(6));
+        pullBar.setPadding(dp(14), dp(8), dp(18), dp(8));
         pullBar.setAlpha(0f);
 
         pullSpin = new SpinView(this);
@@ -1647,11 +1798,30 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         pullTip.setGravity(Gravity.CENTER);
         pullBar.addView(pullTip);
 
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.topMargin = statusBarHeight() + dp(2);
-        root.addView(pullBar, lp);
+        // 顶部提示不再贴在状态栏/刘海下：插进内容流里，位置在标题区之后、搜索框之前，
+        // 顶部 WindowInsets 由 content 的 paddingTop 承担，这里不用自己算状态栏高度
+        LinearLayout contentLL = findViewById(R.id.content);
+        // 贴在「推荐列表」上方：下拉/刷新时它出现在列表顶部，而不是夹在标题和搜索框之间
+        View anchor = findViewById(R.id.repoList);
+        if (anchor == null) anchor = findViewById(R.id.searchRow);
+        if (contentLL != null && anchor != null) {
+            pullHolder = new android.widget.FrameLayout(this);
+            pullHolder.setVisibility(View.GONE);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.topMargin = dp(14);
+            contentLL.addView(pullHolder, contentLL.indexOfChild(anchor), hlp);
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            pullHolder.addView(pullBar, lp);
+        } else {
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.topMargin = statusBarHeight() + dp(2);
+            root.addView(pullBar, lp);
+        }
 
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         repoList.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1692,6 +1862,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                 pullBar.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
                                 pullActive = true;
                                 showSpin(true);
+                                // 保险丝：请求如果被顶掉或没回调，别让「正在刷新…」永远挂在页面上
+                                pullBar.removeCallbacks(pullFuse);
+                                pullBar.postDelayed(pullFuse, 12000);
                                 pullTip.setText("正在刷新…");
                                 pullTip.setTextColor(Ui.col(MainActivity.this, R.color.accent));
                                 pullSlowHint();
@@ -1701,6 +1874,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         }
                         pullBar.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
                         hidePull();
+                        setPullAlpha(0f);      // 没触发刷新就一定收干净，别留半透明胶囊挂在页面上
+                        showSpin(false);
                         pulling = false;
                         break;
                     default:
@@ -1723,6 +1898,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /** 刷新只在真正拿到资源后收尾，并给出「成功」的明确反馈。 */
     private void okPull(boolean reset, int count) {
         pullActive = false;
+        if (pullBar != null) pullBar.removeCallbacks(pullFuse);
         if (reset) {
             // 成功先亮一下绿色「✓ 已更新」，再收起来，比直接消失更有交代
             pullTip.setText("✓ 已更新 " + count + " 个资源");
@@ -1739,6 +1915,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void failPull(String msg) {
         pullActive = false;
+        if (pullBar != null) pullBar.removeCallbacks(pullFuse);
         showSpin(false);
         if (pullTip != null) {
             pullTip.setText("没刷新成功，再试一次");
@@ -1765,6 +1942,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     };
 
     private LinearLayout pullBar;
+    private android.widget.FrameLayout pullHolder;
     private SpinView pullSpin;
 
     private void showSpin(boolean on) {
@@ -1779,7 +1957,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void setPullAlpha(float a) {
-        if (pullBar != null) pullBar.setAlpha(a);
+        if (pullBar == null) return;
+        if (pullHolder != null) {
+            pullHolder.setVisibility(a > 0.02f ? View.VISIBLE : View.GONE);
+        }
+        pullBar.setAlpha(a);
     }
 
     private void hidePull() {
@@ -1795,11 +1977,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                             pullTip.setTextColor(Ui.col(MainActivity.this, R.color.accent));
                         }
                         if (pullBar != null) pullBar.setScaleX(1f);
+                        if (pullHolder != null) pullHolder.setVisibility(View.GONE);
                     }
                 }).start();
     }
 
     /** 兜底：网络卡住 / 被限流时也必须自己消失，不能一直「正在刷新」。 */
+    private final Runnable pullFuse = new Runnable() {
+        @Override
+        public void run() {
+            if (!pullActive) return;
+            pullActive = false;
+            hidePull();
+        }
+    };
+
     private final Runnable hidePullTask = new Runnable() {
         @Override
         public void run() {
@@ -1835,9 +2027,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             chip.setText(item[1]);
             chip.setTextSize(12f);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
-            chip.setBackground(Ui.subtle(this, 999f));
-            chip.setTextColor(Ui.textSecondary(this));
+            chip.setSingleLine(true);          // 标签一律单行，宽度由文字决定，不再被压成两行截断
+            // 内边距收一点：一屏能多露一个标签，剩下的靠横向滚动 + 右侧渐隐
+            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
+            chip.setBackgroundResource(R.drawable.bg_chip_fill);
+            chip.setTextColor(Ui.col(this, R.color.chip_text));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(8);
@@ -1904,6 +2098,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             });
             historyRow.addView(chip);
         }
+
+        // 目标稿首页没有「历史」这一行：数据仍然记着，只是不再占版面
+        historyScroll.setVisibility(View.GONE);
 
         TextView clear = new TextView(this);
         clear.setText("清空");
@@ -1983,12 +2180,23 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         androidx.core.graphics.Insets bars = insets.getInsets(
                                 WindowInsetsCompat.Type.systemBars()
                                         | WindowInsetsCompat.Type.displayCutout());
-                        content.setPadding(dp(20), bars.top + dp(14), dp(20), dp(150));
+                        // 底部留白 = 140dp + 系统导航栏 inset：最后一条推荐能完整露在悬浮胶囊上面
+                        content.setPadding(dp(20), bars.top + dp(14), dp(20),
+                                bars.bottom + dp(140));
                         if (navBar != null) {
                             ViewGroup.MarginLayoutParams lp =
                                     (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
                             lp.bottomMargin = bars.bottom + dp(10);
                             navBar.setLayoutParams(lp);
+                        }
+                        // 右下搜索圆钮跟胶囊同一基线（不然一个高一个低，看着像被裁了一半）
+                        View fab = rootView.findViewWithTag("homeSearchFab");
+                        if (fab != null) {
+                            ViewGroup.MarginLayoutParams fl =
+                                    (ViewGroup.MarginLayoutParams) fab.getLayoutParams();
+                            fl.bottomMargin = bars.bottom + dp(10);
+                            fl.rightMargin = dp(16);
+                            fab.setLayoutParams(fl);
                         }
                         return insets;
                     }
@@ -2004,6 +2212,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
         lp.bottomMargin = navigationBarHeight() + dp(14);
+        // 目标稿：导航胶囊右边还站着一个独立圆形搜索钮，胶囊右端要让出 54dp + 间距
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16 + 58 + 10);
         navBar.setLayoutParams(lp);
 
         ImageView iStore = findViewById(R.id.navStoreIcon);
@@ -2017,8 +2228,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView tSettings = findViewById(R.id.navSettingsText);
         TextView tMe = findViewById(R.id.navMeText);
 
-        int inactive = Ui.textTertiary(this);
-        int active = Ui.col(this, R.color.accent);
+        int inactive = Ui.col(this, R.color.nav_inactive_text);
+        int active = Ui.col(this, R.color.nav_active_text);
         findViewById(R.id.navStore).setBackground(Ui.navActive(this, ACCENT));
         iStore.setColorFilter(active);
         tStore.setTextColor(active);
@@ -2130,8 +2341,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void setNavTab(int which) {
         if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
         navSel = which;
-        int inactive = Ui.textTertiary(this);
-        int active = Ui.col(this, R.color.accent);
+        int inactive = Ui.col(this, R.color.nav_inactive_text);
+        int active = Ui.col(this, R.color.nav_active_text);
         if (navActiveBg == null) navActiveBg = Ui.navActive(this, ACCENT);
         int[] ids = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe};
         int[] icons = {R.id.navStoreIcon, R.id.navFollowIcon, R.id.navMsgIcon, R.id.navMeIcon};
@@ -2206,8 +2417,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         clockHandler.post(clockTick);
         // 软件自己的更新（2.16.6）：到点才联网（6 小时一次），比本机新就弹浅色卡片。
         // 放在「未登录提前返回」之前 —— 没登录也该收到更新提示。
+        // 自身更新：先立刻判一次（手里有「查到新版」的缓存就直接重弹，不等网络），
+        // 再排一次 2.5 秒的联网检查（60 秒短冷却在 SelfUpdate 里，不会重复发请求）
         selfUpdateHandler.removeCallbacks(selfUpdateCheck);
-        selfUpdateHandler.postDelayed(selfUpdateCheck, 2500);
+        selfUpdateHandler.postDelayed(selfUpdateCheck, 220);
         if (engine == null) {                  // 未登录时 onCreate 提前结束，这里不能再碰引擎
             ResumeTrace.kickDone();            // 没有数据也没有请求，直接进「等首帧」
             ResumeTrace.firstFrame();
@@ -2385,6 +2598,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     protected void onDestroy() {
         if (engine != null) engine.setListener(null);
         stopWatchLoop();
+        // 2.19.5：把挂在 Activity 上的定时器/延迟任务全部摘掉。
+        // 以前 clockTick 每 20 秒还会往已销毁的 Activity 里 post 一次（页面关了还在跑，
+        // 持有整棵 View 树 → 内存回收不掉），这里统一清。
+        try {
+            clockHandler.removeCallbacks(clockTick);
+            autoHandler.removeCallbacks(autoSwap);
+            uiHandler.removeCallbacksAndMessages(null);
+        } catch (Throwable ignored) {
+        }
         super.onDestroy();
     }
 
@@ -2402,6 +2624,55 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void refresh() {
         if (engine == null) return;
         if (adapter != null) adapter.notifyDataSetChanged();
+        refreshPinned();
+    }
+
+    /**
+     * 目标稿首页的「已固定」卡：拿真实任务状态填，不做假数据。
+     * 有任务在跑 → 显示个数与总速度；没有 → 提示去搜软件。点整卡进下载页。
+     */
+    private void refreshPinned() {
+        final TextView t = findViewById(R.id.pinnedTitle);
+        final TextView s = findViewById(R.id.pinnedSub);
+        View card = findViewById(R.id.pinnedCard);
+        if (t == null || s == null) return;
+        if (card != null && card.getTag() == null) {
+            card.setTag("bound");
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Track.click("MainActivity", "已固定卡");
+                    openDownloads();
+                }
+            });
+            Anim.press(card, 0.99f);
+        }
+        int run = 0, paused = 0, err = 0;
+        long speed = 0;
+        try {
+            java.util.List<Task> list = engine.getTasks();
+            for (Task k : list) {
+                if (k.status == Task.RUNNING) {
+                    run++;
+                    speed += k.speed;
+                } else if (k.status == Task.PAUSED) paused++;
+                else if (k.status == Task.ERROR) err++;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (run > 0) {
+            t.setText(run + " 个任务正在下载");
+            s.setText("总速度 " + Fmt.speed(speed) + " · 点开看进度、换线路");
+        } else if (paused > 0) {
+            t.setText(paused + " 个任务已暂停");
+            s.setText("点开可以继续，断了也能续传");
+        } else if (err > 0) {
+            t.setText(err + " 个任务失败了");
+            s.setText("点开看错误原因、换条线路重试");
+        } else {
+            t.setText("继续上次的下载");
+            s.setText("这里显示正在下载的任务，搜到软件就能下");
+        }
     }
 
     private void askNotificationPermission() {
@@ -2631,26 +2902,27 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private LinearLayout settingsGroup(LinearLayout body, String title) {
         TextView h = new TextView(this);
         h.setText(title);
-        h.setTextSize(11f);
-        h.setTextColor(Ui.textTertiary(this));
+        // 目标稿分组小标题：14sp、#7C8896、正常字重（不是加粗的小 tag）
+        h.setTextSize(13.5f);
+        h.setTextColor(Ui.col(this, R.color.ink_group));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-        hlp.topMargin = dp(16);
-        hlp.leftMargin = dp(4);
-        hlp.bottomMargin = dp(6);
+        hlp.topMargin = dp(22);
+        hlp.leftMargin = dp(6);
+        hlp.bottomMargin = dp(8);
         body.addView(h, hlp);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(this, 14f));   // Aurora Clean：白色分组卡 + 1dp 细边
+        card.setBackground(Ui.auroraCard(this, 24f));   // 玻璃分组卡：#CCFFFFFF + 24dp 圆角 + 1dp 白色高光边
         body.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return card;
     }
 
     private View settingsDivider() {
         View v = new View(this);
-        v.setBackgroundColor(Ui.col(this, R.color.divider));
+        // 目标稿：行间 1dp #33B4C6D7，通栏（不再左右缩进）
+        v.setBackgroundColor(0x33B4C6D7);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        lp.leftMargin = dp(14);
         v.setLayoutParams(lp);
         return v;
     }
@@ -2663,7 +2935,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         r.root = new LinearLayout(this);
         r.root.setOrientation(LinearLayout.HORIZONTAL);
         r.root.setGravity(Gravity.CENTER_VERTICAL);
-        r.root.setPadding(dp(14), dp(13), dp(14), dp(13));   // 行高落在 56-64dp
+        r.root.setPadding(dp(16), dp(14), dp(12), dp(14));   // 目标稿行高 58-66dp
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2671,17 +2943,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         r.title = new TextView(this);
         r.title.setText(title);
-        r.title.setTextSize(13f);
-        r.title.setTextColor(Ui.textPrimary(this));
+        r.title.setTextSize(16.5f);
+        r.title.setTextColor(Ui.col(this, R.color.ink_card));
+        r.title.getPaint().setFakeBoldText(true);
         col.addView(r.title);
 
         if (sub != null && !sub.isEmpty()) {
             r.sub = new TextView(this);
             r.sub.setText(sub);
-            r.sub.setTextSize(10.5f);
-            r.sub.setTextColor(Ui.textHint(this));
-            r.sub.setPadding(0, dp(3), 0, 0);
-            r.sub.setLineSpacing(dp(2), 1f);
+            r.sub.setTextSize(12f);
+            r.sub.setTextColor(Ui.col(this, R.color.ink_note));
+            r.sub.setPadding(0, dp(4), 0, 0);
+            r.sub.setLineSpacing(dp(3), 1f);
             col.addView(r.sub);
         }
         r.root.addView(col);
@@ -2713,11 +2986,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         } else if (valueLabel != null) {
             r.value = new TextView(this);
             r.value.setText(valueLabel);
-            r.value.setTextSize(11.5f);
-            r.value.setTextColor(Ui.textSecondary(this));
+            r.value.setTextSize(14.5f);
+            r.value.setTextColor(Ui.col(this, R.color.ink_value));
             r.value.setMaxLines(1);
             r.value.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            r.value.setPadding(dp(8), 0, 0, 0);
+            r.value.setPadding(dp(10), 0, 0, dp(1));
             r.root.addView(r.value, new LinearLayout.LayoutParams(-2, -2));
         }
         card.addView(r.root, new LinearLayout.LayoutParams(-1, -2));
@@ -2727,9 +3000,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void settingsChevron(SetRow r) {
         TextView arrow = new TextView(this);
         arrow.setText("›");
-        arrow.setTextSize(15f);
-        arrow.setTextColor(Ui.textTertiary(this));
-        arrow.setPadding(dp(6), 0, 0, dp(1));
+        arrow.setTextSize(17f);
+        arrow.setTextColor(Ui.col(this, R.color.ink_value));
+        arrow.setPadding(dp(8), 0, dp(2), dp(1));
         r.root.addView(arrow);
     }
 
@@ -2776,17 +3049,64 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void showSettings() {
         final Dialog d = sheet(R.layout.dialog_settings);
-        View card = d.findViewById(R.id.card);
-        card.setBackground(Ui.glass(this, 26f));
+        // 目标稿的「设置」是一整页（大标题 + 分组卡 + 极光底），不是从底部升起的抽屉：
+        // 窗口直接铺满、去掉 dim 和圆角，内容还是同一份 buildSettings，开关逻辑一行没动。
+        d.setCanceledOnTouchOutside(false);
+        final View card = d.findViewById(R.id.card);
+        final View settingsScroll = d.findViewById(R.id.settingsScroll);
+        if (settingsScroll != null) {
+            settingsScroll.setBackgroundResource(R.drawable.bg_aurora_glass);
+            Ui.clipRound(settingsScroll, 0f);
+        }
+        if (card != null) {
+            card.setBackground(null);
+            card.setClipToOutline(false);
+            // 底部留 130dp + 导航栏，最后一项不会被悬浮 5 项导航挡住
+            card.setPadding(dp(20), statusBarHeight() + dp(14), dp(20),
+                    dp(130) + navigationBarHeight());
+        }
+        try {
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setDimAmount(0f);
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                WindowManager.LayoutParams p = w.getAttributes();
+                p.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                p.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                p.dimAmount = 0f;
+                p.gravity = Gravity.TOP;
+                p.y = 0;
+                w.setAttributes(p);
+            }
+        } catch (Throwable ignored) {
+        }
 
         final TextView sub = d.findViewById(R.id.settingsSub);
         if (sub != null) {
-            sub.setText("v" + AppConfig.VERSION_NAME + "（" + AppConfig.VERSION_CODE + "）· "
-                    + "常用开关在本页，诊断与危险操作收在子页");
+            sub.setText("开关都即时生效，清不掉的都收在子页里");
         }
         LinearLayout body = d.findViewById(R.id.settingsBody);
         buildSettings(body, d);
         d.show();
+
+        // Sheet.style 会把内部 ScrollView 限高到屏幕 84%（抽屉模式的封顶）；
+        // 这里是整页，限高会留下一条空白，所以显示后重新拉满，并摘掉抽屉的拖拽小把手。
+        if (card instanceof LinearLayout) {
+            View grab = ((LinearLayout) card).getChildAt(0);
+            if (grab != null && "grabber".equals(grab.getTag())) ((LinearLayout) card).removeView(grab);
+        }
+        if (settingsScroll != null) {
+            settingsScroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    ViewGroup.LayoutParams lp = settingsScroll.getLayoutParams();
+                    if (lp != null) {
+                        lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                        settingsScroll.setLayoutParams(lp);
+                    }
+                }
+            });
+        }
     }
 
     /**
@@ -2798,14 +3118,32 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 1 外观与交互
         LinearLayout g1 = settingsGroup(body, "外观与交互");
-        settingsLink(g1, "主题配色", "整套配色一起换：背景 / 玻璃卡 / 按钮渐变",
-                Theme.name(this), new Runnable() {
+        // 界面风格只有「极光玻璃」一套 → 只读，不做可点入口（点了也没别的可选）
+        settingsStatus(g1, "界面风格", "极光玻璃（唯一风格）", "玻璃");
+        settingsValueRow(g1, "主题配色", null, Theme.name(this), "⇅", new Runnable() {
+            @Override
+            public void run() {
+                d.dismiss();
+                showThemePicker();
+            }
+        });
+        // 颜色模式：跟随系统 / 浅色 / 深色（老字段 dark，不新增 key）
+        settingsValueRow(g1, "颜色模式", null, darkModeName(), "⇅", new Runnable() {
+            @Override
+            public void run() {
+                pick("颜色模式（跟随系统的深色开关）",
+                        new String[]{"浅色", "深色"}, darkModeName(), new Pick() {
                     @Override
-                    public void run() {
+                    public void on(String value) {
+                        boolean dark = "深色".equals(value);
+                        Prefs.setDark(MainActivity.this, dark);
+                        Ui.bars(MainActivity.this, dark);
                         d.dismiss();
-                        showThemePicker();
+                        recreate();
                     }
                 });
+            }
+        });
         settingsToggle(g1, "界面动效", "关掉后入场、按压、骨架动画全部跳过，更省电更跟手",
                 Prefs.animOn(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -2825,33 +3163,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 2 下载与安装
         LinearLayout g2 = settingsGroup(body, "下载与安装");
-        final SetRow threadRow = settingsLink(g2, "下载线程", "越大越快，但更吃网；下一个任务生效",
-                Prefs.threads(this) + " 线程", null);
-        threadRow.root.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pick("下载线程（越大越快，但更吃网）",
-                        new String[]{"1 线程（最稳）", "2 线程", "4 线程（推荐）", "6 线程",
-                                "8 线程", "12 线程", "16 线程（最快）"},
-                        Prefs.threads(MainActivity.this) + " 线程", new Pick() {
-                            @Override
-                            public void on(String value) {
-                                int n = 4;
-                                try {
-                                    n = Integer.parseInt(value.replaceAll("[^0-9]", ""));
-                                } catch (Exception ignored) {
-                                }
-                                Prefs.setThreads(MainActivity.this, n);
-                                if (engine != null) engine.setThreads(n);
-                                threadRow.value.setText(n + " 线程");
-                                toast("下载线程已设为 " + n + "（下一个任务生效）");
-                            }
-                        });
-            }
-        });
-        Anim.press(threadRow.root, 0.99f);
-
-        // 加速器：点整行开关；长按 = 重测所有线路（原来也是长按，行为不变）
+        // 加速器：点整行开关；长按 = 重测所有线路（行为不变）
         final SetRow accelRow = settingsRow(g2, "内置 GitHub 加速器",
                 "当前最快：" + Mirrors.bestName() + "（长按重测全部线路）", true, null);
         accelRow.sw.setChecked(Prefs.accel(this));
@@ -2900,8 +3212,62 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         Prefs.setAutoInstall(MainActivity.this, on);
                     }
                 }, true);
-        settingsLink(g2, "下载任务 · 进度与历史", "任务列表、继续全部、清空已完成记录都在这里",
-                null, new Runnable() {
+
+        final SetRow threadRow = settingsLink(g2, "下载线程", null,
+                Prefs.threads(this) + " 线程", null);
+        threadRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 4-8 是甜点区；12/16 只在高级模式里出现（大文件才划算，代理站容易被限）
+                String[] opts = advancedOn()
+                        ? new String[]{"1 线程（最稳）", "2 线程", "4 线程（推荐）", "6 线程",
+                        "8 线程", "12 线程", "16 线程（最快，高级）"}
+                        : new String[]{"1 线程（最稳）", "2 线程", "4 线程（推荐）", "6 线程",
+                        "8 线程"};
+                pick("下载线程（4-8 最划算）", opts,
+                        Prefs.threads(MainActivity.this) + " 线程", new Pick() {
+                            @Override
+                            public void on(String value) {
+                                int n = 4;
+                                try {
+                                    n = Integer.parseInt(value.replaceAll("[^0-9]", ""));
+                                } catch (Exception ignored) {
+                                }
+                                Prefs.setThreads(MainActivity.this, n);
+                                if (engine != null) engine.setThreads(n);
+                                threadRow.value.setText(n + " 线程");
+                                toast("下载线程已设为 " + n + "（下一个任务生效）");
+                            }
+                        });
+            }
+        });
+        Anim.press(threadRow.root, 0.99f);
+
+        // 同时下载任务数：默认 1（串行最稳），最多 2 条
+        final SetRow parRow = settingsLink(g2, "最多同时下载任务数",
+                "同时开 2 条会更吃内存与带宽，一般留在 1",
+                Prefs.dlMax(this) + " 条", null);
+        parRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pick("最多同时下载任务数", new String[]{"1 条（推荐）", "2 条"},
+                        Prefs.dlMax(MainActivity.this) + " 条", new Pick() {
+                            @Override
+                            public void on(String value) {
+                                int n = "2 条".equals(value) ? 2 : 1;
+                                Prefs.setDlMax(MainActivity.this, n);
+                                if (engine != null) engine.setMaxRunning(n);
+                                parRow.value.setText(n + " 条");
+                                toast("最多同时下载 " + n + " 条（下一个任务生效）");
+                            }
+                        });
+            }
+        });
+        Anim.press(parRow.root, 0.99f);
+
+        // 任务列表 / 继续全部 / 清空已完成：都挪进子页，主设置页不放危险按钮
+        settingsLink(g2, "下载任务 · 进度与历史", "继续全部 / 清空已完成都在子页里", null,
+                new Runnable() {
                     @Override
                     public void run() {
                         d.dismiss();
@@ -2911,7 +3277,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 3 关注与更新
         LinearLayout g3 = settingsGroup(body, "关注与更新");
-        settingsToggle(g3, "自动检查关注资源更新", "每轮静默查一次关注的仓库有没有新 Release",
+        settingsToggle(g3, "自动检查关注资源更新", "检查关注仓库有没有新 Release",
                 Prefs.autoCheck(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
@@ -2919,14 +3285,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         if (panel != null && panel.isOpen()) panel.rebuild();
                     }
                 }, true);
-        settingsToggle(g3, "新版本发通知", "关注到新版本、作者发新东西时推系统通知",
+        settingsToggle(g3, "自动检查软件自身更新",
+                "只查 " + AppConfig.SELF_REPO + " 的官方 Release",
+                SelfUpdate.autoOn(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                        SelfUpdate.setAutoOn(MainActivity.this, on);
+                        // 重新打开自动检查 = 把「忽略本次更新」一起解禁（用户改主意了）
+                        if (on) SelfUpdate.clearIgnored(MainActivity.this);
+                    }
+                }, true);
+        settingsToggle(g3, "关注资源新版本通知", "关注仓库出新版时发一条通知",
                 Prefs.notifyFollow(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
                         Prefs.setNotifyFollow(MainActivity.this, on);
                     }
                 }, true);
-        settingsToggle(g3, "可更新排最前", "关注列表里「能升级」的顶到最上面",
+        settingsToggle(g3, "可更新排最前", "关注页把有新版的那几个放最上面",
                 Prefs.followFirstUpdate(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
@@ -2934,7 +3310,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         if (panel != null && panel.isOpen()) panel.rebuild();
                     }
                 }, true);
-        settingsToggle(g3, "隐藏已装关注的", "关注列表不显示本机已经装着的资源",
+        settingsToggle(g3, "隐藏已装关注的", "本机已经装了同版本的仓库不再占列表",
                 Prefs.followHideInstalled(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
@@ -2945,153 +3321,69 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 4 存储与缓存
         LinearLayout g4 = settingsGroup(body, "存储与缓存");
-        final SetRow cacheRow = settingsLink(g4, "图标 / 头像缓存",
-                "只清内存里的图片，不动下载和关注",
-                Fmt.size(ImageLoader.cacheUsed()), null);
+        // 一行摘要（内存 + 图片 + 日志 + 临时文件），点进去看细账并清理
+        final SetRow memRow = settingsRow(g4, "内存与存储详情", "统计中…", false, null);
+        settingsChevron(memRow);
+        memRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showMemPage();
+            }
+        });
+        Anim.press(memRow.root, 0.99f);
+        refreshMemSummary(memRow);
+        final SetRow cacheRow = settingsRow(g4, "图标 / 头像缓存", "点一下清空（下次进页面会按需重解码）", false,
+                Fmt.size(ImageLoader.totalUsed()));
+        settingsChevron(cacheRow);
         cacheRow.root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 ImageLoader.clearCache();
-                cacheRow.value.setText(Fmt.size(ImageLoader.cacheUsed()));
+                cacheRow.value.setText(Fmt.size(ImageLoader.totalUsed()));
                 toast("图片缓存已清理");
             }
         });
         Anim.press(cacheRow.root, 0.99f);
-        settingsLink(g4, "保存目录", "APK / 日志 / 编译产物路径，可打开或复制",
-                null, new Runnable() {
-                    @Override
-                    public void run() {
-                        d.dismiss();
-                        showStoragePage();
-                    }
-                });
+        settingsLink(g4, "保存目录", null, "Download", new Runnable() {
+            @Override
+            public void run() {
+                d.dismiss();
+                showStoragePage();
+            }
+        });
 
         // ---------------------------------------------------------- 5 日志与诊断
         LinearLayout g5 = settingsGroup(body, "日志与诊断");
-        settingsLink(g5, "闪退日志", "不收数据，只把本机 crash-*.txt 摆出来自查",
-                null, new Runnable() {
+        settingsLink(g5, "闪退日志", null, null, new Runnable() {
+            @Override
+            public void run() {
+                showCrashLogs();
+            }
+        });
+        settingsLink(g5, "系统日志", null, null, new Runnable() {
+            @Override
+            public void run() {
+                d.dismiss();
+                startActivity(new Intent(MainActivity.this, LogActivity.class));
+            }
+        });
+        // 高级模式 / 排障：整块收进子页，主页面只留一个入口（顺带保留「版本号连点 5 次」）
+        settingsLink(g5, "高级模式 · 排障入口", null,
+                advancedOn() ? "已开启" : "关闭", new Runnable() {
                     @Override
                     public void run() {
-                        showCrashLogs();
+                        showAdvancedPage();
                     }
                 });
-        settingsLink(g5, "系统日志", "崩溃 / 卡顿 / 操作记录，按 JSON 逐行存",
-                null, new Runnable() {
-                    @Override
-                    public void run() {
-                        d.dismiss();
-                        startActivity(new Intent(MainActivity.this, LogActivity.class));
-                    }
-                });
-        settingsToggle(g5, "高级模式", "展开 root 检测、应用列表识别、单线程排障等（也可连点版本号 5 次）",
-                advancedOn(), new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(android.widget.CompoundButton b, final boolean on) {
-                        setAdvancedOn(on);
-                        // 下一帧重建：不要在这次点击还没派发完时把当前行从容器里摘掉
-                        body.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                buildSettings(body, d);
-                            }
-                        });
-                    }
-                }, false);
-
-        if (advancedOn()) {
-            LinearLayout g5a = settingsGroup(body, "高级 · 诊断与排障");
-            final SetRow rootRow = settingsStatus(g5a, "Root 权限",
-                    Root.text(this) + (Root.manager(this).isEmpty() ? "" : " · " + Root.manager(this)),
-                    "重新检测");
-            settingsChevron(rootRow);
-            rootRow.root.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showRootDialog();
-                }
-            });
-            Anim.press(rootRow.root, 0.99f);
-
-            settingsToggle(g5a, "Root 增强检测", "授权后多读内核参数、分区、SELinux 等；不开也能用",
-                    Prefs.rootEnabled(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
-                        @Override
-                        public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                            Prefs.setRootEnabled(MainActivity.this, on);
-                            Detect.invalidate();
-                        }
-                    }, true);
-
-            final SetRow pkgRow = settingsStatus(g5a, "应用列表识别",
-                    "用来把「本机已装版本」和 GitHub 最新版本比", "统计中…");
-            pkgRow.root.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    try {
-                        startActivity(new android.content.Intent(
-                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:" + getPackageName())));
-                    } catch (Throwable e) {
-                        Tip.show(MainActivity.this, "打开系统设置失败，手动进「应用 → 本软件」");
-                    }
-                }
-            });
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    int all = 0, third = 0;
-                    try {
-                        for (Detect.App a : Detect.apps(MainActivity.this)) {
-                            all++;
-                            if (!a.system) third++;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    final int fa = all, ft = third;
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (isFinishing()) return;
-                            if (pkgRow.value != null) {
-                                pkgRow.value.setText(fa == 0 ? "没读到（点一下去授权）"
-                                        : fa + " 个");
-                            }
-                            if (pkgRow.sub != null) {
-                                pkgRow.sub.setText(fa == 0
-                                        ? "没读到任何应用：点这一行去系统设置允许「所有应用」"
-                                        : "已读到 " + fa + " 个（第三方 " + ft + "）；比 GitHub 旧时资源卡标「可更新」");
-                            }
-                        }
-                    });
-                }
-            }).start();
-
-            settingsToggle(g5a, "单线程下载（排障）", "只开一条连接、不按段下载，用来分清 403 是分片特有还是链接不让下",
-                    Prefs.dlSingle(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
-                        @Override
-                        public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                            Prefs.setDlSingle(MainActivity.this, on);
-                        }
-                    }, true);
-            settingsToggle(g5a, "源码自动解包 · 云端编译", "默认关：上传源码只管上传，不再偷偷跑编译",
-                    Prefs.autoUnpack(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
-                        @Override
-                        public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                            Prefs.setAutoUnpack(MainActivity.this, on);
-                            toast(on ? "已开启：上传源码后会自动解包并云端编译"
-                                    : "已关闭：源码只上传，不再自动解包");
-                        }
-                    }, false);
-        }
 
         // ---------------------------------------------------------- 6 关于与更新
         LinearLayout g6 = settingsGroup(body, "关于与更新");
 
-        // 版本号连点 5 次 = 高级模式（2 秒内算连点），和上面那个开关等价
+        // 版本号连点 5 次 = 高级模式（2 秒内算连点），和上面那个入口等价
         final int[] taps = {0};
         final long[] lastTap = {0};
-        final SetRow verRow = settingsLink(g6, "应用更新 v" + AppConfig.VERSION_NAME,
-                "点一下立刻查 GitHub 最新 Release（" + AppConfig.SELF_REPO + "）· 上次检查："
-                        + lastCheckText(), null, null);
+        final SetRow verRow = settingsLink(g6, "应用更新", null,
+                "v" + AppConfig.VERSION_NAME, null);
         verRow.root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -3118,62 +3410,448 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
         Anim.press(verRow.root, 0.99f);
 
-        settingsToggle(g6, "自动检查软件自身更新",
-                "12 小时最多联网一次，有新版弹窗；和上面的「关注资源更新」是两件事",
-                SelfUpdate.autoOn(this) , new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                        SelfUpdate.setAutoOn(MainActivity.this, on);
-                        if (on) SelfUpdate.setSkipped(MainActivity.this, "");
-                    }
-                }, true);
-
-        settingsLink(g6, "本版更新内容", "这一版改了什么、修了什么", null, new Runnable() {
-            @Override
-            public void run() {
-                showChangelog();
-            }
-        });
-        settingsLink(g6, "软件介绍 · 系统更新", "版本、签名、更新通道、安装权限", null, new Runnable() {
+        // 关于软件：介绍 / 本版更新 / 开源许可都在关于页里，设置页只留一个入口，不再堆 3 行
+        settingsLink(g6, "关于软件", "介绍 · 本版更新 · 开源许可 · 签名与通道", null, new Runnable() {
             @Override
             public void run() {
                 d.dismiss();
                 startActivity(new Intent(MainActivity.this, AboutActivity.class));
             }
         });
-        settingsLink(g6, "我的 GitHub", "主页、仓库、Star、关注", null, new Runnable() {
+        settingsLink(g6, "反馈问题 · 作者主页", "问题、建议、版本说明都在作者主页", null, new Runnable() {
+            @Override
+            public void run() {
+                d.dismiss();
+                Intent i = new Intent(MainActivity.this, AuthorActivity.class);
+                i.putExtra(AuthorActivity.EXTRA_LOGIN, "bgz2730");
+                i.putExtra(AuthorActivity.EXTRA_REPO, AppConfig.SELF_REPO);
+                startActivity(i);
+            }
+        });
+        settingsLink(g6, "我的 GitHub", "我自己的仓库、Star、关注", null, new Runnable() {
             @Override
             public void run() {
                 d.dismiss();
                 startActivity(new Intent(MainActivity.this, GithubProfileActivity.class));
             }
         });
-        settingsLink(g6, "迅灵 · GitHub 助手", "官方接口对话，问仓库/版本/文件", null, new Runnable() {
+    }
+
+    /** 设置页「内存与存储」摘要：文件统计放后台线程，算完回主线程填一行字。 */
+    private void refreshMemSummary(final SetRow row) {
+        new Thread(new Runnable() {
             @Override
             public void run() {
-                d.dismiss();
-                startActivity(new Intent(MainActivity.this, BotActivity.class));
-            }
-        });
-        settingsLink(g6, "设备信息", Build.MODEL + " · Android " + Build.VERSION.RELEASE, null,
-                new Runnable() {
+                final MemDiag.Snap s = MemDiag.snap(MainActivity.this, engine);
+                runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        DeviceInfo.show(MainActivity.this);
+                        if (isFinishing() || row.sub == null) return;
+                        row.sub.setText(MemDiag.brief(s));
                     }
                 });
+            }
+        }, "mem-summary").start();
+    }
 
-        // 页脚：一句话说明这些开关存在哪，不占主视觉
-        TextView foot = new TextView(this);
-        foot.setText("所有开关仍然存在原来的偏好里，升级不会丢设置。\n"
-                + "诊断与危险操作：高级模式 / 下载子页 / 保存目录子页");
-        foot.setTextSize(10f);
-        foot.setTextColor(Ui.textHint(this));
-        foot.setLineSpacing(dp(2), 1f);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
-        flp.topMargin = dp(14);
-        flp.leftMargin = dp(4);
-        body.addView(foot, flp);
+    // ---------------------------------------------------------------- 内存与存储详情
+
+    private void showMemPage() {
+        final Dialog page = pageDialog("内存与存储详情");
+        LinearLayout card = page.findViewById(R.id.card);
+        final LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        card.addView(holder);
+        buildMemPage(holder, page);
+        page.show();
+    }
+
+    /**
+     * 细账 + 清理入口。数值在后台线程算（要遍历文件），算完回主线程填进已有的行里，
+     * 不重建整页 —— 避免「点一下按钮页面闪一下」。
+     */
+    private void buildMemPage(final LinearLayout holder, final Dialog page) {
+        holder.removeAllViews();
+
+        LinearLayout g1 = settingsGroup(holder, "进程内存");
+        final SetRow pssRow = settingsStatus(g1, "本进程占用（PSS）", "Java + Native + Graphics 合计", "统计中…");
+        final SetRow sysRow = settingsStatus(g1, "系统可用 / 总内存", "可用低于 15% 时系统会开始杀后台", "统计中…");
+        final SetRow javaRow = settingsStatus(g1, "Java 堆", "对象都在这里，图片缓存是大头", "统计中…");
+        final SetRow natRow = settingsStatus(g1, "Native 堆", "Bitmap、压缩流、字体", "统计中…");
+        final SetRow gfxRow = settingsStatus(g1, "Graphics", "显存/绘制缓冲（系统估算）", "统计中…");
+        final SetRow thRow = settingsStatus(g1, "线程数", "下载/日志/图片池都算在内", "统计中…");
+
+        LinearLayout g2 = settingsGroup(holder, "缓存与文件");
+        final SetRow imgRow = settingsStatus(g2, "图片 / 头像缓存", null, "统计中…");
+        final SetRow logRow = settingsStatus(g2, "日志", null, "统计中…");
+        final SetRow tempRow = settingsStatus(g2, "未完成下载的临时文件", "断点数据，删了要重下", "统计中…");
+        final SetRow doneRow = settingsStatus(g2, "已完成记录", "只统计，清理时不动本地文件", "统计中…");
+        final SetRow spRow = settingsStatus(g2, "SharedPreferences", "设置项（不会清理）", "统计中…");
+        final SetRow apiRow = settingsStatus(g2, "接口 JSON 缓存", "GitHub 响应，内存压力时自动缩", "统计中…");
+        final SetRow cacheRow = settingsStatus(g2, "应用缓存目录", "cache/（系统可随时回收）", "统计中…");
+
+        // ---------------- 清理动作（危险项二次确认）
+        LinearLayout g3 = settingsGroup(holder, "清理");
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setPadding(dp(12), dp(12), dp(12), dp(6));
+        memAction(r1, "清图片缓存", false, new Runnable() {
+            @Override
+            public void run() {
+                final long freed = MemDiag.clearImage();
+                toast(freed > 0 ? "已清图片缓存，释放 " + Fmt.size(freed) : "图片缓存本来就是空的");
+                rebuildMem(holder, page);
+            }
+        });
+        memAction(r1, "清理日志", false, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清理日志", "清空内存缓冲，日志文件只保留最近 7 天（最新文件留 500 行）。",
+                        "清理", new Runnable() {
+                            @Override
+                            public void run() {
+                                final long freed = MemDiag.clearLogs(7, 500);
+                                toast("日志已裁剪，释放 " + Fmt.size(freed));
+                                rebuildMem(holder, page);
+                            }
+                        });
+            }
+        });
+        g3.addView(r1, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        r2.setPadding(dp(12), 0, dp(12), dp(6));
+        memAction(r2, "清理断点文件", false, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清理未完成的临时文件",
+                        "只删「没下完」的任务文件（断点数据），已完成的 APK 一律保留。删掉的任务下次要从头下。",
+                        "清理", new Runnable() {
+                            @Override
+                            public void run() {
+                                final long freed = MemDiag.releaseTemp(engine);
+                                toast(freed > 0 ? "已释放 " + Fmt.size(freed) : "没有可清理的临时文件");
+                                rebuildMem(holder, page);
+                            }
+                        });
+            }
+        });
+        memAction(r2, "清空已完成记录", false, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清空已完成记录", "只清任务列表里的已完成条目，本地已下载的文件不动。", "清空",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                int n = MemDiag.clearDone(engine);
+                                toast("已清空 " + n + " 条已完成记录（文件保留）");
+                                rebuildMem(holder, page);
+                            }
+                        });
+            }
+        });
+        g3.addView(r2, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        r3.setPadding(dp(12), 0, dp(12), dp(12));
+        memAction(r3, "回收列表内存", true, new Runnable() {
+            @Override
+            public void run() {
+                final long freed = MemDiag.reclaim();
+                toast(freed > 0 ? "已回收 " + Fmt.size(freed) + "（含一次 GC）" : "已回收列表缓存并 GC");
+                rebuildMem(holder, page);
+            }
+        });
+        g3.addView(r3, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView tip = new TextView(this);
+        tip.setText("自动清理：系统内存紧张（onTrimMemory / onLowMemory）时只清图片与接口缓存；"
+                + "日志内存只留最近 400 条；图片按目标尺寸采样，上限 24MB / 200 张。");
+        tip.setTextSize(11f);
+        tip.setTextColor(Ui.textHint(this));
+        tip.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = dp(14);
+        tlp.leftMargin = dp(4);
+        holder.addView(tip, tlp);
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final MemDiag.Snap s = MemDiag.snap(MainActivity.this, engine);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        pssRow.value.setText(MemDiag.mb(s.pssKb));
+                        sysRow.value.setText(MemDiag.mb(s.availMem) + " / " + MemDiag.mb(s.totalMem));
+                        javaRow.value.setText(Fmt.size(s.javaUsed) + " / " + Fmt.size(s.javaMax));
+                        natRow.value.setText(Fmt.size(s.nativeHeap));
+                        gfxRow.value.setText(s.graphics < 0 ? "系统未提供" : Fmt.size(s.graphics));
+                        thRow.value.setText(s.threads + " 个");
+
+                        imgRow.value.setText(Fmt.size(s.imgBytes + s.imgRounded)
+                                + " · " + (s.imgCount + s.imgRoundedCount) + " 张");
+                        logRow.value.setText(Fmt.size(s.logBytes) + " · " + s.logFiles + " 文件 / 内存 "
+                                + s.logBuf + " 条");
+                        tempRow.value.setText(Fmt.size(s.tempBytes) + " · " + s.tempCount + " 个任务");
+                        doneRow.value.setText(s.doneCount + " 条 · 合计 " + Fmt.size(s.doneBytes));
+                        spRow.value.setText(Fmt.size(s.spBytes) + " · " + s.spFiles + " 文件");
+                        apiRow.value.setText(Fmt.size(s.apiBytes) + " · " + s.apiCount + " 条");
+                        cacheRow.value.setText(Fmt.size(s.cacheDir));
+                    }
+                });
+            }
+        }, "mem-page").start();
+    }
+
+    /** 子页里的清理按钮：玻璃胶囊，primary=蓝色实心。 */
+    private void memAction(LinearLayout row, String label, boolean primary, final Runnable click) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(12.5f);
+        b.setGravity(Gravity.CENTER);
+        b.getPaint().setFakeBoldText(true);
+        b.setPadding(0, dp(10), 0, dp(10));
+        if (primary) {
+            b.setTextColor(0xFFFFFFFF);
+            b.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        } else {
+            b.setTextColor(Ui.col(this, R.color.ink_card));
+            b.setBackground(Ui.chip(this, 999f));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.rightMargin = dp(8);
+        row.addView(b, lp);
+        Anim.press(b, 0.97f);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                click.run();
+            }
+        });
+    }
+
+    /** 清理完重算一次数值（同一页原地刷新）。 */
+    private void rebuildMem(final LinearLayout holder, final Dialog page) {
+        if (page.isShowing()) holder.post(new Runnable() {
+            @Override
+            public void run() {
+                buildMemPage(holder, page);
+            }
+        });
+    }
+
+    /** 颜色模式的当前值（老字段 dark：true=深色，false=浅色；跟随系统按系统当前推断显示）。 */
+    private String darkModeName() {
+        boolean dark = Prefs.dark(this);
+        return dark ? "深色" : "浅色";
+    }
+
+    /** 界面风格：目前只有玻璃极光一种（不新增存储 key），点开只是一个说明性的选择器。 */
+    private void showStylePicker() {
+        final Dialog d = new Dialog(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Ui.sheetBg(this, 24f));
+        int p = dp(18);
+        box.setPadding(p, dp(16), p, dp(10));
+
+        TextView title = new TextView(this);
+        title.setText("界面风格");
+        title.setTextSize(16f);
+        title.setTextColor(Ui.textPrimary(this));
+        title.getPaint().setFakeBoldText(true);
+        box.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("当前只有「玻璃」一套：极光底 + 玻璃卡片，和预览稿一致");
+        sub.setTextSize(10.5f);
+        sub.setTextColor(Ui.textTertiary(this));
+        sub.setPadding(0, dp(3), 0, dp(10));
+        box.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(Ui.subtle(this, 16f));
+        TextView name = new TextView(this);
+        name.setText("玻璃");
+        name.setTextSize(13.5f);
+        name.setTextColor(Ui.textPrimary(this));
+        name.getPaint().setFakeBoldText(true);
+        name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(name);
+        TextView cur = new TextView(this);
+        cur.setText("使用中");
+        cur.setTextSize(11f);
+        cur.setTextColor(Ui.col(this, R.color.accent_dark));
+        row.addView(cur);
+        box.addView(row);
+
+        TextView ok = new TextView(this);
+        ok.setText("知道了");
+        ok.setTextSize(13f);
+        ok.setGravity(Gravity.CENTER);
+        ok.setTextColor(0xFFFFFFFF);
+        ok.getPaint().setFakeBoldText(true);
+        ok.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        ok.setPadding(0, dp(12), 0, dp(12));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+        olp.topMargin = dp(14);
+        box.addView(ok, olp);
+
+        d.setContentView(box);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(dp(320),
+                    getResources().getDisplayMetrics().widthPixels - dp(56)), -2);
+        }
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        d.show();
+    }
+
+    /** 高级模式与排障子页：Root / 应用识别 / 单线程 / 源码解包这些低频项都搬进来。 */
+    private void showAdvancedPage() {
+        final Dialog page = pageDialog("高级模式 · 排障");
+        LinearLayout card = page.findViewById(R.id.card);
+        final LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        card.addView(holder);
+        buildAdvancedRows(holder, page);
+        page.show();
+    }
+
+    private void buildAdvancedRows(final LinearLayout holder, final Dialog page) {
+        holder.removeAllViews();
+        LinearLayout g = settingsGroup(holder, "高级模式");
+        settingsToggle(g, "开启高级模式", "关掉后这一页的排障项全部隐藏（也可连点版本号 5 次）",
+                advancedOn(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, final boolean on) {
+                        setAdvancedOn(on);
+                        holder.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                buildAdvancedRows(holder, page);
+                            }
+                        });
+                    }
+                }, false);
+
+        if (!advancedOn()) return;
+
+        LinearLayout g2 = settingsGroup(holder, "诊断与排障");
+        final SetRow rootRow = settingsStatus(g2, "Root 权限",
+                Root.text(this) + (Root.manager(this).isEmpty() ? "" : " · " + Root.manager(this)),
+                "重新检测");
+        settingsChevron(rootRow);
+        rootRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showRootDialog();
+            }
+        });
+        Anim.press(rootRow.root, 0.99f);
+
+        settingsToggle(g2, "Root 增强检测", "授权后多读内核参数、分区、SELinux 等；不开也能用",
+                Prefs.rootEnabled(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                        Prefs.setRootEnabled(MainActivity.this, on);
+                        Detect.invalidate();
+                    }
+                }, true);
+
+        final SetRow pkgRow = settingsStatus(g2, "应用列表识别",
+                "用来把「本机已装版本」和 GitHub 最新版本比", "统计中…");
+        pkgRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (Throwable e) {
+                    Tip.show(MainActivity.this, "打开系统设置失败，手动进「应用 → 本软件」");
+                }
+            }
+        });
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int all = 0, third = 0;
+                try {
+                    for (Detect.App a : Detect.apps(MainActivity.this)) {
+                        all++;
+                        if (!a.system) third++;
+                    }
+                } catch (Throwable ignored) {
+                }
+                final int fa = all, ft = third;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        if (pkgRow.value != null) {
+                            pkgRow.value.setText(fa == 0 ? "没读到（点一下去授权）" : fa + " 个");
+                        }
+                        if (pkgRow.sub != null) {
+                            pkgRow.sub.setText(fa == 0
+                                    ? "没读到任何应用：点这一行去系统设置允许「所有应用」"
+                                    : "已读到 " + fa + " 个（第三方 " + ft + "）；比 GitHub 旧时资源卡标「可更新」");
+                        }
+                    }
+                });
+            }
+        }).start();
+
+        settingsToggle(g2, "单线程下载（排障）", "只开一条连接、不按段下载，用来分清 403 是分片特有还是链接不让下",
+                Prefs.dlSingle(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                        Prefs.setDlSingle(MainActivity.this, on);
+                    }
+                }, true);
+        settingsToggle(g2, "源码自动解包 · 云端编译", "默认关：上传源码只管上传，不再偷偷跑编译",
+                Prefs.autoUnpack(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                        Prefs.setAutoUnpack(MainActivity.this, on);
+                        toast(on ? "已开启：上传源码后会自动解包并云端编译"
+                                : "已关闭：源码只上传，不再自动解包");
+                    }
+                }, false);
+    }
+
+    /** 值 + 箭头（› 或 ⇅）：右侧显示当前值再跟一个符号，整行可点。 */
+    private SetRow settingsValueRow(LinearLayout card, String title, String sub,
+                                    String value, final String symbol, final Runnable click) {
+        final SetRow r = settingsRow(card, title, sub, false, value);
+        TextView arrow = new TextView(this);
+        arrow.setText(symbol == null ? "›" : symbol);
+        arrow.setTextSize(14f);
+        arrow.setTextColor(Ui.col(this, R.color.ink_value));
+        arrow.setPadding(dp(8), 0, dp(2), dp(1));
+        r.root.addView(arrow);
+        if (click != null) {
+            r.root.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    click.run();
+                }
+            });
+            Anim.press(r.root, 0.99f);
+        }
+        return r;
     }
 
     private String lastCheckText() {

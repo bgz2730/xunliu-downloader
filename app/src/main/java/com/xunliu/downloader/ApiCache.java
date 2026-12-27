@@ -18,7 +18,12 @@ import java.util.Map;
  */
 final class ApiCache {
 
-    private static final int MAX = 240;
+    /** 条数上限（原 240）。光有条数不够：一条搜索 JSON 就可能 100KB+，所以再加总字节预算。 */
+    private static final int MAX = 160;
+    /** 总字节预算：6MB（原文都是 JSON 字符串，UTF-16 堆占按字符算，≈12MB 上限，这里留余量）。 */
+    private static final long MAX_BYTES = 6 * 1024 * 1024L;
+    /** 单条太大就不进缓存（进了一进一出就把预算挤干净），但仍然照常返回给调用方。 */
+    private static final int MAX_BODY = 192 * 1024;
 
     private static final class Rec {
         String body;
@@ -34,6 +39,7 @@ final class ApiCache {
                 }
             };
 
+    private static long totalBytes = 0;
     private static long limitedUntil = 0;
     private static String limitedReason = "";
 
@@ -84,11 +90,57 @@ final class ApiCache {
 
     static synchronized void put(String key, String body) {
         if (key == null || body == null || body.trim().isEmpty()) return;
+        if (body.length() > MAX_BODY) return;   // 超大 JSON 不缓存，避免把预算吃光
+        Rec old = MAP.remove(key);
+        if (old != null) totalBytes -= bytesOf(old.body);
         Rec e = new Rec();
         e.body = body;
         e.at = System.currentTimeMillis();
         e.ttl = ttlOf(key);
         MAP.put(key, e);
+        totalBytes += bytesOf(body);
+        evictUntilFit();
+    }
+
+    private static long bytesOf(String s) {
+        return s == null ? 0 : (long) s.length() * 2L;   // Java 字符串按 UTF-16 估
+    }
+
+    /** 超预算就从最久未用的开始丢（LinkedHashMap 是访问序）。 */
+    private static void evictUntilFit() {
+        java.util.Iterator<Map.Entry<String, Rec>> it = MAP.entrySet().iterator();
+        while (totalBytes > MAX_BYTES && it.hasNext()) {
+            Map.Entry<String, Rec> en = it.next();
+            totalBytes -= bytesOf(en.getValue().body);
+            it.remove();
+        }
+    }
+
+    /** 当前缓存占用字节（内存与存储详情用）。 */
+    static synchronized long bytes() {
+        return totalBytes;
+    }
+
+    static synchronized int count() {
+        return MAP.size();
+    }
+
+    /** 主动缩水：丢掉最久未用的，直到 ≤ bytes。返回释放的字节。 */
+    static synchronized long trim(long keepBytes) {
+        long before = totalBytes;
+        java.util.Iterator<Map.Entry<String, Rec>> it = MAP.entrySet().iterator();
+        while (totalBytes > Math.max(0, keepBytes) && it.hasNext()) {
+            Map.Entry<String, Rec> en = it.next();
+            totalBytes -= bytesOf(en.getValue().body);
+            it.remove();
+        }
+        return Math.max(0, before - totalBytes);
+    }
+
+    /** 全清（手动「回收列表内存」用）。 */
+    static synchronized void clear() {
+        MAP.clear();
+        totalBytes = 0;
     }
 
     static synchronized void limit(String reason, long ms) {

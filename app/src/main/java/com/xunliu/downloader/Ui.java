@@ -247,7 +247,7 @@ public final class Ui {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 g.setColor(isDark(c) ? 0xE81B2027 : 0xE8FFFFFF);
-                g.setStroke(dp(c, 1f), isDark(c) ? 0x22FFFFFF : 0x66FFFFFF);
+                g.setStroke(dp(c, 1f), isDark(c) ? 0x22FFFFFF : 0x55FFFFFF);
                 return g;
             }
         });
@@ -470,7 +470,7 @@ public final class Ui {
     public static Drawable navActive(Context c, int accent) {
         // 选中项：浅蓝圆角底（#EAF2FF），不再描一圈蓝边 —— 导航要「轻」，不要一块大玻璃
         GradientDrawable body = new GradientDrawable();
-        body.setCornerRadius(dp(c, 24));
+        body.setCornerRadius(dp(c, 26));
         body.setColor(isDark(c) ? withAlpha(accent, 0x33) : 0xFFE4E7EC);
         return body;
     }

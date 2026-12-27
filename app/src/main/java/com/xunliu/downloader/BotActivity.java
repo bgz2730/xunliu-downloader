@@ -3316,7 +3316,7 @@ public class BotActivity extends Activity {
                 StringBuilder sb = new StringBuilder();
                 sb.append("官方通道：").append(info.channel).append("\n");
                 sb.append("最新版本：v").append(info.versionName)
-                        .append("（本机 v").append(AppConfig.VERSION_NAME).append("）");
+                        .append("（本机 ").append(Ver.show(AppConfig.VERSION_NAME, "?")).append("）");
                 if (info.note != null && !info.note.trim().isEmpty()) {
                     String note = info.note.trim();
                     sb.append("\n").append(note.length() > 400 ? note.substring(0, 400) + "…" : note);

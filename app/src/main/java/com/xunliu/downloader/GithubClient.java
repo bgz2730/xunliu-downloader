@@ -429,7 +429,7 @@ public final class GithubClient {
         }
         w.bio = Js.str(o, "bio");
         w.location = Js.str(o, "location");
-        w.blog = o.optString("blog");
+        w.blog = Js.str(o, "blog");
         w.followers = o.optInt("followers");
         w.following = o.optInt("following");
         w.repos = o.optInt("public_repos");

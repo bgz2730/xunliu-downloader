@@ -94,6 +94,20 @@ public class App extends Application {
             Track.envSnapshot(this);
             // 内存压力：系统在被杀之前会回调 onTrimMemory / onLowMemory，这里是最后的说话机会
             MemWatch.install(this);
+            // 系统内存压力：自动清图片缓存、把接口 JSON 缓存压到 2MB（不动业务状态）
+            MemWatch.setPressure(new MemWatch.Pressure() {
+                @Override
+                public void onTrim(int level) {
+                    ImageLoader.trim(level);
+                    if (level >= 40) ApiCache.trim(2 * 1024 * 1024L);
+                }
+
+                @Override
+                public void onLow() {
+                    ImageLoader.trim(80);
+                    ApiCache.trim(1024 * 1024L);
+                }
+            });
             // 真 ANR：主线程 5 秒没响应就抓栈（默认开启，不依赖「卡顿监测」开关）
             AnrWatch.install();
             // 屏幕刷新率观测（2.14.0）：jank.window 的慢帧门槛要靠它给的 refresh_hz 算，

@@ -73,8 +73,12 @@ public final class Logx {
      */
     public static final int SCHEMA = 3;
 
-    /** 内存里的「最近发生的事」，崩溃时一起写进 crash 日志（2.16.0：40 → 120，够还原一段操作）。 */
-    private static final int BREAD_CRUMBS = 120;
+    /**
+     * 内存环形缓冲：最近 400 条操作/事件（新的在后，超出丢最旧）。
+     * 2.19.5：120 → 400（「最近 300-500 条」的目标值），每条是一条 JSON 行（约 200-400B），
+     * 满打满算 ~160KB，换来崩溃前能还原更长的操作链。
+     */
+    private static final int BREAD_CRUMBS = 400;
 
     private static final LinkedBlockingQueue<String> Q = new LinkedBlockingQueue<>(4000);
     private static final ArrayDeque<String> BREAD = new ArrayDeque<>();
@@ -568,6 +572,77 @@ public final class Logx {
         long n = 0;
         for (File f : files()) n += f.length();
         return n;
+    }
+
+    /** 内存环形缓冲现在有多少条（内存与存储详情里显示）。 */
+    public static int breadCount() {
+        synchronized (BREAD) {
+            return BREAD.size();
+        }
+    }
+
+    /** 只清内存缓冲，不删文件（给「清内存」用）。 */
+    public static void clearBread() {
+        synchronized (BREAD) {
+            BREAD.clear();
+        }
+    }
+
+    /**
+     * 裁剪日志文件：删掉超过 keepDays 天的，最新那个只留最后 keepLines 行。返回释放的字节数。
+     * 线程：任意线程（内部同步，且会先关掉写句柄，避免一边写一边重写）。
+     */
+    public static long trimFiles(int keepDays, int keepLines) {
+        long before = size();
+        long ageMs = Math.max(1, keepDays) * 24L * 3600L * 1000L;
+        long now = System.currentTimeMillis();
+        File[] fs = files();
+        for (int i = 0; i < fs.length; i++) {
+            File f = fs[i];
+            boolean newest = i == 0;   // files() 新→旧
+            if (!newest && now - f.lastModified() > ageMs) {
+                try {
+                    f.delete();
+                } catch (Throwable ignored) {
+                }
+                continue;
+            }
+            if (!newest || keepLines <= 0) continue;
+            try {
+                List<String> lines = new ArrayList<>();
+                BufferedReader r = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(f), "UTF-8"));
+                String line;
+                while ((line = r.readLine()) != null) {
+                    lines.add(line);
+                    if (lines.size() > keepLines * 2) {
+                        lines = new ArrayList<>(lines.subList(lines.size() - keepLines, lines.size()));
+                    }
+                }
+                r.close();
+                if (lines.size() <= keepLines) continue;
+                List<String> keep = lines.subList(lines.size() - keepLines, lines.size());
+                synchronized (Logx.class) {
+                    try {
+                        if (out != null) out.close();
+                    } catch (Throwable ignored) {
+                    }
+                    out = null;
+                    current = null;
+                    BufferedWriter w = new BufferedWriter(new OutputStreamWriter(
+                            new FileOutputStream(f, false), "UTF-8"));
+                    for (String l : keep) {
+                        w.write(l);
+                        w.write("\n");
+                    }
+                    w.flush();
+                    w.close();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        long after = size();
+        return Math.max(0, before - after);
     }
 
     public static void clear() {

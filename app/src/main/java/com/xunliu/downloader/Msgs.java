@@ -73,19 +73,20 @@ public final class Msgs {
 
         static M from(JSONObject o) {
             M m = new M();
-            m.id = o.optString("id");
-            m.full = o.optString("full");
-            m.title = o.optString("title");
-            m.text = o.optString("text");
-            m.ver = o.optString("ver");
-            m.installed = o.optString("installed");
-            m.note = o.optString("note");
-            m.kind = o.optString("kind", NEW);
+            // 统一走 Js.clean：存进去的是 "null" 字面量也能洗掉（老数据照样显示正常）
+            m.id = Js.str(o, "id");
+            m.full = Js.str(o, "full");
+            m.title = Js.str(o, "title");
+            m.text = Html.plain(Js.str(o, "text"));      // 旧数据里可能还留着 <img>/<a>，读的时候再洗一遍
+            m.ver = Js.str(o, "ver");
+            m.installed = Js.str(o, "installed");
+            m.note = Html.plain(Js.str(o, "note"));
+            m.kind = Js.str(o, "kind", NEW);
             m.time = o.optLong("time");
             m.read = o.optBoolean("read");
-            m.speaker = o.optString("speaker");
-            m.avatar = o.optString("avatar");
-            m.link = o.optString("link");
+            m.speaker = Js.str(o, "speaker");
+            m.avatar = Js.str(o, "avatar");
+            m.link = Js.str(o, "link");
             return m;
         }
 
@@ -166,9 +167,9 @@ public final class Msgs {
         m.id = "c" + when + Math.abs(key.hashCode() % 1000);
         m.kind = CHAT;
         m.full = repoFull;
-        m.speaker = speaker == null ? "" : speaker;
+        m.speaker = Js.clean(speaker);
         m.avatar = avatar == null ? "" : avatar;
-        m.title = topic == null ? "" : topic;
+        m.title = Html.plain(Js.clean(topic));
         m.text = body;
         m.link = link == null ? "" : link;
         m.time = when > 0 ? when : System.currentTimeMillis();
@@ -199,9 +200,9 @@ public final class Msgs {
         m.note = note == null ? "" : note;
         m.time = System.currentTimeMillis();
         if (m.installed.isEmpty()) {
-            m.text = "最新版本 " + Ver.pretty(tag) + " · 本机未安装，点开可以下载";
+            m.text = "最新版本 " + Ver.show(tag, "?") + " · 本机还没装，点开就能下载";
         } else {
-            m.text = "最新版本 " + Ver.pretty(tag) + " · 本机已装 v" + m.installed;
+            m.text = "最新版本 " + Ver.show(tag, "?") + " · 本机已装 " + Ver.show(m.installed, "?");
         }
         list.add(0, m);
         trim(list);
@@ -231,7 +232,7 @@ public final class Msgs {
                 if (note != null && !note.isEmpty()) m.note = note;
                 m.title = "作者 " + ownerOf(it) + " 在 " + when + " 发布的 "
                         + it.name + " 可以更新了";
-                m.text = "本机 v" + m.installed + " → 最新 " + Ver.pretty(tag);
+                m.text = "本机 " + Ver.show(m.installed, "?") + " → 最新 " + Ver.show(tag, "?");
                 save(c, list);
                 return false;
             }
@@ -246,7 +247,7 @@ public final class Msgs {
         m.installed = installedVer == null ? "" : installedVer;
         m.note = note == null ? "" : note;
         m.time = System.currentTimeMillis();
-        m.text = "本机装的是 v" + m.installed + "，作者最新 " + Ver.pretty(tag);
+        m.text = "本机装的是 " + Ver.show(m.installed, "?") + "，作者最新 " + Ver.show(tag, "?");
         list.add(0, m);
         trim(list);
         save(c, list);

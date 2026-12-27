@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 我的关注：HyperGO 极光玻璃风（与首页同一套底 + 同一张玻璃列表卡）。
+     结构：极光底 → 顶栏（返回 + 27sp 大标题 + 浅玻璃「检查更新」胶囊）
+           → 一行副标题（N 个关注 · M 个可更新 · 每 6 小时自动检查）
+           → 类型 chips → 一张玻璃卡（卡内分割线、行透明）→ 空态 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!-- 与首页完全一致的极光渐变（Backdrop 会在它上面再铺一层会呼吸的光斑） -->
     <View
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_home" />
+        android:background="@drawable/bg_aurora_glass" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -22,60 +27,67 @@
             android:orientation="horizontal"
             android:paddingStart="12dp"
             android:paddingTop="6dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="6dp">
+            android:paddingEnd="16dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/back"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:padding="6dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_back"
                 android:tint="@color/text_primary" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:text="我的关注"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
+            <!-- 浅玻璃胶囊：34dp 高、999dp 圆角、#CCFFFFFF + #66FFFFFF 边 -->
             <TextView
                 android:id="@+id/recheck"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?android:attr/selectableItemBackground"
-                android:paddingStart="10dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="4dp"
-                android:paddingBottom="8dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_pill_glass_blue"
+                android:gravity="center"
+                android:minWidth="86dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="检查更新"
-                android:textColor="@color/accent"
-                android:textSize="12sp" />
+                android:textColor="@color/accent_dark"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- 一行副标题：不再有第二行「盯着 xxx」 -->
         <TextView
             android:id="@+id/summary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="20dp"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="6dp"
             android:layout_marginEnd="20dp"
+            android:layout_marginBottom="14dp"
+            android:ellipsize="end"
             android:lineSpacingExtra="3dp"
+            android:singleLine="true"
             android:text=""
-            android:textColor="@color/text_hint"
-            android:textSize="10sp" />
+            android:textColor="@color/muted"
+            android:textSize="12.5sp" />
 
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:layout_marginTop="0dp"
+            android:clipToPadding="false"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -85,23 +97,32 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
+        <!-- 底部留白 ≥130dp + 系统导航栏 inset，最后一条不会被悬浮导航压住 -->
         <ScrollView
             android:id="@+id/scroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="14dp"
             android:layout_weight="1"
             android:clipToPadding="false"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="28dp"
+            android:paddingBottom="136dp"
             android:scrollbars="none">
 
+            <!-- 整页只有这一张玻璃卡：行与行之间是 1dp 细线，不是一条一张卡 -->
             <LinearLayout
                 android:id="@+id/list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:background="@drawable/bg_glass_card"
+                android:clipToPadding="false"
+                android:elevation="4dp"
+                android:orientation="vertical"
+                android:paddingStart="18dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="8dp" />
         </ScrollView>
 
         <LinearLayout

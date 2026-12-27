@@ -75,6 +75,19 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         return t.substring(0, max) + "…";
     }
 
+    /**
+     * 描述里常见「安装说明见 https://xxx.yyy/zzz」这种裸链接：整条 URL 摆进卡片又丑又占行，
+     * 还常常把中文描述挤到第二行。这里直接把 http(s) 链接和 markdown 链接抠掉。
+     */
+    static String cleanDesc(String s) {
+        if (s == null) return "";
+        String t = s;
+        t = t.replaceAll("\\[([^\\]]*)\\]\\((https?://|mailto:)[^)]*\\)", "$1");   // [文字](url) → 文字
+        t = t.replaceAll("(?i)https?://\\S+", "");                                      // 裸链接整段去掉
+        t = t.replaceAll("\\s{2,}", " ").trim();
+        return t;
+    }
+
     /** 内容没变就不 setText：setText 会触发 checkForRelayout → 重新 makeNewLayout，复用时白花一次排版。 */
     static void set(TextView tv, CharSequence s) {
         if (tv == null) return;
@@ -96,7 +109,9 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         // 固定不变的背景只设一次，绑定阶段就不必每次新建 Drawable（滑动少一次分配）
         // 单层不透明圆角：列表里不需要玻璃那种三层半透明叠加（GPU 逐像素混合很贵）
         v.setBackgroundColor(0x00000000);   // 行本身透明，玻璃底由外层 RecyclerView 提供
-        v.findViewById(R.id.action).setBackground(Ui.subtle(ctx, 10f));
+        v.findViewById(R.id.action).setBackground(androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.bg_pill_download));
+        // 2 号图：头像位是正圆、字母为白字
+        ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFFFFFFFF);
         v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, 10f));
         // 头像位先垫一层浅色圆底：ImageView 不设背景时是完全透明的，
         // 图片没加载出来 / 加载失败时那块区域会「透」出下层（浅色页面上看着像破洞，深色页面上直接发黑）
@@ -177,7 +192,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         Object oldTile = h.tile.getTag(R.id.tile);
         if (oldTile == null || !tileKey.equals(oldTile)) {
             h.tile.setTag(R.id.tile, tileKey);
-            h.tile.setBackground(Ui.gradientFlat(ctx, 16f, cs2[0], cs2[1]));
+            h.tile.setBackground(Ui.gradientFlat(ctx, 22f, cs2[0], cs2[1]));
         }
         set(h.letter, r.letter());
         set(h.name, clip(r.name, 48));
@@ -216,14 +231,14 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         if (noResMeta) {
             meta = meta + " · 暂无安装包";
         } else if (installed) {
-            meta = meta + " · 本机 v" + (TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
+            meta = meta + " · 本机 " + Ver.show(ins.ver, "?");
             if (upgradable) meta = meta + " → v" + Ver.of(latestTag);
         } else if (pack != null && !TextUtils.isEmpty(pack.ver)) {
             meta = meta + " · 本地包 v" + pack.ver + (packUpgradable ? " → v" + Ver.of(latestTag) : "");
         }
         set(h.meta, clip(meta, 96));
 
-        String desc = clip(r.desc, 110);   // 最多 110 字 + 两行省略，排版成本跟字数走
+        String desc = clip(cleanDesc(r.desc), 110);   // 先清掉裸 URL，再截 110 字 + 两行省略
         if (desc.isEmpty()) {
             if (h.desc.getVisibility() != View.GONE) h.desc.setVisibility(View.GONE);
         } else {
@@ -268,18 +283,18 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         // 以前每次 bind 都 setText/setTextColor/setBackground，等于让这一行重建一次 display list。
         String actId, actText;
         int actColor;
-        boolean actBold = false, actGradient = false;
+        boolean actBold = false, actGradient = false, actGreen = false;
         if (noRes) {
             actId = "nores";
             actText = "看主页";
-            actColor = Ui.col(ctx, R.color.accent);
+            actColor = Ui.col(ctx, R.color.accent_dark);
             actBold = true;
         } else if (upgradable || packUpgradable) {
             actId = "upd";
             actText = "可更新";
-            actColor = 0xFFFFFFFF;
+            actColor = Ui.col(ctx, R.color.accent_dark);
             actBold = true;
-            actGradient = true;
+            actGreen = true;
         } else if (installed) {
             actId = "ins:" + (ins.ver == null ? "" : ins.ver);
             actText = "已装 v" + (TextUtils.isEmpty(ins.ver) ? "?" : ins.ver);
@@ -287,11 +302,13 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         } else if (!TextUtils.isEmpty(latestTag)) {
             actId = "tag:" + latestTag + ":" + r.curated;
             actText = (r.curated ? "获取 v" : "下载 v") + Ver.of(latestTag);
-            actColor = Ui.textSecondary(ctx);
+            actColor = Ui.col(ctx, R.color.accent_dark);
+            actGreen = true;
         } else {
             actId = "plain:" + r.curated;
             actText = r.curated ? "获取" : "下载";
-            actColor = Ui.textSecondary(ctx);
+            actColor = Ui.col(ctx, R.color.accent_dark);
+            actGreen = true;
         }
         Object oldAct = h.action.getTag(R.id.action);
         if (oldAct == null || !actId.equals(oldAct)) {
@@ -299,16 +316,23 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             set(h.action, actText);
             h.action.setTextColor(actColor);
             h.action.setTypeface(null, actBold ? Typeface.BOLD : Typeface.NORMAL);
-            h.action.setBackground(actGradient
-                    ? Ui.gradient(ctx, 14f, 0xFF8CEBA1, 0xFF35C86E)
-                    : Ui.subtle(ctx, 14f));
+            if (actGreen) {
+                h.action.setBackground(androidx.core.content.ContextCompat
+                        .getDrawable(ctx, R.drawable.bg_pill_download));
+            } else {
+                h.action.setBackground(Ui.subtle(ctx, 14f));
+            }
         }
 
-        // 列表首次出现时错峰浮上来（只播一次，复用的 View 不再重复播）
-        if (!Anim.played(h.itemView) && position < 8) {
+        // 入场动画只做「位移」，不做透明度：riseIn 是先 alpha=0 再 animate 到 1，
+        // 一旦这一行在动画中途被 DiffUtil 重绑/回收，alpha 就停在 0.4~0.7，
+        // 第一张卡看起来「半透明发灰」（截图里 framework7 那条就是这样）。
+        h.itemView.setAlpha(1f);
+        if (!Anim.played(h.itemView) && position < 6) {
             Anim.markPlayed(h.itemView);
-            // 只在首屏前几条做进场，往后滑动不再逐条动画：既不掉帧也不闪
-            if (position < 6) Anim.riseIn(h.itemView, 32L * position);
+            h.itemView.setTranslationY(Ui.dp(ctx, 12));
+            h.itemView.animate().translationY(0f).setDuration(220)
+                    .setStartDelay(24L * position).start();
         }
 
         View.OnClickListener open = new View.OnClickListener() {

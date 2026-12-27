@@ -15,7 +15,9 @@ import java.util.Map;
  */
 final class Dl {
 
+    /** 仓库 → 下载量。有上限：逛几百个仓库也不会无限长（超了直接清空，反正能重算）。 */
     private static final Map<String, Integer> CACHE = new HashMap<>();
+    private static final int CACHE_MAX = 500;
     private static final java.util.Set<String> BUSY = new java.util.HashSet<>();
 
     private Dl() {
@@ -23,6 +25,10 @@ final class Dl {
 
     interface Done {
         void onDone();
+    }
+
+    static synchronized void clear() {
+        CACHE.clear();
     }
 
     static int of(String full) {
@@ -83,6 +89,7 @@ final class Dl {
                                 }
                             } catch (Exception ignored) {
                             }
+                            if (CACHE.size() >= CACHE_MAX) CACHE.clear();
                             CACHE.put(r.fullName, sum);
                             r.downloads = sum;
                             BUSY.remove(r.fullName);

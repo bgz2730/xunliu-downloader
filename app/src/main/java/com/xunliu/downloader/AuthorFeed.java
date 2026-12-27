@@ -264,7 +264,7 @@ public final class AuthorFeed {
                 if (body == null || body.trim().isEmpty()) return;
                 try {
                     JSONObject o = new JSONObject(body);
-                    String bio = o.optString("bio");
+                    String bio = Js.str(o, "bio");
                     int repos = o.optInt("public_repos");
                     int followers = o.optInt("followers");
                     String now = bio + "|" + repos + "|" + followers;

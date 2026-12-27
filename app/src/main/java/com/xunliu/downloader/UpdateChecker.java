@@ -89,10 +89,36 @@ public final class UpdateChecker {
      * 12 小时接口缓存、限流保护和 Token。国内直连 api.github.com 常年超时，
      * 以前「检查更新一直转圈」就是这个原因；现在备用接口一起发车，谁先回合法 JSON 就用谁。
      */
+    /** 单次检查的总预算：8 秒。超了就当作失败（静默），绝不一直转圈。 */
+    private static final long TIMEOUT_MS = 8000;
+
     public static void check(final Context ctx, final Callback cb) {
         final String addr = url(ctx);
         final String repo = repo(ctx);
         final Context app = ctx.getApplicationContext();
+        // 一次 check 只回调一次：网络先回、超时先到，后到的那个直接丢掉
+        final java.util.concurrent.atomic.AtomicBoolean done =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Callback once = new Callback() {
+            @Override
+            public void onResult(Info info, String error) {
+                if (!done.compareAndSet(false, true)) return;
+                cb.onResult(info, error);
+            }
+        };
+        final Runnable[] timeout = new Runnable[1];
+        timeout[0] = new Runnable() {
+            @Override
+            public void run() {
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        once.onResult(null, "检查更新超时（" + (TIMEOUT_MS / 1000) + " 秒）");
+                    }
+                });
+            }
+        };
+        MAIN.postDelayed(timeout[0], TIMEOUT_MS);
         if (!repo.isEmpty()) {
             GithubClient.api("/repos/" + repo + "/releases/latest",
                     new GithubClient.Callback<String>() {
@@ -104,7 +130,8 @@ public final class UpdateChecker {
                                     MAIN.post(new Runnable() {
                                         @Override
                                         public void run() {
-                                            cb.onResult(info, null);
+                                            MAIN.removeCallbacks(timeout[0]);
+                                            once.onResult(info, null);
                                         }
                                     });
                                     return;
@@ -112,12 +139,12 @@ public final class UpdateChecker {
                                     error = "官方通道：" + msg(e);
                                 }
                             }
-                            fallback(app, addr, error, cb);
+                            fallback(app, addr, error, once);
                         }
                     });
             return;
         }
-        fallback(app, addr, "还没配置更新通道", cb);
+        fallback(app, addr, "还没配置更新通道", once);
     }
 
     /** 官方接口没起来（限流 / 断网 / 仓库没 Release）时的兜底：自建 update.json。 */

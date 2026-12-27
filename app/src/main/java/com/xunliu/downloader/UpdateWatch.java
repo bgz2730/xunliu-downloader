@@ -42,21 +42,21 @@ public final class UpdateWatch {
     }
 
     /**
-     * 一轮检查的最小间隔。
-     * 用户要「3 秒一次」：登录后就是 3 秒一轮（授权额度 5000 次/小时扛得住），
-     * 但关注的资源多到 6 个以上时按倍数放慢，避免一轮还没跑完就叠下一轮；
-     * 没登录时匿名接口只有 60 次/小时，硬跑 3 秒只会一直被限流，所以压到 5 分钟。
+     * 自动检查的真实节奏（页面副标题显示的就是这个值，必须一致）。
+     *
+     * 【2.19.0 修正】旧实现返回 `3000 × ceil(关注数/4)`，关注 9~12 个时会算出 9 秒，
+     * 页面上就出现「每 9 秒自动检查」这种离谱文案 —— 单位没错，是间隔算错了：
+     * 那个 3 秒原本是「本地自检节奏」，不该当成「作者新版检查」的间隔。
+     * 现在固定 6 小时一轮（自动检查开着时），关掉就是 0 → 页面显示「仅手动检查」。
      */
     public static long intervalMs(Context c) {
-        if (!GithubApi.hasToken(c)) return 5 * 60_000L;
-        int n;
+        if (c == null) return 0L;
         try {
-            n = Follows.all(c).size();
-        } catch (Throwable t) {
-            n = 1;
+            if (!Prefs.autoCheck(c)) return 0L;        // 关了自动检查：只有手动 / 主动刷新才会查
+        } catch (Throwable ignored) {
+            return 0L;
         }
-        long factor = Math.max(1, (n + 3) / 4);   // 1~4 个 /5~8 个 /9~12 个 …
-        return 3000L * factor;
+        return 6L * 60L * 60L * 1000L;                 // 每 6 小时
     }
 
     public static long lastCheck(Context c) {
@@ -88,6 +88,7 @@ public final class UpdateWatch {
     public static boolean due(Context c) {
         if (blocked(c) || !Prefs.autoCheck(c)) return false;
         long gap = force ? 0 : intervalMs(c);
+        if (gap <= 0 && !force) return false;          // 仅手动：不等自动
         return System.currentTimeMillis() - lastCheck(c) >= gap;
     }
 
@@ -95,8 +96,9 @@ public final class UpdateWatch {
     public static void auto(Context c, final Done done) {
         boolean f = force;
         force = false;
-        if (!f && (!Prefs.autoCheck(c) || blocked(c)
-                || System.currentTimeMillis() - lastCheck(c) < intervalMs(c))) {
+        long gap = intervalMs(c);
+        if (!f && (gap <= 0 || blocked(c)
+                || System.currentTimeMillis() - lastCheck(c) < gap)) {
             if (done != null) done.onDone(0, null);
             return;
         }

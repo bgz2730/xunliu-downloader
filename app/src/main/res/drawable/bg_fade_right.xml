@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 横向滚动条右侧渐隐：透明 → 极淡的白，只提示「还能往右滑」，
+     不能再出现一块实心白矩形把最后一个标签盖住 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:startColor="#00FFFFFF"
+        android:centerColor="#26FFFFFF"
+        android:endColor="#59FFFFFF" />
+</shape>

@@ -111,7 +111,8 @@ public class DownloadEngine {
      * 36 秒重叠期里两个 task 各切 3 次、各花 86s / 31s，谁都抢不到带宽；
      * 而单任务跑的时候能到 3.5 MB/s。串行 = 总时间更短。
      */
-    private static final int MAX_RUNNING = 1;
+    /** 同时下载的任务数上限：默认 1（串行），设置里可选 1-3（Prefs.dl_max）。 */
+    private static volatile int MAX_RUNNING = 1;
 
     // ---- 换线路原因（reason）的取值：2.10.0 统一定义，别再把异常原文当原因塞进去 ----
     /** 新连接在宽限期内一个字节都没下（判据是 done 没涨，不是 lastByteAt）。 */
@@ -801,6 +802,44 @@ public class DownloadEngine {
         for (Task t : tasks) {
             if (t.status == Task.PAUSED || t.status == Task.ERROR) resume(t);
         }
+    }
+
+    /** 同时下载任务数（设置页「最多同时下载任务数」）。1-3，默认 1。 */
+    public void setMaxRunning(int n) {
+        MAX_RUNNING = Math.max(1, Math.min(3, n));
+    }
+
+    /**
+     * 释放未完成任务占的临时文件（断点数据），已完成的一律不动。
+     * 语义：删文件 + 进度归零（chunkDone=null），下次「继续」从头下，而不是从半截文件续传。
+     * 返回释放的字节数。线程：主线程调用（只是删文件 + 改字段）。
+     */
+    public long releaseTemp() {
+        long freed = 0;
+        for (Task t : tasks) {
+            if (t == null || t.status == Task.DONE) continue;
+            if (t.path == null || t.path.trim().isEmpty()) continue;
+            try {
+                File f = new File(t.path);
+                if (f.exists()) {
+                    freed += f.length();
+                    deleteQuietly(f);
+                }
+                File p = new File(t.path + ".part");
+                if (p.exists()) {
+                    freed += p.length();
+                    deleteQuietly(p);
+                }
+            } catch (Throwable ignored) {
+            }
+            t.done = 0;
+            t.chunkDone = null;
+            t.chunkSize = 0;
+            if (t.status == Task.RUNNING) t.status = Task.PAUSED;
+        }
+        notifyChanged();
+        save();
+        return freed;
     }
 
     public void clearFinished() {
@@ -2444,7 +2483,8 @@ public class DownloadEngine {
         ensureParent(t.path);
         RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
         raf.seek(pos);
-        byte[] buf = new byte[96 * 1024];
+        // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
+        byte[] buf = new byte[16 * 1024];
         long lastSave = System.currentTimeMillis();
         try {
             int r;
@@ -2520,7 +2560,8 @@ public class DownloadEngine {
                 raf.seek(pos);
                 // 断点续传但服务器返回整包（200）：先跳过前面已写的字节
                 long skip = pos;
-                byte[] buf = new byte[96 * 1024];
+                // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
+        byte[] buf = new byte[16 * 1024];
                 while (skip > 0) {
                     // 续传跳过 2.4MB 也可能要几百毫秒到几秒：中途被判定换线路就别跳了，直接退出
                     if (job.abort || job.cancelled || job.paused) return;

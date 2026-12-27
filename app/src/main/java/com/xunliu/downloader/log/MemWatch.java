@@ -23,6 +23,19 @@ public final class MemWatch implements ComponentCallbacks2 {
     private static volatile boolean low = false; // 是否回调过 onLowMemory
     private static volatile boolean installed = false;
 
+    /** 内存压力回调（App 里挂上：清图片缓存 / 压缩接口 JSON 缓存）。实现方不要做重活。 */
+    public interface Pressure {
+        void onTrim(int level);
+
+        void onLow();
+    }
+
+    private static volatile Pressure pressure;
+
+    public static void setPressure(Pressure p) {
+        pressure = p;
+    }
+
     private MemWatch() {
     }
 
@@ -160,6 +173,11 @@ public final class MemWatch implements ComponentCallbacks2 {
     public void onTrimMemory(int level) {
         trim = level;
         try {
+            Pressure p = pressure;
+            if (p != null) p.onTrim(level);
+        } catch (Throwable ignored) {
+        }
+        try {
             JSONObject d = new JSONObject();
             d.put("level", level);                       // 系统给的等级数字
             d.put("level_cn", levelCn(level));           // 等级的中文含义
@@ -184,6 +202,11 @@ public final class MemWatch implements ComponentCallbacks2 {
     @Override
     public void onLowMemory() {
         low = true;
+        try {
+            Pressure p = pressure;
+            if (p != null) p.onLow();
+        } catch (Throwable ignored) {
+        }
         try {
             JSONObject d = new JSONObject();
             d.put("avail_mb", availMB());                // 可用内存（MB）

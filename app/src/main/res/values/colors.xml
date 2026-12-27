@@ -15,7 +15,7 @@
     <color name="ic_launcher_background">#8B7BEF</color>
     <!-- 新增：更柔和的辅助色，用于标签、状态点、强调线 -->
     <color name="accent_2">#2FBFA0</color>
-    <color name="accent_soft">#332C86E0</color>
+    <color name="accent_soft">#FFEAF2FF</color>
     <color name="mint_soft">#2E2FBFA0</color>
     <color name="success">#FF16803C</color>
     <color name="warn">#FFF59E0B</color>
@@ -83,7 +83,33 @@
     <color name="ink_title">#FF142634</color>
     <color name="ink_card">#FF111827</color>
     <color name="ink_sub">#FF667085</color>
-    <color name="ink_value">#FF8A94A6</color>
+    <color name="ink_value">#FF9AA5B1</color>
+    <color name="ink_note">#FF475467</color>
     <color name="ink_group">#FF7B8794</color>
     <color name="switch_off">#FFD8DEE9</color>
+
+    <!-- ===== 第九轮：HyperGO 极光玻璃精确色板 ===== -->
+    <color name="aurora_top">#FFBFE4FF</color>
+    <color name="aurora_mid">#FFC6F3E6</color>
+    <color name="aurora_bottom">#FFF7F9FC</color>
+    <color name="ink_hero">#FF1B2B38</color>
+    <color name="ink_brand">#FF173248</color>
+    <color name="muted">#FF667085</color>
+    <color name="muted2">#FF8A94A6</color>
+    <color name="accent_dark">#FF2563EB</color>
+    <color name="glass_fill">#CCFFFFFF</color>
+    <color name="glass_border">#66FFFFFF</color>
+    <color name="glass_fill_soft">#B8FFFFFF</color>
+    <color name="quick_box_fill">#B8FFFFFF</color>
+    <color name="quick_box_border">#99FFFFFF</color>
+    <color name="divider_soft">#33B4C6D7</color>
+    <color name="nav_fill">#E8FFFFFF</color>
+    <color name="nav_active">#E4E7EC</color>
+    <color name="nav_inactive_text">#FF788596</color>
+    <color name="nav_active_text">#FF111827</color>
+    <color name="chip_fill">#A8FFFFFF</color>
+    <color name="chip_text">#FF31465A</color>
+    <color name="search_fill">#D9FFFFFF</color>
+    <color name="search_hint">#FF7C8B9D</color>
+    <color name="icon_quick">#FF1F3A4F</color>
 </resources>

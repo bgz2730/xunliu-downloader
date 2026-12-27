@@ -13,9 +13,9 @@
     android:layout_marginBottom="0dp"
     android:background="@android:color/transparent"
     android:paddingStart="0dp"
-    android:paddingTop="12dp"
+    android:paddingTop="13dp"
     android:paddingEnd="0dp"
-    android:paddingBottom="12dp">
+    android:paddingBottom="13dp">
 
     <FrameLayout
         android:id="@+id/tile"
@@ -57,8 +57,8 @@
         android:paddingEnd="10dp"
         android:paddingBottom="5dp"
         android:text="获取"
-        android:textColor="@color/accent"
-        android:textSize="11.5sp"
+        android:textColor="@color/accent_dark"
+        android:textSize="12.5sp"
         android:textStyle="bold" />
 
     <TextView
@@ -73,8 +73,8 @@
         android:includeFontPadding="false"
         android:lines="1"
         android:text="NewPipe"
-        android:textColor="@color/text_primary"
-        android:textSize="14.5sp"
+        android:textColor="@color/ink_card"
+        android:textSize="15sp"
         android:textStyle="bold" />
 
     <TextView
@@ -90,8 +90,8 @@
         android:includeFontPadding="false"
         android:lines="1"
         android:text="TeamNewPipe/NewPipe"
-        android:textColor="@color/text_hint"
-        android:textSize="11sp" />
+        android:textColor="@color/ink_note"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/catTag"
@@ -120,14 +120,14 @@
         android:lineSpacingExtra="3dp"
         android:maxLines="2"
         android:text=""
-        android:textColor="@color/text_tertiary"
+        android:textColor="@color/muted"
         android:textSize="11.5sp" />
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_below="@id/desc"
-        android:layout_marginTop="12dp"
-        android:background="@color/divider" />
+        android:layout_marginTop="13dp"
+        android:background="@color/divider_soft" />
 
 </RelativeLayout>

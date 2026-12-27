@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    关于页（目标稿结构）：
+    居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡 → 能力与信息。
+    设备卡与链接卡的行在 AboutActivity 里按真实数据生成，这里只留容器。
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -7,7 +12,7 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_home" />
+        android:background="@drawable/bg_aurora_glass" />
 
     <ScrollView
         android:id="@+id/scroll"
@@ -24,11 +29,12 @@
             android:orientation="vertical"
             android:paddingStart="20dp"
             android:paddingEnd="20dp"
-            android:paddingBottom="60dp">
+            android:paddingBottom="48dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginTop="2dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -37,70 +43,80 @@
                     android:layout_width="34dp"
                     android:layout_height="34dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="返回"
                     android:padding="6dp"
-                    android:src="@drawable/ic_back" 
-                    android:tint="@color/text_primary" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="软件介绍"
-                    android:textColor="@color/text_primary"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
+                    android:src="@drawable/ic_back"
+                    android:tint="@color/ink" />
             </LinearLayout>
 
             <ImageView
                 android:id="@+id/appLogo"
-                android:layout_width="86dp"
-                android:layout_height="86dp"
-                android:layout_marginTop="16dp"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
                 android:contentDescription="迅流下载"
                 android:scaleType="fitCenter"
                 android:src="@drawable/art_logo" />
 
             <TextView
+                android:id="@+id/brandName"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="14dp"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.01"
                 android:text="迅流下载"
-                android:textColor="@color/text_primary"
-                android:textSize="32sp"
+                android:textColor="@color/ink"
+                android:textSize="40sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/versionLine"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="v1.3.0 · 液态流光玻璃"
-                android:textColor="@color/text_tertiary"
-                android:textSize="12sp" />
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:text="v2.19.5 (168)"
+                android:textColor="@color/ink_note"
+                android:textSize="13.5sp" />
 
             <LinearLayout
+                android:id="@+id/deviceCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="26dp"
+                android:background="@drawable/bg_glass_card"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="4dp" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:lineSpacingExtra="6dp"
-                    android:text="把 GitHub 上的开源工具，一次点进手机。\n\n不用开浏览器、不用翻网页找 Release，搜到仓库就能在 App 里挑安装包，多线程拉满带宽，断了还能续。"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/linksCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_glass_card"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp" />
 
             <LinearLayout
                 android:id="@+id/updateCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:background="@drawable/bg_glass_card"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -113,22 +129,21 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="系统更新"
-                        android:textColor="@color/text_primary"
-                        android:textSize="16sp"
+                        android:textColor="@color/ink_card"
+                        android:textSize="16.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/checkBtn"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_height="34dp"
                         android:gravity="center"
-                        android:paddingStart="18dp"
-                        android:paddingTop="9dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="9dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp"
                         android:text="检查更新"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <TextView
@@ -138,73 +153,75 @@
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
                     android:text="点右侧检查最新版本"
-                    android:textColor="@color/text_tertiary"
-                    android:textSize="12sp" />
+                    android:textColor="@color/ink_note"
+                    android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/updateBtn"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="44dp"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp"
                     android:text="在线更新到新版本"
-                    android:textColor="@color/text_primary"
+                    android:textColor="#FFFFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/featureCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:background="@drawable/bg_glass_card"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="这个软件能干什么"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
+                    android:textColor="@color/ink_card"
+                    android:textSize="16.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:lineSpacingExtra="8dp"
-                    android:text="· 多线程下载：一个文件切 2/4/8/16 段并发拉取，速度可调\n· 断点续传：暂停、杀进程、断网都能接着下\n· 快速线路：下载前并行抢最快的国内镜像，结果缓存 10 分钟\n· 玩机商店：Magisk、KernelSU、LSPosed 等资源一站取最新包\n· 版本摘要：点开任意项目，先看这版更新了什么\n· 站内直下：搜到什么就在这里下什么，不跳浏览器\n· 实时进度：商店页底部显示这条任务的进度"
-                    android:textColor="@color/text_secondary"
+                    android:text="· 多线程下载：一个文件切 2/4/8/16 段并发拉取，速度可调\n· 断点续传：暂停、杀进程、断网都能接着下\n· 快速线路：下载前并行抢最快的国内镜像，结果缓存 10 分钟\n· 玩机商店：Magisk、KernelSU、LSPosed 等资源一站取最新包\n· 版本摘要：点开任意项目，先看这版更新了什么\n· 站内直下：搜到什么就在这里下什么，不跳浏览器"
+                    android:textColor="@color/ink_note"
                     android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/infoCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:background="@drawable/bg_glass_card"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="软件信息"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
+                    android:textColor="@color/ink_card"
+                    android:textSize="16.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/infoText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:lineSpacingExtra="6dp"
                     android:text=""
-                    android:textColor="@color/text_tertiary"
-                    android:textSize="12sp" />
+                    android:textColor="@color/ink_note"
+                    android:textSize="12.5sp" />
             </LinearLayout>
 
         </LinearLayout>

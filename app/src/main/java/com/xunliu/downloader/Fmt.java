@@ -29,7 +29,7 @@ public final class Fmt {
      * ms ≤ 0 或「关闭」→「仅手动」；不足 1 分钟 →「每 N 秒」；其余按分钟并向上取整。
      */
     public static String everyGap(long ms) {
-        long s = Math.max(0, ms) / 1000L;
+        long s = (Math.max(0, ms) + 999) / 1000L;   // 向上取整：800ms 说「每 1 秒」，不会掉成「每 0 秒」
         if (s <= 0) return "仅手动";
         if (s < 60) return "每 " + s + " 秒自动检查";
         long m = (s + 59) / 60;      // 向上取整：61 秒说「每 2 分钟」，不说「每 1 分钟」

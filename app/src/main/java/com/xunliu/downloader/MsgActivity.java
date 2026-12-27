@@ -398,8 +398,11 @@ public class MsgActivity extends AppCompatActivity {
 
     /** 当前自动检查节奏，写清楚别让人猜。 */
     private String watchText() {
-        // 2.16.11：59 秒以前会被算成「每 0 分钟」，这里交给 Fmt 统一处理
-        return Fmt.everyGap(UpdateWatch.intervalMs(this));
+        // 关掉自动检查就写「仅手动检查」；开着按真实间隔（Fmt 保证不会出现「每 0 分钟」）
+        if (!Prefs.autoCheck(this)) return "仅手动检查";
+        long gap = UpdateWatch.intervalMs(this);
+        if (gap <= 0) return "仅手动检查";
+        return Fmt.everyGap(gap);
     }
 
     /** 分类胶囊：全部 / 新版本 / 可更新 / 系统，带条数。 */
@@ -497,11 +500,11 @@ public class MsgActivity extends AppCompatActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundColor(0x00000000);   // Aurora Clean：白卡 + 细边
-        int pad = Ui.dp(this, 13);
-        card.setPadding(pad, pad, pad, pad);
+        int pad = Ui.dp(this, 11);
+        card.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = Ui.dp(this, 10);
+        clp.bottomMargin = Ui.dp(this, 7);
         card.setLayoutParams(clp);
         card.setClickable(true);
         Anim.press(card, 0.985f);
@@ -532,9 +535,11 @@ public class MsgActivity extends AppCompatActivity {
         String sender = TextUtils.isEmpty(m.speaker) ? "GitHub 用户" : m.speaker;
         if (m.full != null && m.speaker != null && m.full.toLowerCase().startsWith(
                 m.speaker.toLowerCase() + "/")) sender = m.speaker + " · 作者";
-        title.setText(Msgs.CHAT.equals(m.kind)
-                ? sender + " · " + m.title : m.title);
-        title.setTextSize(13.5f);
+        title.setText(Html.plain(Msgs.CHAT.equals(m.kind)
+                ? sender + " · " + m.title : m.title));
+        title.setTextSize(13f);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         title.setTextColor(Ui.textPrimary(this));
         title.getPaint().setFakeBoldText(true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -602,8 +607,10 @@ public class MsgActivity extends AppCompatActivity {
         meta.setPadding(0, Ui.dp(this, 4), 0, 0);
 
         TextView body = new TextView(this);
-        body.setText(m.text);
+        body.setText(Html.plain(m.text));
         body.setTextSize(11f);
+        body.setMaxLines(3);                     // 一条消息最多三行，剩下的点开看
+        body.setEllipsize(TextUtils.TruncateAt.END);
         body.setTextColor(Ui.textSecondary(this));
         body.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -617,13 +624,15 @@ public class MsgActivity extends AppCompatActivity {
         card.addView(meta);
 
         // 更新内容介绍：作者这次写了什么（Markdown 抽成纯文本的摘要）
+        final TextView[] noteRef = new TextView[1];
+        final TextView[] foldRef = new TextView[1];
         if (!TextUtils.isEmpty(m.note)) {
             TextView note = new TextView(this);
-            note.setText(m.note);
+            note.setText(Html.plain(m.note));
             note.setTextSize(10.5f);
             note.setTextColor(Ui.textTertiary(this));
             note.setLineSpacing(Ui.dp(this, 3), 1f);
-            note.setMaxLines(5);
+            note.setMaxLines(3);
             note.setEllipsize(TextUtils.TruncateAt.END);
             note.setPadding(Ui.dp(this, 9), Ui.dp(this, 7), Ui.dp(this, 9), Ui.dp(this, 7));
             note.setBackground(Ui.subtle(this, 12f));
@@ -631,7 +640,32 @@ public class MsgActivity extends AppCompatActivity {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             nlp.topMargin = Ui.dp(this, 8);
             card.addView(note, nlp);
+            noteRef[0] = note;
+            if (Msgs.BOT.equals(m.kind)) {
+                TextView fold = new TextView(this);
+                fold.setText("展开全文 ▾");
+                fold.setTextSize(10f);
+                fold.setTextColor(Ui.col(this, R.color.accent));
+                fold.setPadding(0, Ui.dp(this, 5), 0, 0);
+                fold.getPaint().setFakeBoldText(true);
+                card.addView(fold);
+                foldRef[0] = fold;
+            }
         }
+
+        final boolean[] open = {false};
+        final View.OnClickListener foldToggle = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open[0] = !open[0];
+                if (noteRef[0] != null) {
+                    noteRef[0].setMaxLines(open[0] ? 300 : 3);
+                    noteRef[0].setEllipsize(open[0] ? null : TextUtils.TruncateAt.END);
+                }
+                if (foldRef[0] != null) foldRef[0].setText(open[0] ? "收起 ▴" : "展开全文 ▾");
+            }
+        };
+        if (foldRef[0] != null) foldRef[0].setOnClickListener(foldToggle);
 
         card.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -644,7 +678,8 @@ public class MsgActivity extends AppCompatActivity {
                         dot.setTextColor(Ui.textHint(MsgActivity.this));
                     }
                     if (Msgs.BOT.equals(m.kind)) {
-                        return;   // 播报类消息不跳页
+                        foldToggle.onClick(v);   // 播报类不跳页，点一下就是展开/收起
+                        return;
                     }
                     if (Msgs.AUTHOR.equals(m.kind)) {
                         Intent i = new Intent(MsgActivity.this, AuthorActivity.class);

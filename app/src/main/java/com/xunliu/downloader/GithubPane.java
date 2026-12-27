@@ -32,6 +32,17 @@ final class GithubPane {
     private int statRepos = -1;
     private int statFollowers = -1;
     private ImageView avatar;
+    /** 未登录才显示「在软件内获取令牌 / 粘贴令牌」这一行；登录后收进「更多」。 */
+    private LinearLayout tokenRow;
+    /** 仓库列表容器（整张玻璃卡，行间 1dp 分割线）。 */
+    private LinearLayout repoCard;
+    private TextView repoHead;
+    /** 已登录时那两枚等宽胶囊（上传源码 / 刷新）；未登录用 tokenRow 顶上。 */
+    private LinearLayout mainRow;
+    /** 手动刷新的节流：右上圆钮与卡内「刷新」共用一个时间戳，800ms 内只打一轮。 */
+    private long lastRefreshAt = 0L;
+    /** 请求代次：重叠的刷新只认最后一轮结果，旧的直接丢弃。 */
+    private int loadToken = 0;
 
     GithubPane(Activity act) {
         this.act = act;
@@ -60,7 +71,15 @@ final class GithubPane {
 
         avatar = new ImageView(act);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        avatar.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+        avatar.setClipToOutline(true);
+        avatar.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                int w = Math.max(v.getWidth(), 1), h = Math.max(v.getHeight(), 1);
+                o.setRoundRect(0, 0, w, h, Ui.dp(act, 16));
+            }
+        });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(act, 50), Ui.dp(act, 50));
         alp.rightMargin = Ui.dp(act, 12);
         row.addView(avatar, alp);
@@ -94,105 +113,208 @@ final class GithubPane {
         tokenState.setTextColor(Ui.textTertiary(act));
         tokenState.setPadding(0, Ui.dp(act, 3), 0, 0);
         tokenState.setLineSpacing(Ui.dp(act, 2), 1f);
+        tokenState.setSingleLine(true);
+        tokenState.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(tokenState);
 
+        // 右侧「切换」：浅玻璃小胶囊，换账号 / 重新登录
+        TextView sw = new TextView(act);
+        sw.setText("切换");
+        sw.setTextSize(12f);
+        sw.setTextColor(Ui.col(act, R.color.accent_dark));
+        sw.setGravity(Gravity.CENTER);
+        sw.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
+        sw.setBackgroundResource(R.drawable.bg_pill_glass_blue);
+        sw.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchAccount();
+            }
+        });
+        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(-2, -2);
+        swlp.leftMargin = Ui.dp(act, 8);
+        row.addView(sw, swlp);
+
+        // 已登录：上传源码（主）+ 刷新（次），等宽两枚 40dp 胶囊
+        LinearLayout mainRow = new LinearLayout(act);
+        this.mainRow = mainRow;
+        mainRow.setOrientation(LinearLayout.HORIZONTAL);
+        mainRow.setPadding(0, Ui.dp(act, 12), 0, 0);
+        acc.addView(mainRow);
+        TextView up = pill("上传源码", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                act.startActivity(new Intent(act, UploadActivity.class));
+            }
+        });
+        mainRow.addView(up, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
+        View mgap = new View(act);
+        mgap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 10), 1));
+        mainRow.addView(mgap);
+        TextView re = pill("刷新", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshNow();
+            }
+        });
+        mainRow.addView(re, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
+
+        // 未登录：同一行位置换成「在软件内获取令牌 + 粘贴令牌」
         LinearLayout acts = new LinearLayout(act);
+        tokenRow = acts;
         acts.setOrientation(LinearLayout.HORIZONTAL);
         acts.setPadding(0, Ui.dp(act, 12), 0, 0);
+        acts.setVisibility(View.GONE);          // 默认收起：未登录时才由 refresh() 打开
         acc.addView(acts);
-
-        acts.addView(button("在软件内获取令牌", true, new View.OnClickListener() {
+        acts.addView(pill("在软件内获取令牌", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 act.startActivity(new Intent(act, TokenWebActivity.class));
             }
-        }));
+        }), new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
         View gap = new View(act);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 8), 1));
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 10), 1));
         acts.addView(gap);
-        acts.addView(button("粘贴令牌", false, new View.OnClickListener() {
+        acts.addView(pill("粘贴令牌", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 paste();
             }
-        }));
-        col.addView(acc);
+        }), new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
 
-        // Aurora Clean：主位只留两个动作 —— 上传源码（主）+ 刷新；其余收进「更多」
-        LinearLayout tools2 = new LinearLayout(act);
-        tools2.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(-1, -2);
-        t2lp.bottomMargin = Ui.dp(act, 10);
-        tools2.setLayoutParams(t2lp);
-        tools2.addView(button("上传源码", true, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                act.startActivity(new android.content.Intent(act, UploadActivity.class));
-            }
-        }));
-        tools2.addView(spacer());
-        tools2.addView(button("刷新", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                refresh();
-                Tip.show(act, "已刷新");
-            }
-        }));
-        tools2.addView(spacer());
-        tools2.addView(button("更多", false, new View.OnClickListener() {
+        // 第三行：整条浅色胶囊 —— 低频操作从这一条进菜单，卡外不再单独摆按钮行
+        TextView moreBar = new TextView(act);
+        moreBar.setText("更多：新建仓库 / 编辑资料 / 复制链接 / 权限自检 / 退出 ›");
+        moreBar.setTextSize(12f);
+        moreBar.setTextColor(0xFF475467);
+        moreBar.setSingleLine(true);
+        moreBar.setEllipsize(TextUtils.TruncateAt.END);
+        moreBar.setGravity(Gravity.CENTER_VERTICAL);
+        moreBar.setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10));
+        moreBar.setBackground(Ui.subtle(act, 999f));
+        moreBar.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 more();
             }
-        }));
-        col.addView(tools2);
+        });
+        LinearLayout.LayoutParams mblp = new LinearLayout.LayoutParams(-1, -2);
+        mblp.topMargin = Ui.dp(act, 12);
+        acc.addView(moreBar, mblp);
+        col.addView(acc);
 
-        // --- 我的仓库
-        LinearLayout repos = card();
+        // --- 我的仓库：分区标题只留左边一个，右侧不再挂「刷新」
         LinearLayout rh = new LinearLayout(act);
         rh.setOrientation(LinearLayout.HORIZONTAL);
         rh.setGravity(Gravity.CENTER_VERTICAL);
-        repos.addView(rh);
-        TextView rt = new TextView(act);
+        rh.setPadding(Ui.dp(act, 2), Ui.dp(act, 4), 0, Ui.dp(act, 10));
+        col.addView(rh);
+        final TextView rt = new TextView(act);
         rt.setText("我的仓库");
-        rt.setTextSize(13.5f);
-        rt.setTextColor(Ui.textPrimary(act));
+        rt.setTextSize(12.5f);
+        rt.setTextColor(Ui.textSoft(act));
         rt.getPaint().setFakeBoldText(true);
-        rt.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        rt.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         rh.addView(rt);
-        TextView re = new TextView(act);
-        re.setText("刷新");
-        re.setTextSize(11f);
-        re.setTextColor(Ui.col(act, R.color.accent));
-        re.setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4));
-        re.setBackground(Ui.chip(act, 999f));
-        re.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                load();
-            }
-        });
-        rh.addView(re);
+        this.repoHead = rt;
 
+        repoCard = new LinearLayout(act);
+        repoCard.setOrientation(LinearLayout.VERTICAL);
+        repoCard.setBackground(Ui.auroraCard(act, 24f));   // #CCFFFFFF / 1dp #66FFFFFF / 24dp
+        repoCard.setElevation(Ui.dp(act, 3));
+        repoCard.setPadding(Ui.dp(act, 18), Ui.dp(act, 8), Ui.dp(act, 18), Ui.dp(act, 8));
+        LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(-1, -2);
+        rclp.bottomMargin = Ui.dp(act, 10);
+        col.addView(repoCard, rclp);
         repoBox = new LinearLayout(act);
         repoBox.setOrientation(LinearLayout.VERTICAL);
-        repoBox.setPadding(0, Ui.dp(act, 8), 0, 0);
-        repos.addView(repoBox);
-        col.addView(repos);
+        repoCard.addView(repoBox);
+        // 空态 / 提示也放进这张卡里，不再单独一张小卡
+        repoBox.setTag("repoBox");
+    }
 
-        TextView foot = new TextView(act);
-        foot.setText("登录后接口额度 5000 次/小时，关注与作者动态可以更勤地查；不登录只能匿名 60 次/小时。");
-        foot.setTextSize(9.5f);
-        foot.setTextColor(Ui.textHint(act));
-        foot.setPadding(Ui.dp(act, 6), Ui.dp(act, 10), Ui.dp(act, 6), 0);
-        foot.setLineSpacing(Ui.dp(act, 2), 1f);
-        col.addView(foot);
+    /** 卡片内的等宽胶囊：主按钮蓝底白字，次按钮半透明白玻璃 + 深灰字，都是 999dp。 */
+    private TextView pill(String text, boolean primary, View.OnClickListener l) {
+        TextView b = new TextView(act);
+        b.setText(text);
+        b.setTextSize(13f);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        if (primary) {
+            b.setTextColor(Color.WHITE);
+            b.getPaint().setFakeBoldText(true);
+            b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        } else {
+            b.setTextColor(0xFF475467);
+            b.setBackgroundResource(R.drawable.bg_pill_glass_blue);
+        }
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    /** 右上圆形刷新 + 卡内「刷新」共用这一个入口：800ms 内重复点击只算一次，不会连发两轮请求。 */
+    void refreshNow() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastRefreshAt < 800) return;
+        lastRefreshAt = now;
+        refresh();
+        Tip.show(act, "已刷新");
+    }
+
+    /** 「切换」：换账号 / 重新登录。 */
+    private void switchAccount() {
+        final String[] items = {"重新登录（在软件内获取令牌）", "粘贴新的令牌", "退出登录"};
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(Ui.sheetBg(act, 20f));
+        int p = Ui.dp(act, 16);
+        wrap.setPadding(p, Ui.dp(act, 12), p, Ui.dp(act, 12));
+        TextView h = new TextView(act);
+        h.setText("切换账号");
+        h.setTextSize(13.5f);
+        h.setTextColor(Ui.textPrimary(act));
+        h.getPaint().setFakeBoldText(true);
+        h.setPadding(0, 0, 0, Ui.dp(act, 6));
+        wrap.addView(h);
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            TextView t = new TextView(act);
+            t.setText(items[i]);
+            t.setTextSize(13f);
+            t.setTextColor(idx == 2 ? Ui.col(act, R.color.danger) : Ui.textPrimary(act));
+            t.setPadding(Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if (idx == 0) act.startActivity(new Intent(act, TokenWebActivity.class));
+                    else if (idx == 1) paste();
+                    else logout();
+                }
+            });
+            wrap.addView(t);
+            if (i != items.length - 1) {
+                View line = new View(act);
+                line.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(act, 0.6f))));
+                line.setBackgroundColor(Ui.lineColor(act));
+                wrap.addView(line);
+            }
+        }
+        d.setContentView(wrap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
+        }
+        d.show();
     }
 
     /** 「更多」：低频/危险操作都收在这里，主界面只留两个高频动作。 */
     private void more() {
-        final String[] items = {"新建仓库", "编辑资料", "复制主页链接", "权限自检",
-                "LSP 模块", "退出登录"};
+        final String[] items = {"新建仓库", "编辑资料", "复制链接", "权限自检", "退出登录"};
         final android.app.Dialog d = new android.app.Dialog(act);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(act);
@@ -229,8 +351,7 @@ final class GithubPane {
                             break;
                         }
                         case 3: checkScopes(); break;
-                        case 4: SearchSheet.open(act, "LSPosed 模块", null); break;
-                        case 5: logout(); break;
+                        case 4: logout(); break;
                         default: break;
                     }
                 }
@@ -268,11 +389,12 @@ final class GithubPane {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.auroraCard(act, 14f));
-        int p = Ui.dp(act, 14);
+        c.setBackground(Ui.auroraCard(act, 24f));   // #CCFFFFFF / 1dp #66FFFFFF / 24dp 圆角
+        c.setElevation(Ui.dp(act, 3));               // 轻阴影
+        int p = Ui.dp(act, 16);                      // 内边距 16dp
         c.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(act, 10);
+        lp.bottomMargin = Ui.dp(act, 12);
         c.setLayoutParams(lp);
         return c;
     }
@@ -354,6 +476,8 @@ final class GithubPane {
 
     void refresh() {
         boolean has = GithubApi.hasToken(act);
+        if (tokenRow != null) tokenRow.setVisibility(has ? View.GONE : View.VISIBLE);
+        if (mainRow != null) mainRow.setVisibility(has ? View.VISIBLE : View.GONE);
         if (!has) {
             accountState.setText("还没登录 GitHub");
             tokenState.setText("登录后能看自己的仓库、额度也升到 5000 次/小时；关注和作者动态会查得更勤。");
@@ -369,6 +493,7 @@ final class GithubPane {
     }
 
     private void load() {
+        final int token = ++loadToken;
         if (!GithubApi.hasToken(act)) {
             repoBox.removeAllViews();
             repoBox.addView(hint("登录后这里会列出你的仓库，点开就能直接下载发行版。"));
@@ -386,6 +511,7 @@ final class GithubPane {
                         act.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
+                                if (token != loadToken) return;   // 过期的响应直接丢
                                 accountState.setText("@" + login);
                                 statLogin = login;
                                 statFollowers = followers;
@@ -420,6 +546,7 @@ final class GithubPane {
                         act.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
+                                if (token != loadToken) return;
                                 fillRepos(body, error);
                             }
                         });
@@ -430,11 +557,15 @@ final class GithubPane {
     /** 把账号 + 数量合成一行；数字还没到就先写「正在读取」。 */
     private void paintStat() {
         if (tokenState == null) return;
-        String who = TextUtils.isEmpty(statLogin) ? "已登录" : "@" + statLogin;
-        StringBuilder sb = new StringBuilder(who);
-        if (statRepos >= 0) sb.append(" · 公开仓库 ").append(statRepos).append(" 个");
-        if (statFollowers >= 0) sb.append(" · 关注者 ").append(statFollowers).append(" 个");
-        sb.append(" · 额度 5000 次/小时");
+        // @login 已经在标题行（accountState）里了，这行只放「仓库 / 关注者 / 额度」，不再重复一遍 @名
+        StringBuilder sb = new StringBuilder();
+        if (statRepos >= 0) sb.append("公开仓库 ").append(statRepos);
+        if (statFollowers >= 0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append("关注者 ").append(statFollowers);
+        }
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append("额度 5000 次/小时");
         tokenState.setText(sb.toString());
     }
 
@@ -442,31 +573,34 @@ final class GithubPane {
         if (repoBox == null) return;
         repoBox.removeAllViews();
         if (body == null || body.trim().isEmpty()) {
+            statRepos = -1;          // 读不到就把顶部数字撤掉，别留上一次的旧值
+            paintStat();
             repoBox.addView(hint(error == null ? "没有读到仓库" : "读不到仓库：" + error));
             return;
         }
         try {
             JSONArray arr = new JSONArray(body);
-            statRepos = arr.length();      // 顶部数字跟列表走，不再用 public_repos 这个另一口径
-            paintStat();
             if (arr.length() == 0) {
+                statRepos = 0;
+                if (repoHead != null) repoHead.setText("我的仓库（0）");
+                paintStat();
                 repoBox.addView(hint("还没有仓库，去 GitHub 页面上传一个吧"));
                 return;
             }
+            int added = 0;
             for (int i = 0; i < arr.length(); i++) {
                 final JSONObject o = arr.getJSONObject(i);
                 final String full = o.optString("full_name");
                 final String desc = Js.clean(o.optString("description"));   // 2.16.11: JSON null 不再显示字面量 null
                 final int stars = o.optInt("stargazers_count");
+                // 行本身透明：玻璃底在整张 repoCard 上；行与行之间是 1dp #33B4C6D7 细线
                 LinearLayout r = new LinearLayout(act);
                 r.setOrientation(LinearLayout.HORIZONTAL);
                 r.setGravity(Gravity.CENTER_VERTICAL);
-                r.setBackground(Ui.subtle(act, 14f));
-                int p = Ui.dp(act, 11);
-                r.setPadding(p, p, p, p);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                lp.bottomMargin = Ui.dp(act, 6);
-                r.setLayoutParams(lp);
+                r.setBackgroundColor(0x00000000);
+                int p = Ui.dp(act, 12);
+                r.setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 14));
+                r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
                 Anim.press(r, 0.985f);
 
                 LinearLayout t = new LinearLayout(act);
@@ -474,7 +608,7 @@ final class GithubPane {
                 t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView n = new TextView(act);
                 n.setText(full);
-                n.setTextSize(12.5f);
+                n.setTextSize(15f);
                 n.setTextColor(Ui.textPrimary(act));
                 n.getPaint().setFakeBoldText(true);
                 n.setSingleLine(true);
@@ -483,7 +617,7 @@ final class GithubPane {
                 {
                     TextView d = new TextView(act);
                     d.setText(TextUtils.isEmpty(desc) ? "无描述" : desc);
-                    d.setTextSize(9.5f);
+                    d.setTextSize(12f);
                     d.setTextColor(Ui.textTertiary(act));
                     d.setSingleLine(true);
                     d.setEllipsize(TextUtils.TruncateAt.END);
@@ -493,9 +627,10 @@ final class GithubPane {
                 r.addView(t);
 
                 TextView s = new TextView(act);
-                s.setText("★ " + stars);
-                s.setTextSize(9.5f);
+                s.setText("★ " + stars + " ›");
+                s.setTextSize(10.5f);
                 s.setTextColor(Ui.textHint(act));
+                s.setPadding(Ui.dp(act, 8), 0, 0, 0);
                 r.addView(s);
 
                 final Repo repoObj = Repo.of(full, desc);
@@ -518,11 +653,27 @@ final class GithubPane {
                         RepoManager.openRepo(act, repoObj);
                     }
                 });
+                if (added > 0) repoBox.addView(divider());
                 repoBox.addView(r);
+                added++;
             }
+            // 顶部「公开仓库 N 个」= 列表里真正渲染出来的条数（解析失败的条目不算）
+            statRepos = added;
+            if (repoHead != null) repoHead.setText("我的仓库（" + added + "）");
+            paintStat();
         } catch (Exception e) {
+            statRepos = -1;
+            paintStat();
             repoBox.addView(hint("解析仓库列表失败"));
         }
+    }
+
+    /** 行间分割线：1dp #33B4C6D7（与关注页同一支颜色）。 */
+    private View divider() {
+        View v = new View(act);
+        v.setBackgroundColor(0x33B4C6D7);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(act, 1f))));
+        return v;
     }
 
     private TextView hint(String text) {

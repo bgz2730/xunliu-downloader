@@ -63,11 +63,14 @@ public final class Ver {
         if (tag == null) return "";
         String raw = tag.trim();
         if (raw.isEmpty()) return "";
-        String v = of(raw);
-        if (v.isEmpty()) return raw.replaceFirst("^[vV]+", "");
+        String bare = raw.replaceFirst("^[vV]+", "").trim();   // vv3.3.2 → 3.3.2，只留一层 v
+        if (bare.isEmpty()) return "";
         // 纯数字：大概率是 versionCode / 构建号，不要伪装成 1.0.1 这种版本名
-        if (v.matches("\\d{4,}")) return "构建 " + v;
-        return "v" + v;
+        if (bare.matches("\\d{4,}")) return "构建 " + bare;
+        // 数字开头（可带 -beta / +build 后缀）：统一补一个 v
+        if (bare.matches("\\d+(\\.\\d+)*([-+].*)?")) return "v" + bare;
+        // beta / nightly / latest 这种：原样，绝不拼成「vbeta」
+        return bare;
     }
 
     /**
@@ -82,6 +85,15 @@ public final class Ver {
         if (v.isEmpty()) return raw.replaceFirst("^[vV]+", "");
         if (v.matches("\\d{4,}")) return v;
         return v;
+    }
+
+    /**
+     * 展示用：`v3.3.2` / `构建 1000004` / 非 semver 原样（beta 不会变成 vbeta）。
+     * 空值或只有 v 时返回 fallback（默认「?」），绝不会拼出「v」孤零零一个字。
+     */
+    public static String show(String ver, String fallback) {
+        String p = pretty(ver);
+        return p.isEmpty() ? (fallback == null ? "?" : fallback) : p;
     }
 
     /** 是否像 semver（至少两段数字）：用来决定「可更新」胶囊要不要展示具体版本。 */

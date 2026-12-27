@@ -209,6 +209,15 @@ public final class Prefs {
         sp(c).edit().putInt("dl_threads", Math.max(1, Math.min(16, n))).apply();
     }
 
+    /** 最多同时下载的任务数：1~3，默认 1（串行最稳）。key 新增，老字段一律不动。 */
+    public static int dlMax(Context c) {
+        return Math.max(1, Math.min(3, sp(c).getInt("dl_max", 1)));
+    }
+
+    public static void setDlMax(Context c, int n) {
+        sp(c).edit().putInt("dl_max", Math.max(1, Math.min(3, n))).apply();
+    }
+
     /** 内置 GitHub 加速器：走代理站拉 github 文件，失败自动切下一条 / 直连。 */
     public static boolean accel(Context c) {
         return sp(c).getBoolean("gh_accel", true);

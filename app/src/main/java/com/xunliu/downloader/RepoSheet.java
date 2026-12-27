@@ -774,7 +774,7 @@ public final class RepoSheet {
                                 Detect.Result cur = insBox[0];
                                 if (cur.exists()) {
                                     int c2 = cur.compareTo(aFinal.tag);
-                                    extra = " · 本机 v" + cur.ver
+                                    extra = " · 本机 " + Ver.show(cur.ver, "?")
                                             + (c2 > 0 ? " → 可更新" : (c2 == 0 ? " · 已最新" : " · 本机更高"));
                                 } else if (Detect.cached()) {
                                     extra = " · 本机未装";

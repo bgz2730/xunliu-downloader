@@ -77,8 +77,11 @@ jobs:
       - name: Verify signature
         run: |
           set -euo pipefail
-          apksigner verify --print-certs "${{ steps.ver.outputs.apk }}"
-          aapt2 dump badging "${{ steps.ver.outputs.apk }}" | head -1
+          # build-tools 的 bin 不会自动进 PATH，显式用 SDK 路径里的 apksigner / aapt2
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT="$SDK/build-tools/33.0.2"
+          "$BT/apksigner" verify --print-certs "${{ steps.ver.outputs.apk }}"
+          "$BT/aapt2" dump badging "${{ steps.ver.outputs.apk }}" | head -1
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2

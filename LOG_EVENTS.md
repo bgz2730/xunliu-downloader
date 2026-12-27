@@ -65,9 +65,9 @@ flow.xxx.start  →  flow 内业务日志（search.run / dl.pick / dl.route / dl
 | `dl.speedtest` | INFO | **首跳测速**：每个候选镜像一条（2.9.0 起） | `task`、`host`、`order`、`rank`、`chosen`、`ok`、`http`、`ttfb_ms`、`kbps`、`bytes`、`ms`、`err`、`n`、`sample`、`probe_ms`、`flowId` | `order` 在 order 里排第几（1 = 原本首选）、`rank` 测速第几名、`chosen` 最终是否选中、`ok` 是否读到字节、`http` 状态码（0 = 连响应头都没拿到）、`ttfb_ms` 首字节延迟（-1 = 一个字节都没吐）、`kbps` 折算速度、`ms` 采样耗时（0 = 到点还没读完） |
 | `dl.dup` | INFO | 同一文件的下载已存在，复用旧任务（2.10.0 起；2.16.4 起去重口径扩到 repo+name） | `task`、`name`、`state`、`done`、`size`、`pct`、`repo`、`why`、`key` | 第二次点同一份文件时只记这一条，不再建新任务；`task` 是**被复用**的那个 id；`why` = `same-repo-name`（同仓库同文件名，URL 可以不同）/ `same-source`（同源地址）；`key` = 命中的去重键（`owner/repo|文件名` 或 `url`） |
 | `dl.queue` | INFO | 任务排队 / 出队（2.10.0 起，同一时刻只跑 1 条） | `task`、`name`、`action`、`ahead`、`by`、`wait_ms` | `action:wait` 入队（`ahead` 前面还有几个）、`action:start` 开跑（`wait_ms` 等了多久）、`by` 挡在前面的任务 id |
-| `dl.hop` | WARN | 当前线路不可用、换下一条镜像 | `task`、`from`、`to`、`reason`、`elapsed_ms`、`task_ms`、`done`、`size`、`hops`、`mode`、`th` | `from`/`to` 切走和切到的域名；`reason` 固定枚举：`zero_progress`（新连接宽限期内零字节）/ `idle` / `connect_fail` / `timeout` / `socket_closed` / `http_403`…；异常原文在 `detail`（2.10.0 统一）；`elapsed_ms` = `task_ms` = 从开始下载到现在共多少毫秒（2.16.4 把重复的 `ms` 换成了同名同值的 `task_ms`） |
+| `dl.hop` | WARN | 当前线路不可用、换下一条镜像 | `task`、`from`、`to`、`reason`、`elapsed_ms`、`task_ms`、`done`、`size`、`hops`、`mode`、`th`、`blind`、`probed`、`lines`、`stuck_ms`、`first_hop`、`hop_seq`、`probe_on` | `from`/`to` 切走和切到的域名；`stuck_ms` 这条线路卡了多久才决定换（毫秒）；`first_hop:1` 首跳；`probe_on:0` 本轮没测速；`blind` 目标线路没测过；`reason` 固定枚举：`zero_progress`（新连接宽限期内零字节）/ `idle` / `connect_fail` / `timeout` / `socket_closed` / `http_403`…；异常原文在 `detail`（2.10.0 统一）；`elapsed_ms` = `task_ms` = 从开始下载到现在共多少毫秒（2.16.4 把重复的 `ms` 换成了同名同值的 `task_ms`） |
 | `dl.stall` | WARN | 下载卡住（长时间没新字节）；两种来源：① 15 秒没新字节的常规告警（`stall`/`conn_ms`/`task_ms`）② 换线路前的那一条（`line_ms`/`grace_ms`） | `task`、`done`、`size`、`host`、`stall`、`conn_ms`、`task_ms`、`line_ms`、`elapsed_ms`、`grace_ms`、`reconn`、`zero_progress`、`flowId` | **三个时长别混**：`stall`/`conn_ms` = 这条连接多久没收到数据（换连接就重算）；`line_ms` = 这条**线路**连续零进展多久（判「换镜像」用它）；`task_ms` = 任务总时长（与 `dl.hop` 同起点，前两个一定 ≤ 它）；`elapsed_ms` 是历史字段，等同 `conn_ms`；`zero_progress:true` = 这条新连接一个字节都没下 |
-| `fallback.mirror` | WARN | 当前线路不可用、自动切下一条 | `from`、`to`、`reason`、`done`、`hop`、`lines` | `from`/`to` 切走和切到的域名；`reason` 触发原因（HTTP 403 / 超时…）；`done` 已下字节（续传用）；`hop` 第几次换线路；`lines` 线路总数 |
+| `fallback.mirror` | WARN | 当前线路不可用、自动切下一条 | `from`、`to`、`reason`、`done`、`hop`、`lines`、`blind`、`stuck_ms`、`first_hop`、`probe_on` | `from`/`to` 切走和切到的域名；`reason` 触发原因（HTTP 403 / 超时…）；`done` 已下字节（续传用）；`hop` 第几次换线路；`lines` 线路总数 |
 | `fallback.retry` | WARN | 同一条线路 10 秒没数据、主动断开重连 | `attempt`、`reason`、`done`、`host`、`conns` | `attempt` 第几次重试；`reason` 如 `idle 10432ms`；`done` 已下字节；`conns` 被掐掉的连接数 |
 | `dl.state` | INFO（running/done/paused/queued）/ WARN（stalled/failed/orphan/zombie/none） | 进入下载页时（`DownloadsActivity.onResume`），**每个任务一条** | `task`、`name`、`state`、`status`、`done`、`size`、`pct`、`host`、`mode`、`stall_ms`、`thread`、`thread_alive`、`thread_stack`、`conns`、`retry`、`tick_on`、`entry`、`tasks`、`flowId`、`traceId` | `state` 真实状态（见下表）；`thread_alive` 下载线程是否还活着；`thread_stack` 线程栈顶 4 行；`stall_ms` 多久没新字节；`tick_on` 进度 ticker 还在跑吗；`entry` 从哪个入口打开的 |
 | `crash.java`<br>（实际写作 `crash.<异常类名>`） | ERROR | Java 未捕获异常 | `thread`、`stack`、`breadcrumbs`、`page`、`traceId`、`flowId`、`uptime_ms`、`avail_mb`、`trim`、`low_mem`、`mem_total_kb`、`mem_used_kb`、`abi` | 崩在哪个线程；完整堆栈（截 8000 字）；崩溃前最近 40 条操作；当时页面；根会话 id；正在进行的操作（有才记）；开机到崩溃的毫秒数；系统可用内存（MB）；内存紧张等级；是否低内存；堆总量/已用（KB）；CPU 架构 |
@@ -81,7 +81,7 @@ flow.xxx.start  →  flow 内业务日志（search.run / dl.pick / dl.route / dl
 | `frame.stall` | WARN | 单帧隔了 ≥700ms，且不是「切后台造成的洞」 | `frame_ms`、`fg_ms`、`bg_ms`、`fg`、`msg_in_gap`、`main`、`stack_from`、`note`、`why` | `frame_ms` 这一帧隔了多久；`fg_ms` 其中前台时间（真正该渲染负责的部分）；`bg_ms` 其中后台时间；`msg_in_gap` 1 = 那会儿主线程在跑消息（去对 `main.msg`）、0 = 没跑任何消息；`stack_from` `frame-gap`（看门狗在帧间隔里主动抓的）/ `watchdog`（消息超时抓的）/ `none` |
 | `jank.window` | WARN | 每 5 秒结算一次，慢帧占比 ≥20% 或最慢 ≥200ms | `frames`、`slow`、`ratio`、`worst_ms`、`avg_ms`、`frozen` | 帧数；超 32ms 帧数；占比（%）；最慢一帧（只算前台帧）；平均帧间隔；被排除的「跨后台间隔」次数 |
 | `main.msg` | WARN | 主线程单条消息 ≥200ms（后台被冻结的降级成 DEBUG 的 `main.suspend`） | `ms`、`hint`、`main`、`stack_from`、`bg_ms`、`why`、`suspected_freeze` | 消息耗时；Handler/what 摘要；主线程堆栈；栈来源；这条消息里多少毫秒在后台；结论原因；是否疑似被冻结（仅后台） |
-| `store.batch` | INFO（跟着「详细记录」开关） | 首页「随机推荐」一批真正上屏之后（含补量完成） | `got`、`shown`、`fill`、`page`、`max` | `got` 接口原始返回条数；`shown` 真正摆到屏幕上的条数（下方「共 N 个」就是它）；`fill` 为凑够条数补了几轮；`page` 这一批用的随机页；`max` 累计上限（REC_MAX） |
+| `store.batch` | INFO（跟着「详细记录」开关） | 首页「随机推荐」一批真正上屏之后（含补量完成） | `got`、`shown`、`fill`、`page`、`max`、`max_total`、`batch_cap`、`pool_total`、`remaining`、`exhausted` | `got` 接口原始返回条数；`shown` 真正摆到屏幕上的条数；`fill` 补了几轮；`page` 随机页（1~12）；**`max` 是历史名，2.16.5 起同值另给 `max_total` = 累计上限**（不是每批）；`batch_cap` 每批目标条数（REC_BATCH=10）；`pool_total` 池里现有多少条（已去重）；`remaining` 离上限还剩几条；`exhausted:1` = 已经要不到新东西，滑到底不再请求 |
 | `store.throttle` | INFO | 「换一批 / 加载更多」连点被节流丢弃（2.16.4） | `btn`、`gap_ms` | `btn` `refresh` = 换一批 / `more` = 加载更多；`gap_ms` 距上次点击多少毫秒（<600 才算连点）。记它的意义：点了 5 下只发 1 次请求时，日志能自证没丢请求 |
 | `dl.retry` | WARN | 判失败后引擎自己退避重试（2.16.4） | `task`、`name`、`after_ms`、`why`、`n`、`done` | `after_ms` 判失败后等了多久才重试（30000）；`why` 哪条规则判的失败（`zero_progress`）；`n` 第几次自动重试（每个任务最多 1 次）；`done` 重试时已下字节 |
 
@@ -1038,10 +1038,10 @@ else if (!started[0]) end(t);     // 只有真的什么都没启动，才当场�
 | 事件 | 级别 | 什么时候发 | `d` 里的关键字段 |
 | --- | --- | --- | --- |
 | `click.trace.start` | INFO | 手指按下、真正派发到 View 那一刻 | `clickId`、`page`、`x`、`y` |
-| `click.trace.stage` | INFO | 每过一个阶段一条 | `clickId`、`stage`、`ms`（该阶段）、`since_click_ms` |
+| `click.trace.stage` | INFO | **慢点击才发**（2.16.5：总耗时 ≥120ms 或任一阶段 ≥60ms），在 `click.trace.end` 之前一次性补发 | `clickId`、`stage`、`ms`（该阶段）、`since_click_ms`、`batched` | 正常快点击不落这几条，只看 `ui.click` + `click.trace.end`（end 里有 `stages`/`stages_logged`/`slowest_stage` 说明有没有展开）；`batched:1` = 收尾时补发 |
 | `click.trace.end` | INFO | 首帧画出且动画结束后 | `clickId`、`total_ms`、`first_frame_ms`、`visible_ms`、`anim_ms`、`slowest_stage`、`exit` |
 | `window.visible` | INFO | 页面真正可见 | `page`、`from_click_ms`、`frames` |
-| `render.thread` | PERF | 每 5 秒 | `draw_ms`、`main_ms`、`gpu_ms`、`max_ms`、`who` |
+| `render.thread` | PERF（INFO） | 每 **10 秒**（2.16.5：5s→10s） | `draw_ms`、`main_ms`、`gpu_ms`、`max_ms`、`max_total_ms`、`max_main_ms`、`max_gpu_ms`、`max_wait_ms`、`frames`、`dup_skipped`、`who`、`fps` | `max_ms`/`max_total_ms` = 最慢一帧的**总时长**（vsync→呈现完成）；`max_main_ms` 主线程、`max_gpu_ms` GPU、`max_wait_ms` = 总-主-GPU（等 VSYNC/交换缓冲）；三者相加等于总时长；`dup_skipped` 是被去重丢掉的重复回调数，约等于唯一帧数属正常 |
 | `scroll.jank` | PERF | 一次滚动停下 | `page`、`distance_px`、`frames`、`slow`、`worst_ms` |
 | `input.latency` | PERF | 有触摸的那一帧 | `down_to_draw_ms`、`dispatch_ms`、`handler_ms` |
 | `app.ready` | PERF | 首帧提交后一条（**每个进程只一条**，转屏/重建不再刷） | `process_ms`、`app_ms`、`act_ms`、`inflate_ms`、`layout_ms`、`first_frame_ms`、`sum_ms`、`cold` | 五段首尾相接：`process_ms` 进程→App.onCreate 入口；`app_ms` App.onCreate 本体（2.16.4 起不含进程段）；`act_ms` onCreate 入口→setContentView 前；`inflate_ms` setContentView 本体；`first_frame_ms` 进程→首帧 vsync；`layout_ms` 首帧 vsync→第二帧 vsync（首帧的 measure/layout/draw）；`sum_ms`=前四段之和，用来对账 |
@@ -1430,3 +1430,71 @@ process_ms  →  app_ms  →  act_ms  →  inflate_ms  →  first_frame_ms
 | `page.open` | INFO（每次进页面） | 只有 >400ms 才有一条（PERF） | 和 `page.enter` 重复；慢页面仍单独冒头 |
 
 > 约定补充：`Logx.perf(ev, msg, d)` 不带级别的重载**默认就是 WARN**，正常流水请一定用 `Logx.perf(Logx.INFO, …)`。
+
+---
+
+## 二之二十、2.16.5：六个「字段说法」的修正与降噪
+
+这版不加功能，只把「同一个词在两处含义不同」和「日志比变化还频」这两类问题收掉。公共字段依旧没动。
+
+### 1. `frozen` 拆成两组（终于不会自相矛盾了）
+
+以前 `frozen` = **被排除的跨后台间隔段数**，`frozen_ms` = 这些段的毫秒和。于是出现过 `frozen:27` 配 `h50:0`
+—— 看起来像「27 帧卡死却一帧都没进 >50ms 桶」。原因是这 27 段根本不进桶（它们发生在切后台期间）。
+
+现在：
+
+```
+bg_gap_segments / bg_gap_ms   跨后台间隔段数与毫秒（不计入任何分桶）
+frozen_frames                 前台单帧 ≥700ms 的冻帧数（计入 h50，和 frame.stall 同门槛）
+frozen / frozen_ms            旧名保留一版别名（值 = bg_gap_segments / bg_gap_ms），2.17 删
+```
+
+自查：`frozen_frames ≤ h50` 必须成立；`bg_gap_segments` 与分桶无关，不参与任何恒等式。
+
+### 2. `render.thread`：`dup` 与 `max_ms`
+
+- `dup` → **`dup_skipped`**（旧名保留）：被去重丢掉的重复回调数。窗口和子 Surface 各回调一次时，
+  它就约等于 `frames` —— 这是定制 ROM 的正常现象，**不代表帧数翻倍**；判断真实帧率看 `fps = frames / span_ms`。
+- `max_ms` 与 `max_main_ms/max_gpu_ms` 不是矛盾：`max_ms`（= 新增的 `max_total_ms`）是**总时长**，
+  `max_main_ms` 只有主线程 layout+draw，`max_gpu_ms` 只有 GPU 执行。差额是新字段 **`max_wait_ms`**：
+  等 VSYNC + 等交换缓冲（dequeueBuffer / queueBuffer / present）。恒等式：`max_total ≈ max_main + max_gpu + max_wait`。
+- msg 同步写成：`峰值 12ms 总（主 1 / GPU 4 / 等vsync与交换 7）`，不用再猜 12 是谁的。
+
+### 3. `store.batch`：`max` 是累计上限，不是每批
+
+补上三个水位字段，回答「翻几批之后会不会变少」：
+
+```
+max / max_total  累计上限（REC_MAX=30）        batch_cap  每批目标条数（REC_BATCH=10）
+pool_total       池里现有多少条（已去重）       remaining  离上限还剩几条
+exhausted        1 = 已经要不到新东西（滑到底不再请求，换一批复位）
+```
+
+判定「会不会越翻越少」：看 `remaining` 是否被 `max` 压住，以及 `exhausted` 是否变成 1。
+
+### 4. `dl.hop` / `fallback.mirror`：卡了多久、新镜像测过速没有
+
+```
+stuck_ms    这条线路最后一次有进展 → 判定该换，过了多少毫秒（= hop 前卡了多久）
+first_hop   1 = 首跳（还没换过线路）
+hop_seq     第几次换线路
+probe_on    1 = 这轮跑过测速；0 = 没测速，换哪条都是盲选
+blind / probed    目标线路是否在测速覆盖范围内
+```
+
+「25 秒才换、还慢」的典型读法：`stuck_ms ≈ 10000`（首跳宽限）+ `first_hop:1` + `blind:true`
+→ 说明首跳没测到速、换过去那条也是盲切，慢是盲选的结果，不是新镜像本身的问题。
+
+### 5. 降噪
+
+| 项 | 以前 | 现在 |
+| --- | --- | --- |
+| `click.trace.stage` | 每阶段一条，一次点击 3~5 条 | **只有慢点击才发**（总耗时 ≥120ms 或任一阶段 ≥60ms）。快点击只留 `ui.click` + `click.trace.end`；end 里 `stages_logged:0` 说明没展开，`slowest_stage` 仍给出慢在哪 |
+| `render.thread` | 每 5 秒 | 每 **10 秒**（帧数翻倍，avg/max 更稳） |
+| `frame.histogram` 全绿快照 | 每 30 秒 | 每 **60 秒**（异常窗口仍然立刻落盘） |
+
+### 6. 黑块若再出现
+
+`ui.placeholder` **没有加**：2.16.3 之后没再复现，加一条只在骨架显隐时触发的事件与这版「降噪」方向相反。
+真再出现时再加，字段计划是 `page / action(show|hide|swap) / color / reason`。

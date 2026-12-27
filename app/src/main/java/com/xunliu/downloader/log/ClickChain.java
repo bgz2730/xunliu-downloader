@@ -23,6 +23,12 @@ import org.json.JSONObject;
  */
 public final class ClickChain {
 
+    /** 总耗时 ≥ 这个值就算「慢点击」，展开逐阶段日志（毫秒）。 */
+    private static final long SLOW_CLICK_MS = 120;
+
+    /** 任一阶段单独 ≥ 这个值也展开（总耗时可能被别的阶段稀释掉）。 */
+    private static final long SLOW_STAGE_MS = 60;
+
     private static final Object LOCK = new Object();
     /** 当前活跃的那一条链（null = 没有点击在进行）。 */
     private static Chain cur;
@@ -51,6 +57,11 @@ public final class ClickChain {
         long slowestMs;
         Motion.Tracer tracer;   // 页面转场计时器（数帧用，收尾时落 anim.end page）
         boolean closed;
+        // 阶段缓冲（2.16.5）：正常不慢的点击不再逐阶段落盘，只留 ui.click + click.trace.end；
+        // 慢点击（总耗时 ≥ SLOW_CLICK_MS，或任一阶段 ≥ SLOW_STAGE_MS）才把缓冲的几个阶段一起补出来。
+        // 存的是 {cost, since}，和以前立即落盘时的字段一一对应，顺序不变（start → stage… → end）。
+        final java.util.ArrayList<String> stgName = new java.util.ArrayList<>();
+        final java.util.ArrayList<long[]> stgVal = new java.util.ArrayList<>();
     }
 
     /** 点击按下：开一条链，并落 `click.trace.start`。返回 clickId（给调用方串动画用）。 */
@@ -115,14 +126,36 @@ public final class ClickChain {
             c.slowestMs = cost;
             c.slowest = name;
         }
+        // 2.16.5：不再立即落盘，先缓冲。正常点击（<120ms 且每段 <60ms）只在收尾时留
+        // ui.click + click.trace.end 两条，阶段明细不再刷屏；慢点击由 end() 统一补发。
+        synchronized (LOCK) {
+            c.stgName.add(name == null ? "" : name);
+            c.stgVal.add(new long[]{cost, since});
+        }
+    }
+
+    /**
+     * 把缓冲的阶段补发出来（只在「慢点击」时调用）。
+     *
+     * <p>调用时机：{@link #end} 里、写 click.trace.end **之前**，所以日志顺序仍是
+     * start → stage… → end，和 2.16.4 的立即落盘版本完全一致（读日志的方式不用改）。
+     */
+    private static void flushStages(Chain c) {
         try {
-            JSONObject d = new JSONObject();
-            d.put("clickId", c.id);              // 同一条链
-            d.put("stage", name);                // 阶段名：inflate / data / first_frame / draw / window_visible / anim_end
-            d.put("ms", cost);                   // 本阶段耗时（上一阶段 → 这一刻）
-            d.put("since_click_ms", since);      // 按下 → 这一刻（累计，方便和 end 的 total_ms 对表）
-            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_STAGE,
-                    "阶段 " + name + " · " + cost + "ms（累计 " + since + "ms）", d);
+            for (int i = 0; i < c.stgName.size(); i++) {
+                String name = c.stgName.get(i);
+                long[] v = c.stgVal.get(i);
+                JSONObject d = new JSONObject();
+                d.put("clickId", c.id);              // 同一条链
+                d.put("stage", name);                // 阶段名：inflate / data / first_frame / draw / window_visible / anim_end
+                d.put("ms", v[0]);                   // 本阶段耗时（上一阶段 → 这一刻）
+                d.put("since_click_ms", v[1]);       // 按下 → 这一刻（累计，方便和 end 的 total_ms 对表）
+                d.put("batched", 1);                 // 1 = 这条是收尾时补发的（不是实时打的）
+                Logx.event(Logx.UX, LogEvents.CLICK_TRACE_STAGE,
+                        "阶段 " + name + " · " + v[0] + "ms（累计 " + v[1] + "ms）", d);
+            }
+            c.stgName.clear();
+            c.stgVal.clear();
         } catch (Throwable ignored) {
         }
     }
@@ -240,6 +273,13 @@ public final class ClickChain {
             d.put("slowest_stage", c.slowest == null ? "" : c.slowest); // 最慢的阶段
             d.put("slowest_ms", c.slowestMs);                           // 最慢那段的耗时（阶段耗时，不是累计）
             d.put("exit", how);                                         // 收尾原因：frame / page / anim / superseded / timeout
+            // 慢点击才展开阶段：总耗时超门槛，或任一阶段自己就超了（2.16.5）
+            // 不慢的点击：阶段明细直接丢掉，只留 ui.click + click.trace.end 两条，
+            // 想知道慢在哪看 end 里的 slowest_stage / slowest_ms 就够了。
+            boolean slowClick = total >= SLOW_CLICK_MS || c.slowestMs >= SLOW_STAGE_MS;
+            d.put("stages", c.stgName.size());                          // 缓冲了几个阶段（慢点击会全部补发）
+            d.put("stages_logged", slowClick ? 1 : 0);                   // 1 = 这次展开了逐阶段日志
+            if (slowClick) flushStages(c);
             Logx.event(Logx.UX, LogEvents.CLICK_TRACE_END,
                     "点击链路 " + c.label + " · " + total + "ms"
                             + (first >= 0 && draw >= 0 ? "（首帧 " + first + " + 绘制 " + draw + "）" : "")

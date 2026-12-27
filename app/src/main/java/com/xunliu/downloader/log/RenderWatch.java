@@ -28,7 +28,13 @@ import org.json.JSONObject;
  */
 public final class RenderWatch {
 
-    private static final long WINDOW_MS = 5000;
+    /**
+     * 汇总窗口（毫秒）。2.16.5：5 秒 → 10 秒。
+     * render.thread 是「形态汇总」不是告警，5 秒一条在 120Hz 上等于每分钟 12 条全绿；
+     * 拉到 10 秒后同一小时少一半噪声，帧数也翻倍（1000+ 帧），avg/max 更稳。
+     * 单帧异常的告警不在这里：那是 PerfWatch 的 frame.stall / jank.window 负责。
+     */
+    private static final long WINDOW_MS = 10000;
     private static final int MIN_FRAMES = 20;
 
     private static boolean installed = false;
@@ -167,11 +173,22 @@ public final class RenderWatch {
             d.put("draw_ms", drawAvg);      // 主线程录制显示列表（平均，一位小数）
             d.put("main_ms", mainAvg);      // 主线程 布局+测量+录制（平均，一位小数）
             d.put("gpu_ms", gpuAvg);        // GPU 执行（平均，-1 = 这个系统不提供）
-            d.put("max_ms", worst);         // 【最慢一帧】从 vsync 到画完的总时长（不是平均值）
-            d.put("max_main_ms", worstMain);      // 最慢那一帧里主线程占多少（2.16.1 新增，判 who 的依据）
-            d.put("max_gpu_ms", worstGpu);        // 最慢那一帧里 GPU 占多少（API<31 是 -1）
+            d.put("max_ms", worst);         // 【最慢一帧】总时长，毫秒（历史字段名，2.16.5 起 = max_total_ms）
+            d.put("max_total_ms", worst);   // 同上，名字说清「这是总时长」：vsync → 这一帧呈现完成
+            d.put("max_main_ms", worstMain);      // 最慢那一帧里主线程（layout+measure+draw 录制）占多少
+            d.put("max_gpu_ms", worstGpu);        // 最慢那一帧里 GPU 执行占多少（API<31 是 -1）
+            // 余量 = 总时长 - 主线程 - GPU：这段既不是主线程在算、也不是 GPU 在画，
+            // 而是「等 VSYNC / 等交换缓冲（dequeueBuffer / queueBuffer / present）」。
+            // 以前只有 max_ms:12 配 max_main_ms:1 / max_gpu_ms:4，读者会以为「12 是主线程」或「数错了」——
+            // 现在把余量单独给出来，12 = 1 + 4 + 7，一眼能对账。
+            long waitMs = worst - worstMain - (worstGpu > 0 ? worstGpu : 0);
+            d.put("max_wait_ms", Math.max(0, waitMs));   // 最慢那一帧里「等 VSYNC / 交换缓冲」占多少
             d.put("frames", frames);        // 窗口内**唯一帧**数（已按 vsync 去重）
-            d.put("dup", dupN);             // 被去重掉的重复回调数（0 = 这台 ROM 一帧只回调一次）
+            // dup_skipped：被去重掉的重复回调次数。它等于 frames 不代表「一半是假的」——
+            // 同一帧窗口和子 Surface 各回调一次，所以正常就是「唯一帧数 ≈ 重复数」；
+            // 0 才说明这台 ROM 一帧只回调一次。需要看真实帧率请用 fps（= frames / span_ms）。
+            d.put("dup_skipped", dupN);
+            d.put("dup", dupN);             // 旧字段名（= dup_skipped），2.17 删
             d.put("span_ms", span);         // 窗口实际跨度（用来核对 frames 合不合理）
             d.put("fps", fps);              // frames / span，直接和 refresh_hz 比
             d.put("budget_ms", DisplayWatch.budgetMs());  // 一帧预算
@@ -182,8 +199,9 @@ public final class RenderWatch {
             d.put("who", who);
             Logx.perf(Logx.INFO, LogEvents.RENDER_THREAD,
                     "平均 主 " + mainAvg + "/绘制 " + drawAvg + "/GPU " + gpuAvg + "ms · 峰值 "
-                            + worst + "ms（主 " + worstMain + "/GPU " + worstGpu + "）· "
-                            + fps + "fps", d);
+                            + worst + "ms 总（主 " + worstMain + " / GPU " + worstGpu
+                            + " / 等vsync与交换 " + d.opt("max_wait_ms") + "）· "
+                            + fps + "fps · 去重 " + dupN, d);
         } catch (Throwable ignored) {
         }
     }

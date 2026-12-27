@@ -1296,8 +1296,17 @@ public class DownloadEngine {
                             boolean blind = (lineIdx + 1) >= probedN;
                             org.json.JSONObject hd = hopInfo(t, hostOf(lines.get(lineIdx + 1)), hopReason, elapsed);
                             hd.put("blind", blind);        // true = 这条目标线路没测过速（盲切）
-                            hd.put("probed", probedN);      // 整轮测速覆盖了几条线路
+                            hd.put("probed", probedN);      // 整轮测速覆盖了几条线路（0 = 这轮完全没测速）
                             hd.put("lines", lines.size());  // 候选线路总数
+                            // 2.16.5：把「卡了多久才决定换」写成字段。用户 25 秒 1.3MB/s 那次问的就是这个：
+                            //   stuck_ms = 现在 - lineAt（这条线路最后一次有进展到判定的时间）
+                            //   first_hop = 1 表示这是首跳（还没换过线路），首跳卡住通常意味着测速没覆盖到
+                            //   hop_seq   = 这是第几次换线路（1 开始）
+                            // lineAt 用的是 currentTimeMillis，这里也必须同一个钟（别混 uptime）
+                            hd.put("stuck_ms", Math.max(0, System.currentTimeMillis() - lineAt));
+                            hd.put("first_hop", hops == 0 ? 1 : 0);
+                            hd.put("hop_seq", hops + 1);
+                            hd.put("probe_on", probedN > 0 ? 1 : 0);   // 0 = 这轮没跑测速，盲选是必然的
                             com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
                                     com.xunliu.downloader.log.LogEvents.DL_HOP, "换线路 " + (lineIdx + 1) + "/" + lines.size()
                                             + " · " + hostOf(t.url) + " → " + hostOf(lines.get(lineIdx + 1))
@@ -1314,6 +1323,9 @@ public class DownloadEngine {
                                 fd.put("hop", lineIdx + 1);                           // 第几次换线路
                                 fd.put("blind", blind);                               // true = 目标线路没测过速（盲切）
                                 fd.put("lines", lines.size());                        // 候选线路总数
+                                fd.put("stuck_ms", Math.max(0, System.currentTimeMillis() - lineAt)); // 这条线路卡了多久才换（毫秒）
+                                fd.put("first_hop", hops == 0 ? 1 : 0);                // 1 = 首跳
+                                fd.put("probe_on", probedN > 0 ? 1 : 0);               // 0 = 本轮没测速
                                 com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
                                         com.xunliu.downloader.log.LogEvents.FALLBACK_MIRROR,
                                         "换镜像 " + hostOf(t.url) + " → " + hostOf(lines.get(lineIdx + 1)), fd);

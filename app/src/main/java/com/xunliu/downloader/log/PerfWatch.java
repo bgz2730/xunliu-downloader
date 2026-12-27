@@ -63,11 +63,19 @@ public final class PerfWatch {
      * frame.histogram 不每条都落盘，最多 30 秒留一条，用来证明「这段时间确实没问题」。
      * 为什么要这样：5 秒一条的话，120Hz 机器静置一小时就是约 700 条全绿 —— 真正有用的行被埋掉。
      */
-    private static final long GREEN_GAP_MS = 30000;
+    private static final long GREEN_GAP_MS = 60000;
 
     /** 上次落「全绿」快照的时刻（uptime 毫秒）。 */
     private static long greenAt = 0;
     private static final long MAX_GAP_MS = 20000;      // 超过这个的帧间隔直接丢弃（息屏 / 时间倒流）
+
+    /**
+     * 「冻帧」的门槛（毫秒，2.16.5）。前台单帧间隔 ≥ 这个值算一帧冻帧，和 frame.stall 同一门槛。
+     * 以前 frozen 字段装的是「被排除的跨后台间隔段数」，和「冻帧」完全是两件事，
+     * 日志里 frozen:27 配 h50:0 看着就像「27 帧卡死却一帧都没记」，现在两者分开：
+     * bg_gap_segments（跨后台段数，不计入分桶）/ frozen_frames（前台 ≥700ms 的帧数，计入 h50）。
+     */
+    private static final long FROZEN_FRAME_MS = 700;
     /** 跨后台的间隔里，前台部分不到这个数，就判定「整段都是后台造成的」。 */
     private static final long FG_MIN_MS = 300;
     // 主线程消息
@@ -92,8 +100,9 @@ public final class PerfWatch {
     private static long winStart = 0;
     private static int winFrames = 0;
     private static int winSlow = 0;
-    private static int winFrozen = 0;          // 5 秒窗口里「跨后台」的间隔次数（不计入任何分桶）
-    private static long winFrozenMs = 0;       // 这些间隔一共多少毫秒（>700ms 就是真的被冻过）
+    private static int winBgGap = 0;           // 5 秒窗口里「跨后台」的间隔段数（不计入任何分桶）
+    private static long winBgGapMs = 0;        // 这些跨后台间隔一共多少毫秒
+    private static int winFrozenFrames = 0;    // 真正的前台冻帧数：单帧间隔 ≥ FROZEN_FRAME_MS（2.16.5）
     private static long winWorst = 0;
     private static volatile long lastFrameUp = 0;   // 最近一帧的时刻（uptime），给看门狗跨线程读
     private static volatile long lastStallLog = 0;
@@ -369,10 +378,11 @@ public final class PerfWatch {
 
         if (crossedBg) {
             // 跨后台的间隔：不是前台渲染卡顿。单独计数（jank.window 里能看到），不进慢帧统计
-            winFrozen++;
-            winFrozenMs += dt;   // 记一下被排除的时间总量，方便和 frozen 次数对账
+            winBgGap++;
+            winBgGapMs += dt;    // 记一下被排除的时间总量，方便和 bg_gap_segments 对账
         } else {
             winFrames++;
+            if (dt >= FROZEN_FRAME_MS) winFrozenFrames++;   // 前台单帧 ≥700ms = 冻帧（和 frame.stall 同门槛）
             if (dt >= slowMs()) winSlow++;              // 动态门槛：2 × 帧预算
             if (dt > winWorst) winWorst = dt;
             winFgMs += dt - bg;                         // 这一帧间隔里的前台部分
@@ -426,8 +436,9 @@ public final class PerfWatch {
         if (nowMs - winStart >= WINDOW_MS) {
             int frames = winFrames;
             int slow = winSlow;
-            int frozen = winFrozen;
-            long frozenMs = winFrozenMs;
+            int bgGap = winBgGap;
+            long bgGapMs = winBgGapMs;
+            int frozenFrames = winFrozenFrames;
             long worst = winWorst;
             int sampleN = winSampleN;
             long fgMs = winFgMs;
@@ -441,8 +452,9 @@ public final class PerfWatch {
             winStart = nowMs;
             winFrames = 0;
             winSlow = 0;
-            winFrozen = 0;
-            winFrozenMs = 0;
+            winBgGap = 0;
+            winBgGapMs = 0;
+            winFrozenFrames = 0;
             winWorst = 0;
             winSampleN = 0;
             for (int i = 0; i < HIST_N; i++) winHist[i] = 0;
@@ -455,10 +467,11 @@ public final class PerfWatch {
             long slowLine = slowMs();
 
             // ① frame.histogram：分布形状（走 Logx 异步队列，不占帧）。
-            // 2.16.4 起**有门槛**：只有窗口里真的出现慢帧（slow>0）、跨后台冻结（frozen>0）、
+            // 2.16.4 起**有门槛**：只有窗口里真的出现慢帧（slow>0）、跨后台间隔（bg_gap_segments>0）、
+            // 冻帧（frozen_frames>0）、
             // 或者最差帧 ≥33ms、或者窗口是残缺窗（跨后台）才落盘；全绿的窗口每 30 秒留一条快照。
             // 以前是每 5 秒无条件一条，静置一小时能刷出 700 条 slow:0 的全绿日志。
-            boolean interesting = slow > 0 || frozen > 0 || worst >= 33 || partial;
+            boolean interesting = slow > 0 || bgGap > 0 || frozenFrames > 0 || worst >= 33 || partial;
             // 只决定「这条 histogram 落不落盘」，不影响下面的 fps.drop / jank.window 判定
             final boolean logHist = interesting || (nowMs - greenAt >= GREEN_GAP_MS);
             if (logHist && !interesting) greenAt = nowMs;
@@ -483,10 +496,19 @@ public final class PerfWatch {
                 h.put("fg_ms", fgMs);                          // 窗口内真正在前台的毫秒
                 h.put("span_ms", span);                        // 窗口总跨度（跨后台时会远大于 5000）
                 if (partial) h.put("partial", 1);              // 1 = 这个窗口跨了后台/息屏，结论只看形状别当整窗
-                if (frozen > 0) {
-                    h.put("frozen", frozen);                   // 跨后台被排除的间隔次数（**不计入任何分桶**）
-                    h.put("frozen_ms", frozenMs);               // 这些间隔合计多少毫秒（>700ms = 真被冻结过）
+                // 2.16.5：原来叫 frozen / frozen_ms，含义是「跨后台被排除的间隔段数」，
+                // 和「冻帧」这个词天然冲突（frozen:27 + h50:0 像是「27 帧卡死却一帧没记」）。
+                // 现在拆成两组，名字和含义一一对应：
+                //   bg_gap_segments / bg_gap_ms  —— 跨后台的间隔（**不计入任何分桶**，日程是切到后台）
+                //   frozen_frames                —— 真的冻帧：前台单帧 ≥700ms（会计入 h50）
+                if (bgGap > 0) {
+                    h.put("bg_gap_segments", bgGap);            // 跨后台间隔段数（已从帧统计里剔除）
+                    h.put("bg_gap_ms", bgGapMs);                // 这些段合计多少毫秒
+                    // 兼容旧版本读法（2.16.5 保留一版别名，2.17 删）：值等于 bg_gap_segments
+                    h.put("frozen", bgGap);
+                    h.put("frozen_ms", bgGapMs);
                 }
+                if (frozenFrames > 0) h.put("frozen_frames", frozenFrames);   // 前台 ≥700ms 的帧数（计入 h50）
                 if (logHist)
                 Logx.perf(Logx.INFO, LogEvents.FRAME_HISTOGRAM,
                         // msg 只写「毫秒闭区间」，单位写死在数字旁边：
@@ -494,7 +516,8 @@ public final class PerfWatch {
                         "帧分布（预算 " + budget + "ms）≤8ms:" + hist[0] + " ≤16ms:" + hist[1]
                                 + " ≤32ms:" + hist[2] + " ≤50ms:" + hist[3] + " >50ms:" + hist[4]
                                 + " · 慢 " + slow + " 帧"
-                                + (frozen > 0 ? " · 另排除 " + frozen + " 段跨后台间隔(" + frozenMs + "ms)" : "")
+                                + (frozenFrames > 0 ? " · 冻帧(≥700ms) " + frozenFrames : "")
+                                + (bgGap > 0 ? " · 另排除 " + bgGap + " 段跨后台间隔(" + bgGapMs + "ms)" : "")
                                 + (partial ? "（跨后台残缺窗）" : ""), h);
             } catch (Throwable ignored) {
             }
@@ -527,7 +550,13 @@ public final class PerfWatch {
                 d.put("p95_ms", p95);                        // 95% 的帧都在这个时长以内
                 d.put("p99_ms", p99);                        // 99% 的帧都在这个时长以内（看长尾）
                 d.put("samples", sampleN);                   // 分位数用了多少帧样本
-                if (frozen > 0) d.put("frozen", frozen);     // 这 5 秒里有几次「跨后台」的间隔（已排除）
+                // 2.16.5：see frame.histogram —— 跨后台段数与冻帧数分开，旧名 frozen/frozen_ms 保留一版别名
+                if (bgGap > 0) {
+                    d.put("bg_gap_segments", bgGap);         // 这 5 秒里有几段跨后台间隔（已从帧统计剔除）
+                    d.put("bg_gap_ms", bgGapMs);             // 这些段合计多少毫秒
+                    d.put("frozen", bgGap);                  // 旧字段名（= bg_gap_segments），2.17 删
+                }
+                if (frozenFrames > 0) d.put("frozen_frames", frozenFrames);   // 前台 ≥700ms 的帧数
                 Logx.perf(LogEvents.JANK_WINDOW, "5 秒内 " + frames + " 帧（" + d.opt("refresh_hz") + "Hz，预算 "
                         + budget + "ms），" + slow + " 帧超 " + slowLine + "ms，最慢 " + worst
                         + "ms，p95 " + p95 + "ms", d);

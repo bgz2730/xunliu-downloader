@@ -8,7 +8,18 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.16.4（本版）\n"
+"v2.16.5（本版）\n"
+                    + "· 这版不加功能，只修「同一个词在两处含义不同」和「日志比变化还频」。公共字段没动。\n"
+                    + "· 问题1 frame.histogram 的 frozen 语义冲突（frozen:27 配 h50:0 看着像自相矛盾）。原因：frozen 装的其实是「被排除的跨后台间隔段数」，这些段根本不进任何分桶。改法：拆成两组 —— bg_gap_segments / bg_gap_ms（跨后台段数与毫秒，不进分桶）+ frozen_frames（前台单帧 ≥700ms 的冻帧数，会计入 h50，与 frame.stall 同门槛）；msg 同步写成「冻帧(≥700ms) N · 另排除 M 段跨后台间隔(Xms)」；旧名 frozen/frozen_ms 保留一版别名，2.17 删。\n"
+                    + "· 问题2 render.thread 的 dup 与 max_ms。\n"
+                    + "    · dup 与 frames 相等是因为「窗口和子 Surface 各回调一次」，被去重丢掉的重复回调数约等于唯一帧数属正常，不代表帧数翻倍；改名为 dup_skipped（旧名保留），判断真实帧率看 fps。\n"
+                    + "    · max_ms:12 配 max_main_ms:1 / max_gpu_ms:4 不是矛盾：12 是「vsync → 这一帧呈现完成」的总时长，1+4 只是其中的主线程与 GPU，差额是等 VSYNC 与交换缓冲。改法：新增 max_total_ms（= max_ms，名字说清）与 max_wait_ms（总-主-GPU），msg 写成「峰值 12ms 总（主 1 / GPU 4 / 等vsync与交换 7）」。\n"
+                    + "· 问题3 store.batch 的 max/fill/page 说不清。max 是累计上限不是每批上限。改法：并给 max_total（同值，名字说清）与 batch_cap（每批目标 10 条），新增 pool_total（池里现有几条，已去重）/ remaining（离上限还剩几条）/ exhausted（1 = 已要不到新东西，滑到底不再请求，换一批复位）。\n"
+                    + "· 问题4 换线路看不出「卡了多久、新镜像测过速没有」。改法：dl.hop 与 fallback.mirror 补 stuck_ms（这条线路最后一次有进展 → 判定该换，过了多少毫秒）、first_hop（1 = 首跳）、hop_seq（第几次换）、probe_on（0 = 本轮没测速，换哪条都是盲选）；配合已有的 blind/probed，能直接判断「慢是盲选造成的」还是「新镜像本身不行」。\n"
+                    + "· 问题5 降噪：click.trace.stage 只有慢点击才发（总耗时 ≥120ms 或任一阶段 ≥60ms），快点击只留 ui.click + click.trace.end，end 用 stages/stages_logged 说明有没有展开；render.thread 采样 5 秒 → 10 秒；frame.histogram 全绿快照 30 秒 → 60 秒（异常窗口仍立刻落盘）。\n"
+                    + "· 问题6 首页黑块：2.16.3 之后没再复现，这版没有加 ui.placeholder（一条只在骨架显隐时触发的事件与降噪方向相反）。真再出现时再加，字段计划 page / action / color / reason。\n",
+
+"v2.16.4\n"
                     + "· 这版是「体检报告里的阶段1（P0）」：首页换一批的残留闪动、下载去重与计时口径、启动重复事件与分段、日志噪声。不改架构、不改日志公共字段。\n"
                     + "· 问题1 首页换一批还有三处残留：\n"
                     + "    · 骨架没有延迟：数据 200ms 内就回来也先闪一下浅色骨架。改法：showSkeleton 延迟 200ms 才显示，数据到了就 removeCallbacks 撤掉（快网一次都不显示）。\n"

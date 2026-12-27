@@ -1388,11 +1388,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void logBatch(int got, int shown) {
         try {
             org.json.JSONObject d = new org.json.JSONObject();
-            d.put("got", got);      // 本批接口原始返回条数
-            d.put("shown", shown);  // 真正摆到屏幕上的条数
-            d.put("fill", recFill); // 为凑够条数补了几轮
-            d.put("page", recPage); // 这一批用的随机页
-            d.put("max", REC_MAX);  // 换一批 + 加载更多的累计上限
+            d.put("got", got);      // 本批接口原始返回条数（这一页 GitHub 给了几条）
+            d.put("shown", shown);  // 真正摆到屏幕上的条数（= shownRepos.size()）
+            d.put("fill", recFill); // 为凑够条数补了几轮（每轮换关键词）
+            d.put("page", recPage); // 这一批用的随机页（1~12）
+            // max：**累计**上限（一个批次池能养多少条），不是每批上限。每批上限是 REC_BATCH=10。
+            // 2.16.5 起这两个数分开写清楚，并补池子水位：
+            d.put("max", REC_MAX);          // 旧字段名 = max_total（累计上限），2.17 删
+            d.put("max_total", REC_MAX);    // 累计上限：换一批 + 加载更多一共最多攒这么多条
+            d.put("batch_cap", REC_BATCH);  // 每批目标条数（一次请求想要几条）
+            d.put("pool_total", repos.size());                  // 候选池现有多少条（已过 seen 去重）
+            d.put("remaining", Math.max(0, REC_MAX - repos.size()));  // 还能再加多少条就到上限
+            d.put("exhausted", recExhausted ? 1 : 0);           // 1 = 已经要不到新东西了（滑到底不再请求）
             com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.UX,
                     com.xunliu.downloader.log.LogEvents.STORE_BATCH,
                     "随机推荐取到 " + shown + " 个（原始 " + got + " 条）", d);

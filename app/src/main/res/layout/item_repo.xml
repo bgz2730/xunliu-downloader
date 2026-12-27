@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  搜索结果 / 商店列表的一行。
+  以前是「竖直 LinearLayout > 水平 LinearLayout > 竖直 LinearLayout > TextView」四层，
+  每行绘制要走 4 层 drawChild/dispatchDraw；搜索一屏几十行一起画，日志里就是 6~7 层嵌套 + 2130ms 的 frame.stall。
+  现在压平成一层 RelativeLayout（图标 / 标题 / 副标题 / 标签 / 描述 / 按钮 全是一级子 View），每行少两层容器。
+  没有改用 ConstraintLayout：本机 gradle 缓存里没有这个依赖，离线构建会直接失败，而这两种布局都是简单相对定位，效果等价。
+-->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="14dp"
+    android:padding="16dp">
+
+    <FrameLayout
+        android:id="@+id/tile"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true">
+
+        <TextView
+            android:id="@+id/letter"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="G"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/avatar"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:contentDescription="icon"
+            android:scaleType="centerCrop"
+            android:visibility="invisible" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/action"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="8dp"
+        android:gravity="center"
+        android:minWidth="64dp"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:text="获取"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignTop="@id/tile"
+        android:layout_marginStart="12dp"
+        android:layout_toEndOf="@id/tile"
+        android:layout_toStartOf="@id/action"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:lines="1"
+        android:text="NewPipe"
+        android:textColor="@color/text_primary"
+        android:textSize="15.5sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/name"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="3dp"
+        android:layout_toEndOf="@id/tile"
+        android:layout_toStartOf="@id/action"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:lines="1"
+        android:text="TeamNewPipe/NewPipe"
+        android:textColor="@color/text_hint"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/catTag"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/tile"
+        android:layout_marginTop="10dp"
+        android:paddingStart="9dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="3dp"
+        android:text=""
+        android:textColor="@color/link"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/desc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/catTag"
+        android:layout_marginTop="8dp"
+        android:breakStrategy="simple"
+        android:ellipsize="end"
+        android:hyphenationFrequency="none"
+        android:includeFontPadding="false"
+        android:lineSpacingExtra="4dp"
+        android:maxLines="2"
+        android:minLines="2"
+        android:text=""
+        android:textColor="@color/text_tertiary"
+        android:textSize="12sp" />
+
+</RelativeLayout>

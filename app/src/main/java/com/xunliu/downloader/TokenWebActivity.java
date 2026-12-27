@@ -1,0 +1,167 @@
+package com.xunliu.downloader;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * 在软件内获取 GitHub 令牌：不跳浏览器，直接在这里登录 GitHub、生成 Token，
+ * 生成后点右上「读取剪贴板」就把令牌存进本机，验证通过自动回首页。
+ */
+public class TokenWebActivity extends Activity {
+
+    public static final String EXTRA_SCOPE = "scope";
+
+    private WebView web;
+    private TextView status;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.bars(this, false);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(Ui.isDark(this) ? 0xFF0E0F12 : 0xFFF6F8FC);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 8));
+
+        TextView back = new TextView(this);
+        back.setText("‹");
+        back.setTextSize(24f);
+        back.setTextColor(Ui.textPrimary(this));
+        back.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 12), 0);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        bar.addView(back);
+
+        TextView title = new TextView(this);
+        title.setText("获取 GitHub 令牌");
+        title.setTextSize(15f);
+        title.setTextColor(Ui.textPrimary(this));
+        title.getPaint().setFakeBoldText(true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        bar.addView(title);
+
+        TextView grab = new TextView(this);
+        grab.setText("读取剪贴板");
+        grab.setTextSize(11.5f);
+        grab.setTextColor(Color.WHITE);
+        grab.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        grab.setBackground(Ui.gradient(this, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        grab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                grabToken();
+            }
+        });
+        bar.addView(grab);
+        col.addView(bar);
+
+        status = new TextView(this);
+        status.setText("已经登录过的账号会保持登录 · 勾选 repo 即可，生成后复制令牌，点右上「读取剪贴板」");
+        status.setTextSize(10f);
+        status.setTextColor(Ui.textTertiary(this));
+        status.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        col.addView(status);
+
+        web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        ws.setBuiltInZoomControls(false);
+        WebView.setWebContentsDebuggingEnabled(false);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
+        web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient());
+        // 直接把「新建令牌」页面摆出来：勾好 repo，点生成就完事
+        String scope = getIntent().getStringExtra(EXTRA_SCOPE);
+        // 默认就要 workflow：没有它，写 .github/workflows 会被 GitHub 直接 404
+        if (scope == null || scope.trim().isEmpty()) scope = "repo,workflow";
+        web.loadUrl("https://github.com/settings/tokens/new?scopes=" + scope
+                + "&description=" + android.net.Uri.encode("迅流下载 令牌"));
+        FrameLayout holder = new FrameLayout(this);
+        holder.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 8));
+        holder.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        col.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        setContentView(col);
+    }
+
+    /** 从剪贴板取令牌，验证通过就存下来关页面。 */
+    private void grabToken() {
+        try {
+            ClipboardManager cp = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData d = cp.getPrimaryClip();
+            String t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(this).toString();
+            t = t == null ? "" : t.trim();
+            if (t.isEmpty()) {
+                status.setText("剪贴板里没有内容 · 先在页面上点「复制」把令牌复制下来");
+                return;
+            }
+            status.setText("正在验证令牌…");
+            final String token = t;
+            GithubApi.verify(this, token, new GithubApi.Callback<String>() {
+                @Override
+                public void onResult(String login, String error) {
+                    if (login == null || login.trim().isEmpty()) {
+                        status.setText("这个令牌用不了：" + (error == null ? "验证失败" : error));
+                        return;
+                    }
+                    GithubApi.saveToken(TokenWebActivity.this, token, login.trim());
+                    UpdateWatch.forceNext();
+                    Tip.show(TokenWebActivity.this, "已登录 @" + login.trim() + "，额度升到 5000 次/小时");
+                    setResult(RESULT_OK);
+                    finish();
+                }
+            });
+        } catch (Throwable e) {
+            status.setText("读取剪贴板失败：" + e);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            if (web != null) {
+                web.stopLoading();
+                web.destroy();
+            }
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
+    }
+}

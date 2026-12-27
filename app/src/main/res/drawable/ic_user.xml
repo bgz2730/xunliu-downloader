@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 我的：头 + 肩线，肩线做成开口的弧，别做成一个「人形图标模板」 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,4.2 A3.7,3.7 0 1 1 12,11.6 A3.7,3.7 0 1 1 12,4.2 Z"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+    <path android:pathData="M4.9,20.4 C4.9,16.6 8.1,14.2 12,14.2 C15.9,14.2 19.1,16.6 19.1,20.4"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" />
+</vector>

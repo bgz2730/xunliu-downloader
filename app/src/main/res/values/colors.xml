@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ===== 亮色（白）主题：默认 ===== -->
+    <color name="accent">#2C86E0</color>
+    <color name="accent_deep">#1E6FC4</color>
+    <color name="text_primary">#FF14161F</color>
+    <color name="text_secondary">#FF4A5064</color>
+    <color name="text_tertiary">#FF6B7285</color>
+    <color name="text_soft">#FF8C92A1</color>
+    <color name="text_hint">#FFAEB4C1</color>
+    <color name="link">#FF1E7BD6</color>
+    <color name="divider">#1A000000</color>
+    <color name="danger">#FFD93F33</color>
+    <color name="done_green">#FF15915A</color>
+    <color name="ic_launcher_background">#8B7BEF</color>
+    <!-- 新增：更柔和的辅助色，用于标签、状态点、强调线 -->
+    <color name="accent_2">#2FBFA0</color>
+    <color name="accent_soft">#332C86E0</color>
+    <color name="mint_soft">#2E2FBFA0</color>
+    <color name="success">#FF1AA36A</color>
+    <color name="warn">#FFE0913A</color>
+    <color name="chip_bg">#99FFFFFF</color>
+    <color name="chip_rim">#2E7C87A0</color>
+
+    <!-- 窗口与玻璃 -->
+    <color name="window_bg">#FFF6F7FC</color>
+    <color name="glass_1">#D9FFFFFF</color>
+    <color name="glass_2">#A6FFFFFF</color>
+    <color name="glass_3">#8CFFFFFF</color>
+    <color name="glass_rim">#4D8A93A8</color>
+    <color name="sub_1">#B8FFFFFF</color>
+    <color name="sub_2">#80FFFFFF</color>
+    <color name="sub_rim">#33788090</color>
+    <color name="nav_rim">#336C7488</color>
+
+    <!-- 极光背景 -->
+    <color name="aur_scrim">#14000000</color>
+    <color name="aur_streak">#33FFFFFF</color>
+    <array name="aur_base">
+        <item>#FFFFFFFF</item>
+        <item>#FFF4F5FF</item>
+        <item>#FFEDF0FF</item>
+        <item>#FFE9F5FF</item>
+        <item>#FFE7FAF2</item>
+        <item>#FFF1FCF7</item>
+    </array>
+    <array name="aur_blobs">
+        <item>#3AC9BEFF</item>
+        <item>#38BFE3FF</item>
+        <item>#4DFFFFFF</item>
+        <item>#33CFC2FF</item>
+        <item>#33A9EED0</item>
+        <item>#3ABFE9DA</item>
+        <item>#26B7C8F5</item>
+    </array>
+</resources>

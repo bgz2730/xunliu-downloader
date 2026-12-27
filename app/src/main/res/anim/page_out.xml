@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared Axis X · 旧页退场：向左 25% 平移并淡出，300ms，FastOutSlowIn。
+     和 page_in 同时长、同曲线，两页像「一体推进」而不是各动各的。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/m3_standard">
+    <translate
+        android:duration="300"
+        android:fromXDelta="0"
+        android:toXDelta="-25%p" />
+    <alpha
+        android:duration="300"
+        android:fromAlpha="1"
+        android:toAlpha="0" />
+</set>

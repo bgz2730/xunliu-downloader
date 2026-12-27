@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg_home</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+
+    <!-- 作者主页做成浮窗：盖在当前页面（甚至盖在上一个弹窗）上面，退出一层就回到上一层 -->
+    <style name="CardWindow" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:windowAnimationStyle">@style/SheetAnim</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <style name="DialogAnim">
+        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+    </style>
+
+    <style name="SheetAnim">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
+    </style>
+
+    <!-- 页面切换动效：下一层从右滑入，当前层缩小变暗；返回时反过来 -->
+    <style name="PageAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/page_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/page_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/page_back_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/page_back_out</item>
+        <item name="android:taskOpenEnterAnimation">@anim/page_in</item>
+        <item name="android:taskOpenExitAnimation">@anim/page_out</item>
+        <item name="android:taskCloseEnterAnimation">@anim/page_back_in</item>
+        <item name="android:taskCloseExitAnimation">@anim/page_back_out</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/page_back_in</item>
+        <item name="android:taskToFrontExitAnimation">@anim/page_out</item>
+        <item name="android:taskToBackEnterAnimation">@anim/page_back_in</item>
+        <item name="android:taskToBackExitAnimation">@anim/page_back_out</item>
+        <item name="android:wallpaperOpenEnterAnimation">@anim/page_in</item>
+        <item name="android:wallpaperOpenExitAnimation">@anim/page_out</item>
+    </style>
+
+    <!-- 二级页面统一用它：自带上面那套切换动效 -->
+    <style name="AppTheme.Page" parent="AppTheme">
+        <item name="android:windowAnimationStyle">@style/PageAnim</item>
+    </style>
+</resources>

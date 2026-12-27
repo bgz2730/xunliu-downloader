@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared Axis X · 进入：新页从右侧 25% 平移进来并淡入，300ms，FastOutSlowIn。
+     只动 translationX 和 alpha —— 不动尺寸、不动边距，所以整段都能在 RenderThread 上做。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/m3_standard">
+    <translate
+        android:duration="300"
+        android:fromXDelta="25%p"
+        android:toXDelta="0" />
+    <alpha
+        android:duration="300"
+        android:fromAlpha="0"
+        android:toAlpha="1" />
+</set>

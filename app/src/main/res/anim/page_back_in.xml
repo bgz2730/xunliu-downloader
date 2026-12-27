@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared Axis X · 返回：被盖住的页从左侧 25% 回来并淡入，250ms（退出比进入略快） -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/m3_standard">
+    <translate
+        android:duration="250"
+        android:fromXDelta="-25%p"
+        android:toXDelta="0" />
+    <alpha
+        android:duration="250"
+        android:fromAlpha="0"
+        android:toAlpha="1" />
+</set>

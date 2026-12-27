@@ -1,0 +1,454 @@
+package com.xunliu.downloader;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+
+/**
+ * 统一的「液态流光玻璃」视觉规范：
+ * 所有卡片 = 半透明纵向渐变 + 顶部高光 + 内描边 + 外描边；
+ * 所有按钮 = 渐变填充 + 流光高光 + 玻璃边。
+ */
+public final class Ui {
+
+    private Ui() {
+    }
+
+    /**
+     * 造型缓存：玻璃/渐变这类 Drawable 每次 bind 都重建会拖慢快速滑动（尤其 120Hz 屏）。
+     * 这里缓存 ConstantState，每个 View 仍然拿到独立实例（bounds 互不影响），但不再重新解析渐变层。
+     */
+    private static final android.util.LruCache<String, android.graphics.drawable.Drawable.ConstantState>
+            SHAPES = new android.util.LruCache<>(96);
+
+    private interface Builder {
+        android.graphics.drawable.Drawable build();
+    }
+
+    private static android.graphics.drawable.Drawable cached(Context c, String key, Builder b) {
+        android.graphics.drawable.Drawable.ConstantState cs = SHAPES.get(key);
+        if (cs == null) {
+            try {
+                cs = b.build().getConstantState();
+            } catch (Throwable t) {
+                cs = null;
+            }
+            if (cs != null) SHAPES.put(key, cs);
+        }
+        if (cs != null) {
+            try {
+                return cs.newDrawable(c.getResources());
+            } catch (Throwable ignored) {
+            }
+        }
+        return b.build();
+    }
+
+    /** 让屏幕跑满高刷（120Hz 机型不再被锁 60 帧）。 */
+    public static void highRefresh(android.app.Activity a) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 23) return;
+            android.view.Display d = a.getWindowManager().getDefaultDisplay();
+            if (d == null) return;
+            float best = 0f;
+            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                if (m.getRefreshRate() > best) best = m.getRefreshRate();
+            }
+            if (best <= 60f) return;
+            android.view.WindowManager.LayoutParams lp = a.getWindow().getAttributes();
+            lp.preferredRefreshRate = best;
+            a.getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 清掉造型缓存（切主题时调用，否则会拿到上一个主题的渐变）。 */
+    public static void clearShapes() {
+        SHAPES.evictAll();
+    }
+
+    public static int col(Context c, int resId) {
+        // 强调色走主题：全站几十处 R.color.accent 不用逐个改
+        try {
+            if (resId == R.color.accent) return Theme.accent(c);
+            if (resId == R.color.accent_deep) return Theme.accentDeep(c);
+            if (resId == R.color.accent_2) return Theme.accent2(c);
+        } catch (Throwable ignored) {
+        }
+        return c.getResources().getColor(resId);
+    }
+
+    public static boolean isDark(Context c) {
+        return (c.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static int textPrimary(Context c) {
+        return col(c, R.color.text_primary);
+    }
+
+    public static int textSecondary(Context c) {
+        return col(c, R.color.text_secondary);
+    }
+
+    public static int textTertiary(Context c) {
+        return col(c, R.color.text_tertiary);
+    }
+
+    public static int textSoft(Context c) {
+        return col(c, R.color.text_soft);
+    }
+
+    public static int textHint(Context c) {
+        return col(c, R.color.text_hint);
+    }
+
+    /** 系统栏图标跟着主题走：白底用深色图标。 */
+    public static void bars(android.app.Activity a, boolean dark) {
+        try {
+            Theme.tint(a);      // XML 里写死的品牌色换成当前主题色
+        } catch (Throwable ignored) {
+        }
+        try {
+            androidx.core.view.WindowInsetsControllerCompat ic =
+                    androidx.core.view.WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView());
+            if (ic == null) return;
+            ic.setAppearanceLightStatusBars(!dark);
+            ic.setAppearanceLightNavigationBars(!dark);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Material 3 elevation token（2.16.0）：level 0..5。
+     * 为什么要统一：以前各处写 4f / 8f / 12f，深浅色下阴影差得很明显；M3 的 6 级是成套的，
+     * 卡片 = level1、悬浮条 = level2、Sheet = level3，改主题只改这一张表。
+     */
+    private static final float[] ELEV_DP = {0f, 1f, 3f, 6f, 8f, 12f};
+
+    /** 按 M3 等级设阴影（只动 transform 层的 elevation，不动 layout）。 */
+    public static void elev(android.view.View v, int level) {
+        if (v == null) return;
+        try {
+            int i = level < 0 ? 0 : (level > 5 ? 5 : level);
+            v.setElevation(dp(v.getContext(), ELEV_DP[i]));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int dp(Context c, float v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    /** 液态玻璃卡片：亮->透的纵向渐变，叠一层顶部流光，再描一圈玻璃边。 */
+
+    /**
+     * 小米「柔光玻璃」：高不透明度白、顶部柔光、内圈 1dp 白边，外加一圈很淡的外发光。
+     * 拿来铺导航条、卡片、弹窗底，整页看起来像一块磨砂玻璃压在原背景上。
+     */
+    public static Drawable softGlass(final Context c, final float radiusDp) {
+        return cached(c, "sg" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                return buildSoftGlass(c, radiusDp);
+            }
+        });
+    }
+
+    private static Drawable buildSoftGlass(Context c, float radiusDp) {
+        int rad = dp(c, radiusDp);
+        boolean dark = isDark(c);
+
+        GradientDrawable glow = new GradientDrawable();
+        glow.setCornerRadius(rad + dp(c, 2));
+        glow.setColor(Color.TRANSPARENT);
+        glow.setStroke(dp(c, 2.5f), dark ? 0x14FFFFFF : 0x1FFFFFFF);
+
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{withAlpha(Theme.cardTop(c), 0xF2), withAlpha(Theme.cardMid(c), 0xEE),
+                        withAlpha(Theme.cardBottom(c), 0xEA)}
+                        : new int[]{withAlpha(Theme.cardTop(c), 0xF7), withAlpha(Theme.cardMid(c), 0xEF),
+                        withAlpha(Theme.cardBottom(c), 0xE8)});
+        body.setCornerRadius(rad);
+
+        // 顶部柔光：越往下越薄，像被顶灯扫过
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{Color.argb(46, 255, 255, 255), Color.argb(10, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)}
+                        : new int[]{Color.argb(120, 255, 255, 255), Color.argb(34, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)});
+        gloss.setCornerRadius(rad);
+
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(rad);
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), dark ? 0x33FFFFFF : withAlpha(Theme.accent(c), 0x2A));
+
+        LayerDrawable l = new LayerDrawable(new Drawable[]{glow, body, gloss, rim});
+        l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        l.setLayerInset(2, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        l.setLayerInset(3, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        return l;
+    }
+
+    /** 卡片统一入口：现在全站走柔光玻璃，避免有的卡实心白、有的半透明。 */
+    public static Drawable card(final Context c, final float radiusDp) {
+        return softGlass(c, radiusDp);
+    }
+
+    public static Drawable glass(final Context c, final float radiusDp) {
+        // 全站统一走小米柔光玻璃，旧的液态渐变只在极少数深色场景还留着
+        return softGlass(c, radiusDp);
+    }
+
+    private static Drawable buildGlass(Context c, float radiusDp) {
+        int rad = dp(c, radiusDp);
+
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{col(c, R.color.glass_1), col(c, R.color.glass_2), col(c, R.color.glass_3)});
+        body.setCornerRadius(rad);
+
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(64, 255, 255, 255),
+                        Color.argb(16, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)});
+        gloss.setCornerRadius(rad);
+
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(rad);
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), col(c, R.color.glass_rim));
+
+        LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
+        l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        return l;
+    }
+
+    /**
+     * 弹窗底：玻璃质感但「几乎不透明」，否则下层列表会透上来把内容搞得一团糊。
+     * 底色 = 系统窗口底色 96% 不透明，再叠一层顶部高光和玻璃边。
+     */
+    /**
+     * 给圆角背景的容器上「按圆角裁切」：不然子 View（长列表、图片）会画到圆角外面，
+     * 一滚动就从直角边冒出来——作者主页和设置页那个「突出 / 变长方体」就是这样来的。
+     */
+    public static void clipRound(final android.view.View v, final float radiusDp) {
+        if (v == null) return;
+        final float rad = dp(v.getContext(), radiusDp);
+        v.setClipToOutline(true);
+        v.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(android.view.View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), rad);
+            }
+        });
+        v.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(android.view.View view, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                if (r - l > 0 && b - t > 0) view.invalidateOutline();
+            }
+        });
+    }
+
+    public static Drawable sheetBg(final Context c, final float radiusDp) {
+        // 弹窗也用柔光玻璃，但要更实一点，否则底下列表会透上来
+        return cached(c, "b" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                return buildSheet(c, radiusDp);
+            }
+        });
+    }
+
+    private static Drawable buildSheet(Context c, float radiusDp) {
+        int rad = dp(c, radiusDp);
+        int base = Theme.windowBg(c);
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{bio(base, isDark(c) ? 250 : 252),
+                        bio(base, isDark(c) ? 246 : 250)});
+        body.setCornerRadius(rad);
+
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(isDark(c) ? 40 : 70, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)});
+        gloss.setCornerRadius(rad);
+
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(rad);
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), col(c, R.color.glass_rim));
+
+        LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
+        l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        return l;
+    }
+
+    private static int bio(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    /** 更薄的玻璃层：输入框、次级按钮、列表里的小胶囊。 */
+    public static Drawable subtle(final Context c, final float radiusDp) {
+        return cached(c, "s" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                return buildSubtle(c, radiusDp);
+            }
+        });
+    }
+
+    private static Drawable buildSubtle(Context c, float radiusDp) {
+        int rad = dp(c, radiusDp);
+
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{col(c, R.color.sub_1), col(c, R.color.sub_2)});
+        body.setCornerRadius(rad);
+
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(rad);
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), col(c, R.color.sub_rim));
+
+        LayerDrawable l = new LayerDrawable(new Drawable[]{body, rim});
+        return l;
+    }
+
+    /**
+     * 不透明实心卡：聊天气泡、输入框这类「上面还有字要读」的地方用它，
+     * 半透明玻璃压在极光背景上会让文字糊成一片。
+     */
+    public static Drawable cardSolid(final Context c, final float radiusDp) {
+        return softGlass(c, radiusDp);
+    }
+
+    /**
+     * 列表行专用：单层、不透明、无描边的圆角块。
+     *
+     * softGlass 是「描边 + 三段半透明渐变 + 内描边」三层 LayerDrawable，每层都带 alpha（0xE8~0xF7），
+     * 一屏十几行一起画时，GPU 要对每个像素做多次 alpha 混合，日志里
+     * HardwareRenderer.nSyncAndDrawFrame 卡 267ms 就是渲染线程被这种逐像素混合堆住了。
+     * 列表里不需要那层玻璃质感（下面还有整页背景），换成一层不透明色，混合次数直接归 1。
+     */
+    public static Drawable cardFlat(final Context c, final float radiusDp) {
+        return cached(c, "cf" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(c, radiusDp));
+                g.setColor(Theme.cardMid(c));
+                return g;
+            }
+        });
+    }
+
+    /**
+     * 列表图标底座：单层不透明双色渐变（去掉流光层和内描边）。
+     * 原来的 gradient() 是「渐变主体 + 白色流光 + 1dp 白描边」三层，且流光带 alpha。
+     */
+    public static Drawable gradientFlat(final Context c, final float radiusDp,
+                                        final int from, final int to) {
+        final int f = Theme.map(c, from);
+        final int t = Theme.map(c, to);
+        return cached(c, "gf" + radiusDp + "_" + f + "_" + t + "#" + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                GradientDrawable g = new GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR, new int[]{f, t});
+                g.setCornerRadius(dp(c, radiusDp));
+                return g;
+            }
+        });
+    }
+
+    /** 实心圆角块（小圆点、圆形图标底座）。 */
+    public static Drawable solid(Context c, float radiusDp, int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setColor(color);
+        return g;
+    }
+
+    /**
+     * 液体按钮：双向渐变 + 顶部流光 + 玻璃边。
+     * 品牌蓝会被映射成当前主题的强调色，所以切主题时所有按钮一起变。
+     */
+    public static Drawable gradient(final Context c, final float radiusDp, final int from, final int to) {
+        final int f = Theme.map(c, from);
+        final int t = Theme.map(c, to);
+        return cached(c, "r" + radiusDp + "_" + f + "_" + t + "#" + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                return buildGradient(c, radiusDp, f, t);
+            }
+        });
+    }
+
+    private static Drawable buildGradient(Context c, float radiusDp, int from, int to) {
+        int rad = dp(c, radiusDp);
+
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{from, to});
+        body.setCornerRadius(rad);
+
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(96, 255, 255, 255),
+                        Color.argb(20, 255, 255, 255),
+                        Color.argb(0, 255, 255, 255)});
+        gloss.setCornerRadius(rad);
+
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(rad);
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), Color.argb(110, 255, 255, 255));
+
+        LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
+        l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
+        return l;
+    }
+
+    /** 选中态胶囊（底部导航用）。 */
+    public static Drawable navActive(Context c, int accent) {
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{withAlpha(accent, 96), withAlpha(accent, 40)});
+        body.setCornerRadius(dp(c, 18));
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(dp(c, 18));
+        rim.setColor(Color.TRANSPARENT);
+        rim.setStroke(dp(c, 1f), withAlpha(Theme.accent(c), 0x40));
+        return new LayerDrawable(new Drawable[]{body, rim});
+    }
+
+    /** 快捷指令胶囊：薄玻璃 + 细边，点下去有 ripple。 */
+    public static Drawable chip(final Context c, final float radiusDp) {
+        return cached(c, "c" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                int rad = dp(c, radiusDp);
+                GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{col(c, R.color.chip_bg), col(c, R.color.sub_2)});
+                body.setCornerRadius(rad);
+                GradientDrawable rim = new GradientDrawable();
+                rim.setCornerRadius(rad);
+                rim.setColor(Color.TRANSPARENT);
+                rim.setStroke(dp(c, 1f), col(c, R.color.chip_rim));
+                return new LayerDrawable(new Drawable[]{body, rim});
+            }
+        });
+    }
+
+    /** 带渐变的小圆徽章（机器人头像、分类点）。 */
+    public static Drawable bubble(final Context c, int sizeDp, int from, int to) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Theme.map(c, from), Theme.map(c, to)});
+        g.setShape(GradientDrawable.OVAL);
+        return g;
+    }
+
+    public static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+}

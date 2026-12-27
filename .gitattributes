@@ -1,0 +1,10 @@
+# 统一行尾，避免 Windows 上 clone 下来 gradlew 被改成 CRLF 跑不起来
+* text=auto eol=lf
+*.bat text eol=crlf
+
+# 二进制文件：不要做行尾转换，也不要尝试 diff
+*.jks binary
+*.jar binary
+*.png binary
+*.webp binary
+*.ttf binary

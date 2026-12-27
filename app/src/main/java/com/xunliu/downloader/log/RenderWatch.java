@@ -1,0 +1,194 @@
+package com.xunliu.downloader.log;
+
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.FrameMetrics;
+import android.view.Window;
+
+import org.json.JSONObject;
+
+/**
+ * 渲染线程 / GPU 侧的耗时（2.16.0，日志第二步的第三块）。
+ *
+ * 为什么要它：`jank.window` 只告诉你「这一帧慢了」，但慢在**主线程**（布局/绑定）还是**GPU**
+ * （过度绘制、大图、模糊），修法完全相反。`FrameMetrics` 是系统给的逐帧拆解（API 24+），
+ * 不需要任何第三方库，也不占主线程：
+ *
+ *   DRAW           主线程把这一帧录进 DisplayList 花了多久
+ *   LAYOUT_MEASURE 测量 + 布局
+ *   SYNC_DELAY     vsync 到真正开始干活之间的等待（排队）
+ *   INPUT_HANDLING 处理触摸事件花了多久
+ *   GPU_DURATION   GPU 真正把这一帧画出来（API 31+）
+ *   TOTAL_DURATION 这一帧从 vsync 到画完
+ *
+ * 每 5 秒汇总一条 `render.thread`；触摸到的第一帧额外记一条 `input.latency`（down_to_draw）。
+ * 全部走 Logx 的异步队列，回调里只做 long 累加。
+ */
+public final class RenderWatch {
+
+    private static final long WINDOW_MS = 5000;
+    private static final int MIN_FRAMES = 20;
+
+    private static boolean installed = false;
+    private static long winStart = 0;
+    private static int n = 0;             // 窗口内**唯一帧**数（已按 vsync 去重）
+    private static int dup = 0;           // 被去重掉的重复回调数（同一帧被回调多次）
+    // 单位统一用微秒累加：draw 一帧常常 <1ms，用毫秒整数累加会被截成 0（2.16.1 修的就是这个）
+    private static long sumDrawUs = 0;
+    private static long sumMainUs = 0;
+    private static long sumGpuUs = 0;
+    private static int nGpu = 0;
+    private static long maxTotalUs = 0;
+    private static long maxMainUs = 0;    // 最慢那一帧的主线程耗时（判 who 用）
+    private static long maxGpuUs = 0;     // 最慢那一帧的 GPU 耗时
+    private static long lastVsync = -1;   // 上一帧的 INTENDED_VSYNC（去重用）
+    private static long lastDownAt = 0;   // 最近一次 ACTION_DOWN 的时刻（算 down_to_draw）
+    private static long lastDispatchMs = 0;
+
+    private RenderWatch() {
+    }
+
+    /** 在 Activity.onCreate（setContentView 之后）调一次。 */
+    public static void attach(Window w) {
+        if (installed || w == null || Build.VERSION.SDK_INT < 24) return;
+        installed = true;
+        try {
+            w.addOnFrameMetricsAvailableListener(new Window.OnFrameMetricsAvailableListener() {
+                @Override
+                public void onFrameMetricsAvailable(Window window, FrameMetrics m, int dropCount) {
+                    try {
+                        onFrame(m);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, new Handler(Looper.getMainLooper()));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 触摸按下时调（MainActivity.dispatchTouchEvent 里）：用来算「按下去到画出来」。 */
+    public static void onTouchDown(long atMs) {
+        lastDownAt = atMs;
+    }
+
+    /** dispatchTouchEvent 处理完一次事件后调：记录主线程处理触摸花了多久。 */
+    public static void onDispatched(long ms) {
+        lastDispatchMs = ms;
+    }
+
+    private static void onFrame(FrameMetrics m) {
+        long drawUs = m.getMetric(FrameMetrics.DRAW_DURATION) / 1000L;
+        long layoutUs = m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) / 1000L;
+        long totalUs = m.getMetric(FrameMetrics.TOTAL_DURATION) / 1000L;
+        long input = m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) / 1000000L;
+        long gpuUs = Build.VERSION.SDK_INT >= 31 ? m.getMetric(FrameMetrics.GPU_DURATION) / 1000L : -1;
+
+        // 同一帧可能被回调多次（部分 ROM 上窗口和它的子 Surface 各回调一次），
+        // 不去重就会出现「120Hz 屏 5 秒 1200 帧」这种不可能的数（2.16.1 修）。
+        // 判据用 INTENDED_VSYNC_TIMESTAMP：同一帧的这个值必然相同，且它是系统给的，不需要自己猜。
+        long vsync = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
+        if (vsync != 0 && vsync == lastVsync) {
+            dup++;
+            return;
+        }
+        lastVsync = vsync;
+
+        long draw = drawUs / 1000L;
+        long total = totalUs / 1000L;
+
+        // ① 触摸 → 这一帧画出来：只在「刚按过」的那一帧记，别的帧不掺进来
+        if (lastDownAt > 0) {
+            long downToDraw = Math.max(0, SystemClock.uptimeMillis() - lastDownAt);
+            lastDownAt = 0;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("down_to_draw_ms", downToDraw);      // 按下到这一帧画出来（毫秒）
+                d.put("dispatch_ms", lastDispatchMs);      // 主线程处理这次触摸用了多久
+                d.put("handler_ms", Math.max(0, downToDraw - lastDispatchMs)); // 剩下的排队/渲染等待
+                d.put("input_ms", input);                  // 系统统计的输入处理耗时
+                d.put("frame_ms", total);                  // 这一帧总时长
+                d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10.0); // 屏幕刷新率
+                // 级别按阈值给（2.16.1 修）：以前一律 WARN，2ms/4ms 也报 WARN，56 条里全是噪声。
+                // ≤16ms 是「一帧内完成」，正常；>16ms 已经在掉帧；>50ms 用户能明显感到「点了没反应」。
+                int lvl = downToDraw > 50 ? Logx.ERROR : (downToDraw > 16 ? Logx.WARN : Logx.INFO);
+                Logx.perf(lvl, LogEvents.INPUT_LATENCY, "按下到画出 " + downToDraw + "ms（处理 "
+                        + lastDispatchMs + "ms）", d);
+            } catch (Throwable ignored) {
+            }
+            lastDispatchMs = 0;
+        }
+
+        // ② 窗口累计
+        long now = SystemClock.uptimeMillis();
+        if (winStart == 0) winStart = now;
+        n++;
+        sumDrawUs += drawUs;
+        sumMainUs += layoutUs + drawUs;
+        if (gpuUs >= 0) {
+            sumGpuUs += gpuUs;
+            nGpu++;
+        }
+        if (totalUs > maxTotalUs) {
+            // 记住最慢那一帧的拆分：avg 说不清 48ms 是谁的，单帧拆分能
+            maxTotalUs = totalUs;
+            maxMainUs = layoutUs + drawUs;
+            maxGpuUs = gpuUs;
+        }
+
+        long span = now - winStart;
+        if (span < WINDOW_MS) return;
+        int frames = n;
+        int dupN = dup;
+        // 平均一律用「微秒累加 / 帧数 / 1000」，保留一位小数：
+        // 以前是「每帧毫秒整数相加再除」，draw 常年 0.6ms → 每帧都被截成 0 → 平均值恒为 0，
+        // 于是出现 draw_ms:0 / main_ms:0 却 max_ms:48 的"自相矛盾"（其实是截断，不是没耗时）。
+        double drawAvg = frames == 0 ? 0 : round1(sumDrawUs / 1000.0 / frames);
+        double mainAvg = frames == 0 ? 0 : round1(sumMainUs / 1000.0 / frames);
+        double gpuAvg = nGpu == 0 ? -1 : round1(sumGpuUs / 1000.0 / nGpu);
+        long worst = maxTotalUs / 1000L;
+        long worstMain = maxMainUs / 1000L;
+        long worstGpu = maxGpuUs < 0 ? -1 : maxGpuUs / 1000L;
+        double fps = span <= 0 ? 0 : round1(frames * 1000.0 / span);
+        winStart = now;
+        n = 0;
+        dup = 0;
+        sumDrawUs = 0;
+        sumMainUs = 0;
+        sumGpuUs = 0;
+        nGpu = 0;
+        maxTotalUs = 0;
+        maxMainUs = 0;
+        maxGpuUs = 0;
+        if (frames < MIN_FRAMES) return;
+        try {
+            JSONObject d = new JSONObject();
+            d.put("draw_ms", drawAvg);      // 主线程录制显示列表（平均，一位小数）
+            d.put("main_ms", mainAvg);      // 主线程 布局+测量+录制（平均，一位小数）
+            d.put("gpu_ms", gpuAvg);        // GPU 执行（平均，-1 = 这个系统不提供）
+            d.put("max_ms", worst);         // 【最慢一帧】从 vsync 到画完的总时长（不是平均值）
+            d.put("max_main_ms", worstMain);      // 最慢那一帧里主线程占多少（2.16.1 新增，判 who 的依据）
+            d.put("max_gpu_ms", worstGpu);        // 最慢那一帧里 GPU 占多少（API<31 是 -1）
+            d.put("frames", frames);        // 窗口内**唯一帧**数（已按 vsync 去重）
+            d.put("dup", dupN);             // 被去重掉的重复回调数（0 = 这台 ROM 一帧只回调一次）
+            d.put("span_ms", span);         // 窗口实际跨度（用来核对 frames 合不合理）
+            d.put("fps", fps);              // frames / span，直接和 refresh_hz 比
+            d.put("budget_ms", DisplayWatch.budgetMs());  // 一帧预算
+            d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10.0);
+            // who：看**最慢那一帧**是谁的（看平均值会得出「主线程 0ms」这种没意义的结论）
+            String who = "main";
+            if (worstGpu >= 0 && worstGpu > worstMain) who = "gpu";
+            d.put("who", who);
+            Logx.perf(LogEvents.RENDER_THREAD,
+                    "平均 主 " + mainAvg + "/绘制 " + drawAvg + "/GPU " + gpuAvg + "ms · 峰值 "
+                            + worst + "ms（主 " + worstMain + "/GPU " + worstGpu + "）· "
+                            + fps + "fps", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static double round1(double v) {
+        return Math.round(v * 10.0) / 10.0;
+    }
+}

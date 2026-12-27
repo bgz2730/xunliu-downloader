@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 Easing.standard = FastOutSlowIn = cubic-bezier(0.4, 0, 0.2, 1)
+     和 log/Motion.java 里的 EASE_STANDARD 是同一条曲线，两边不能各写各的。 -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:controlX1="0.4"
+    android:controlY1="0"
+    android:controlX2="0.2"
+    android:controlY2="1" />

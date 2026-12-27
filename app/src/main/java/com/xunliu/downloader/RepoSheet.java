@@ -1,0 +1,1184 @@
+package com.xunliu.downloader;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
+import android.transition.TransitionManager;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.core.graphics.drawable.RoundedBitmapDrawable;
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 下载弹窗（全部版本 + 作者信息）：商店页和作者主页共用这一份。
+ */
+public final class RepoSheet {
+
+    /**
+     * 预 inflate 好的面板视图（2.16.0）。
+     *
+     * 为什么：`dialog_assets` 有几十个 View，主线程 inflate 一次 100~300ms，全发生在「点击之后、
+     * 面板弹出之前」—— 用户感觉就是「点了没反应」。这里在**面板关闭后**用后台线程先 inflate 一份，
+     * 下次打开直接 setContentView(缓存)；缓存没有就退回同步 inflate，功能不受影响。
+     */
+    private static volatile View PRE = null;
+    private static volatile boolean PRE_BUSY = false;
+
+    /** 后台线程先烘一份面板视图，供下次打开直接用（失败就下次再试）。 */
+    private static void warmPre(final Activity act) {
+        if (PRE != null || PRE_BUSY || act == null || act.isFinishing() || act.isDestroyed()) return;
+        PRE_BUSY = true;
+        try {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    View v = null;
+                    try {
+                        v = LayoutInflater.from(act).inflate(R.layout.dialog_assets, null, false);
+                    } catch (Throwable ignored) {
+                    }
+                    final View vv = v;
+                    if (vv != null && !act.isDestroyed()) {
+                        act.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                PRE = vv;          // 交给主线程持有
+                                PRE_BUSY = false;
+                            }
+                        });
+                    } else {
+                        PRE_BUSY = false;
+                    }
+                }
+            }, "sheet-preinflate").start();
+        } catch (Throwable t) {
+            PRE_BUSY = false;
+        }
+    }
+
+    public interface OnStart {
+        void onStart(Asset a, Task t);
+    }
+
+    /**
+     * 每帧最多建几个版本行。
+     * 3 = 首屏能立刻看到 3 个版本，同时单条主线程消息只承担 3 行的 inflate 成本。
+     */
+    private static final int ROWS_PER_FRAME = 3;
+
+    /**
+     * 一次「打开面板」的各阶段耗时（都是毫秒，-1 = 没走到那一步）。
+     *
+     * 为什么要有它：flow.open.repo.end 的 costMs 和 buildMs 差得很多（日志里 473ms vs 23ms），
+     * 光看这两个数字分不清是「取版本列表慢」还是「算本机安装慢」。拆成四段就一目了然：
+     *   indexMs   本地索引补建（PkgIndex.build，读 applicationId）
+     *   networkMs 取版本列表（releases 请求；命中缓存记 0）
+     *   detectMs  算本机安装状态（Detect.async，遍历全机应用 + 拆词，后台线程）
+     *   notesMs   更新说明摘要（Notes.summarize / summaryLines，建行时逐条算）
+     * 剩下的就是 buildMs（inflate + 建视图）。
+     */
+    private static final class Ph {
+        long indexMs = -1;      // 本地索引补建，毫秒
+        long networkMs = -1;    // 取版本列表，毫秒
+        long detectMs = -1;     // 算本机安装状态，毫秒
+        long notesMs = 0;       // 更新说明摘要累计，毫秒
+
+        void put(org.json.JSONObject d) {
+            try {
+                if (indexMs >= 0) d.put("indexMs", indexMs);       // 补建本地索引（毫秒）
+                if (networkMs >= 0) d.put("networkMs", networkMs); // 取版本列表（毫秒，0 = 命中缓存）
+                if (detectMs >= 0) d.put("detectMs", detectMs);    // 算本机安装状态（毫秒）
+                d.put("notesMs", notesMs);                          // 更新说明摘要累计（毫秒）
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private RepoSheet() {
+    }
+
+    /** 版本列表缓存：同一个资源再点开秒出，不用每次都等一圈网络。 */
+    private static final java.util.HashMap<String, List<Release>> CACHE =
+            new java.util.HashMap<>();
+
+    /**
+     * 同一个仓库的面板，同一时刻只允许建一次。
+     *
+     * 一次点开会有两条路都把 build() 叫进来：GithubClient.releases 回来一次，
+     * Detect.async 回来一次（缓存命中时还是同步回调），于是整块布局被 inflate 两遍 ——
+     * 1.96 日志里 1578ms 和 1824ms 那两条 frame.stall 就是这么来的。
+     * 这里用一个「当前已经开着的是哪个仓库」的令牌挡掉第二次：
+     * 第二次进来只把新的安装状态推给已开着的面板，不再碰布局。
+     */
+    private static Dialog LIVE;
+    private static String LIVE_REPO = "";
+    private static long LIVE_AT = 0;
+    private static InsSink LIVE_SINK;
+
+    /** 把「本机安装状态」推进已打开的面板（不复用布局，只刷新文字）。 */
+    private interface InsSink {
+        void push(Detect.Result r);
+    }
+
+    public static void open(final Activity act, final Repo repo, final OnStart start) {
+        // flow.open.repo.start（INFO）：打开仓库面板是一次「完整操作」，从这里开一个 flowId，
+        // 后面取版本、算安装状态、面板出来都用同一个 id，方便按一次点击串日志。
+        final com.xunliu.downloader.log.Trace.Flow flow =
+                com.xunliu.downloader.log.Trace.begin("打开 " + repo.fullName);
+        final Ph ph = new Ph();   // 各阶段耗时（index / network / detect / notes）
+        // 顺手补一次本地索引（没索引的仓库：后台读 applicationId）。索引建好后卡片会自己刷成
+        // 「已装 / 更新」，这里只负责把结果写进索引表。
+        long tIndex = android.os.SystemClock.uptimeMillis();
+        PkgIndex.build(act, repo, null);
+        ph.indexMs = android.os.SystemClock.uptimeMillis() - tIndex;   // 补建本地索引（毫秒）
+        List<Release> hit = repo.fullName == null ? null : CACHE.get(repo.fullName);
+        try {
+            org.json.JSONObject fd = new org.json.JSONObject();
+            fd.put("repo", repo.fullName == null ? "" : repo.fullName);   // 仓库全名 owner/name
+            fd.put("from", act.getClass().getSimpleName());               // 从哪个页面点开的
+            fd.put("cacheHit", hit != null && !hit.isEmpty());            // 是否命中版本缓存（true 就不用再请求）
+            fd.put("flowId", flow.id);                                    // 本次打开面板的编号（end 那条用同一个）
+            com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.UX,
+                    com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_START,
+                    "打开面板 " + repo.fullName, fd);
+        } catch (Throwable ignored) {
+        }
+        if (hit != null && !hit.isEmpty()) {
+            ph.networkMs = 0;                                  // 命中版本缓存：没有网络耗时
+            show(act, repo, hit, start, flow, ph);
+            return;
+        }
+        toast(act, "正在取 " + repo.name + " 的版本列表…");
+        final long tNet = android.os.SystemClock.uptimeMillis();
+        GithubClient.releases(repo, new GithubClient.Callback<List<Release>>() {
+            @Override
+            public void onResult(List<Release> data, String error) {
+                ph.networkMs = android.os.SystemClock.uptimeMillis() - tNet;   // 取版本列表（毫秒）
+                // 先判 error：网络失败时 data 也是 null，2.8.0 先判空会把「请求失败」误记成「这个仓库没有 Release」，
+                // 还会把 no-res 缓存写进去（之后一直显示「无资源」）。顺序不能反。
+                if (error != null) {
+                    toast(act, repo.name + "：" + error);
+                    // flow.open.repo.end（WARN）：失败路径也带 phase + networkMs，896ms 花在哪一眼能看出来
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, false,
+                            failD(repo, "network", ph, error), error);
+                    return;
+                }
+                if (data == null || data.isEmpty()) {
+                    // 作者没发过 release：记下来，列表里改显示「无资源 · 看主页」
+                    RepoVer.setNoRes(repo.fullName, true);
+                    toast(act, repo.name + " 没有可下载的文件");
+                    // flow.open.repo.end（INFO，result=no_release）：这是用户可预期的正常结果，不该报 WARN
+                    flow.endExpected(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, "no_release",
+                            failD(repo, "no-release", ph, "仓库没有发过 Release"), "无 Release");
+                    return;
+                }
+                RepoVer.setNoRes(repo.fullName, false);
+                if (repo.fullName != null && data.size() <= 60) {
+                    CACHE.put(repo.fullName, data);
+                }
+                try {
+                    show(act, repo, data, start, flow, ph);
+                } catch (Throwable t) {
+                    toast(act, "打开版本列表出错：" + t.getClass().getSimpleName());
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, false,
+                            failD(repo, "show", ph, t.getClass().getSimpleName()), t.getClass().getSimpleName());
+                }
+            }
+        });
+    }
+
+    /**
+     * 失败 / 预期分支的公共字段：成功路径靠 {@link Ph} 的细分，失败路径就靠这里的 phase 说明「卡在哪一段」。
+     *
+     * 为什么要有它：2.8.0 的失败路径 flow.open.repo.end 只有 result:fail + reason，
+     * 日志里 terrakok/Cicerone 那条 costMs:896 看不出 896ms 是等网络、算安装状态，还是建面板。
+     *
+     * @param repo   仓库
+     * @param phase  卡住的阶段：network（取版本列表）/ no-release（没发版）/ detect（算安装状态）/ build（建面板）/ show
+     * @param ph     已有的分阶段耗时（有哪项就带哪项，没算到的不写）
+     * @param detail 细节（异常短名 / 错误文案）
+     */
+    private static org.json.JSONObject failD(Repo repo, String phase, Ph ph, String detail) {
+        org.json.JSONObject d = new org.json.JSONObject();
+        try {
+            d.put("repo", repo.fullName == null ? "" : repo.fullName);   // 仓库全名
+            d.put("phase", phase);                                       // 卡在哪个阶段
+            d.put("cacheHit", false);                                    // 走到失败路径说明没命中版本缓存
+            if (ph != null) ph.put(d);                                   // networkMs / detectMs / notesMs / indexMs
+            if (detail != null && !detail.trim().isEmpty()) {
+                d.put("detail", detail);                                 // 细节（异常短名 / 错误文案）
+            }
+        } catch (Throwable ignored) {
+        }
+        return d;
+    }
+
+    private static String categoryCn(String cat) {        if (cat == null) return "";
+        if (cat.startsWith("AI")) return "AI 分类";
+        if (cat.contains("工具")) return "工具";
+        if (cat.contains("游戏")) return "游戏";
+        if (cat.contains("影音") || cat.contains("媒体")) return "影音";
+        return cat;
+    }
+
+    private static void show(final Activity act, final Repo repo,
+                             final List<Release> rels, final OnStart start,
+                             final com.xunliu.downloader.log.Trace.Flow flow, final Ph ph) {
+        final String topTag = rels.isEmpty() ? "" : rels.get(0).tag;
+        // 顺手记下「作者最新版本」：搜索页 / 作者页 / 商店列表据此显示「可更新」
+        RepoVer.set(repo.fullName, topTag);
+        final Follows.Item followRec = Follows.find(act, repo.fullName);
+        // Detect.of 要遍历全机应用 + 拆词匹配，一次几百毫秒（日志里 413ms / 292ms 两条都在这里）。
+        // 现在放到 detect-async 线程算，算完回主线程再建面板；同一仓库重复打开直接命中缓存。
+        final long tDetect = android.os.SystemClock.uptimeMillis();
+        Detect.async(act, repo, followRec, topTag, new Detect.Cb() {
+            @Override
+            public void onResult(Detect.Result r) {
+                ph.detectMs = android.os.SystemClock.uptimeMillis() - tDetect;   // 算本机安装状态（毫秒）
+                if (act.isFinishing() || act.isDestroyed()) {
+                    // 页面已经关了：面板不建了，但 flow 要收尾，否则这个 id 就再也等不到 end
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, false,
+                            failD(repo, "detect", ph, "页面已关闭"), "页面已关闭");
+                    return;
+                }
+                try {
+                    build(act, repo, rels, start, r, topTag, followRec, flow, ph);
+                } catch (Throwable t) {
+                    toast(act, "打开版本列表出错：" + t.getClass().getSimpleName());
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, false,
+                            failD(repo, "build", ph, t.getClass().getSimpleName()),
+                            t.getClass().getSimpleName());
+                }
+            }
+        });
+    }
+
+    private static void build(final Activity act, final Repo repo, final List<Release> rels,
+                              final OnStart start, final Detect.Result ins0,
+                              final String topTag, final Follows.Item followRec,
+                              final com.xunliu.downloader.log.Trace.Flow flow, final Ph ph) {
+        // 已经在显示同一个仓库的面板：只更新安装状态，直接返回（这是那两条 1.5s inflate 的根因）
+        if (LIVE != null && LIVE.isShowing() && repo.fullName != null
+                && repo.fullName.equals(LIVE_REPO)
+                && android.os.SystemClock.uptimeMillis() - LIVE_AT < 3000) {
+            com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.UX,
+                    "repo.dup", "面板已打开，跳过重复 build · " + repo.fullName);
+            if (LIVE_SINK != null) {
+                try {
+                    LIVE_SINK.push(ins0);
+                } catch (Throwable ignored) {
+                }
+            }
+            // flow.open.repo.end（INFO）：命中了「面板已经在显示」的护栏，没有真的重建，计 dup
+            try {
+                org.json.JSONObject fd = new org.json.JSONObject();
+                fd.put("repo", repo.fullName == null ? "" : repo.fullName);
+                fd.put("dup", true);        // true = 面板已开着，这次没有重新 inflate
+                flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, true, fd, null);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        final long bT0 = com.xunliu.downloader.log.PerfWatch.start();
+        // 本机安装状态的可更新盒子：先放后台算好的结果，应用清单热完之后再刷一次
+        final Detect.Result[] insBox = {ins0};
+        final Dialog d = new Dialog(act);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View pre = PRE;
+        if (pre != null) {
+            PRE = null;                     // 一份只能用一次（内部 View 状态会被这次绑定改掉）
+            try {
+                d.setContentView(pre);
+            } catch (Throwable t) {
+                d.setContentView(R.layout.dialog_assets);
+            }
+        } else {
+            d.setContentView(R.layout.dialog_assets);
+        }
+        // 点击链路打点：inflate 结束（含上面这次 hit/miss，日志里一眼看得出预烘有没有命中）
+        com.xunliu.downloader.log.ClickChain.stage("inflate");
+        Sheet.style(d, act, R.id.card);
+
+        final LayoutInflater inf = LayoutInflater.from(act);
+        // 每行都 new 一个 GradientDrawable 也是一笔开销：外观完全一样，做一个共享给所有行
+        final android.graphics.drawable.Drawable linkBg = Ui.chip(act, 999f);   // 版本行右侧「链接」胶囊底
+        final android.graphics.drawable.Drawable assetBg = Ui.subtle(act, 14f); // 资产行圆角底
+
+        // ---------- 头部：图标 + 名称
+        View iconBox = d.findViewById(R.id.iconBox);
+        final TextView letter = d.findViewById(R.id.iconLetter);
+        final ImageView icon = d.findViewById(R.id.repoIcon);
+        int[] cs = repo.colors();
+        iconBox.setBackground(Ui.gradient(act, 15f, cs[0], cs[1]));
+        letter.setText(repo.letter());
+        bindCircle(act, repo.avatarUrl, icon, letter);
+
+        TextView title = d.findViewById(R.id.title);
+        title.setText(repo.name);
+        TextView sub = d.findViewById(R.id.subtitle);
+        sub.setText(repo.fullName + " · " + rels.size() + " 个版本"
+                + (repo.stars > 0 ? " · " + repo.starsText() : ""));
+
+        // ---------- 信息胶囊：星数 / Fork / 分类，一眼判断值不值得下
+        // 已装应用列表还没扫过时先热一遍：热完把资产行上的「本机 vX / 可更新」补上，
+        // 不用用户关掉面板再进一次
+        final java.util.List<Runnable> refreshers = new java.util.ArrayList<>();
+        if (!Detect.cached()) {
+            Detect.warm(act.getApplicationContext(), new Runnable() {
+                @Override
+                public void run() {
+                    act.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            // 清单刚扫好，重新算一次（这次会命中新清单的缓存），再刷资产行
+                            Detect.async(act, repo, followRec, topTag, new Detect.Cb() {
+                                @Override
+                                public void onResult(Detect.Result r) {
+                                    insBox[0] = r;
+                                    for (Runnable rf : refreshers) {
+                                        try {
+                                            rf.run();
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+        }
+        // 本机安装状态：上面已经算好传进来（后台算的）
+        final Detect.Result ins = ins0;
+
+        // state.install / state.update（INFO）：把「这台机器装的是哪个版本」钉进日志。
+        // 以后用户说「一直提示我可更新」，看这两条就能分清是识别错了，还是真的装了旧版。
+        try {
+            if (ins.exists()) {
+                // 包名 + 本机版本
+                // 带上本机 versionCode：只比版本名有时候分不清「同名字但换了包」
+                com.xunliu.downloader.log.Track.install(repo.fullName, ins.pkg, ins.ver,
+                        Detect.versionCode(act, ins.pkg));
+                int up = ins.compareTo(topTag);
+                if (up > 0) {
+                    // 本机 < 作者最新：旧版本 → 新版本
+                    com.xunliu.downloader.log.Track.update(repo.fullName, ins.pkg, ins.ver,
+                            Ver.of(topTag));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        LinearLayout chips = new LinearLayout(act);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        int cp = Ui.dp(act, 9);
+        String[] facts = {
+                repo.stars > 0 ? "★ " + Fmt.count(repo.stars) : "",
+                repo.forks > 0 ? "⑂ " + Fmt.count(repo.forks) : "",
+                TextUtils.isEmpty(repo.category) ? "" : categoryCn(repo.category),
+                ins.exists() ? "本机已装 v" + ins.ver : ""
+        };
+        for (String f : facts) {
+            if (TextUtils.isEmpty(f)) continue;
+            TextView chipView = new TextView(act);
+            chipView.setText(f);
+            chipView.setTextSize(10f);
+            chipView.setTextColor(Ui.textSecondary(act));
+            chipView.setBackground(Ui.chip(act, 11f));
+            chipView.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Ui.dp(act, 6);
+            chipView.setLayoutParams(clp);
+            chips.addView(chipView);
+        }
+        final boolean hasChips = chips.getChildCount() > 0;
+        if (hasChips && sub.getParent() instanceof ViewGroup) {
+            ViewGroup sp = (ViewGroup) sub.getParent();
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            wlp.topMargin = Ui.dp(act, 7);
+            sp.addView(chips, Math.min(sp.indexOfChild(sub) + 1, sp.getChildCount()), wlp);
+        }
+
+        // ---------- 关注 + 关注类型：紧挨着，先选要看哪类文件（全部 / APK / IPA），再决定关注
+        final String headTag = topTag;
+        final boolean apkAvail = hasKind(rels, "APK");
+        final boolean ipaAvail = hasKind(rels, "IPA");
+        final java.util.List<String> types = new ArrayList<>();
+        types.add("全部");
+        if (apkAvail) types.add("APK");
+        if (ipaAvail) types.add("IPA");
+
+        final boolean followed = Follows.is(act, repo.fullName);
+        Follows.Item rec = Follows.find(act, repo.fullName);
+        final String[] picked = {followed && rec != null && !TextUtils.isEmpty(rec.kind)
+                ? rec.kind : (types.size() == 2 ? types.get(1) : "全部")};
+
+        LinearLayout followRow = new LinearLayout(act);
+        followRow.setOrientation(LinearLayout.HORIZONTAL);
+        followRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView followBtn = new TextView(act);
+        followBtn.setTextSize(11f);
+        followBtn.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
+        paintFollow(act, followBtn, followed, true);
+        followRow.addView(followBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        final LinearLayout typeChips = new LinearLayout(act);
+        typeChips.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tclp.leftMargin = Ui.dp(act, 8);
+        followRow.addView(typeChips, tclp);
+
+        final Runnable[] paintHolder = new Runnable[1];
+        final Runnable paintTypes = new Runnable() {
+            @Override
+            public void run() {
+                typeChips.removeAllViews();
+                for (final String t : types) {
+                    TextView chip = new TextView(act);
+                    chip.setText("关注 " + t);
+                    chip.setTextSize(10f);
+                    boolean on = picked[0].equals(t);
+                    chip.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(act));
+                    chip.setBackground(on ? Ui.gradient(act, 13f, 0xFF9BE3C0, 0xFF35C08A)
+                            : Ui.chip(act, 13f));
+                    chip.setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5));
+                    if (on) chip.getPaint().setFakeBoldText(true);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+                    lp.rightMargin = Ui.dp(act, 5);
+                    chip.setLayoutParams(lp);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            picked[0] = t;
+                            if (paintHolder[0] != null) paintHolder[0].run();
+                            // 已经关注着，改类型就是改这个关注的口味
+                            if (Follows.is(act, repo.fullName)) {
+                                Follows.setKind(act, repo.fullName, t);
+                                Tip.show(act, "关注类型已改为「" + t + "」，列表按 " + t + " 优先");
+                            }
+                            // 版本列表要按新类型重排（IPA 优先 / APK 优先 + 缺哪个就标未发布），
+                            // 重开一次弹窗最省事也最不容易出错
+                            try {
+                                // ui.click（INFO）：改了关注口味（APK/IPA 优先）
+                                com.xunliu.downloader.log.Track.click("RepoSheet", "关注类型 " + t);
+                                d.dismiss();
+                                // 重开面板算一次新操作，起一个新 flow
+                                show(act, repo, rels, start,
+                                        com.xunliu.downloader.log.Trace.begin("重开面板 " + repo.fullName),
+                                        new Ph());
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                    typeChips.addView(chip);
+                }
+            }
+        };
+        paintHolder[0] = paintTypes;
+        paintTypes.run();
+
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = Ui.dp(act, 9);
+        if (sub.getParent() instanceof ViewGroup) {
+            ViewGroup sp = (ViewGroup) sub.getParent();
+            int at = sp.indexOfChild(sub) + 1 + (hasChips ? 1 : 0);
+            sp.addView(followRow, Math.min(at, sp.getChildCount()), flp);
+        }
+        Anim.press(followBtn, 0.93f);
+        followBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // ui.click（INFO）：点了关注 / 取消关注
+                com.xunliu.downloader.log.Track.click("RepoSheet", "关注 " + repo.name);
+                boolean now = Follows.toggle(act, repo, headTag, picked[0]);
+                paintFollow(act, followBtn, now, true);
+                if (now) {
+                    Tip.show(act, "已关注 " + repo.name + "（" + picked[0] + "），发新版会提醒你");
+                    d.dismiss();
+                    act.startActivity(new Intent(act, FollowActivity.class));
+                } else {
+                    Tip.show(act, "已取消关注");
+                }
+                if (act instanceof MainActivity) {
+                    ((MainActivity) act).refreshMsgDot();
+                }
+            }
+        });
+
+        // ---------- 作者行
+        View authorCard = d.findViewById(R.id.authorCard);
+        authorCard.setBackground(Ui.subtle(act, 16f));
+        final ImageView authorAvatar = d.findViewById(R.id.authorAvatar);
+        final TextView authorName = d.findViewById(R.id.authorName);
+        final TextView authorBio = d.findViewById(R.id.authorBio);
+        authorName.setText("@" + repo.owner);
+        authorBio.setText("加载作者主页…");
+        bindCircle(act, "https://github.com/" + repo.owner + ".png?size=200", authorAvatar, null);
+
+        GithubClient.user(repo.owner, new GithubClient.Callback<Owner>() {
+            @Override
+            public void onResult(Owner o, String error) {
+                if (o == null || error != null) {
+                    authorBio.setText("点开看作者主页");
+                    return;
+                }
+                authorName.setText("@" + o.login + (o.name.isEmpty() ? "" : " · " + o.name));
+                String bio = o.bio == null ? "" : o.bio.trim();
+                if (!bio.isEmpty()) {
+                    authorBio.setText(bio);
+                } else {
+                    authorBio.setText(o.followers + " 关注者 · " + o.repos + " 个仓库");
+                }
+            }
+        });
+
+        View.OnClickListener toAuthor = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 不再关掉资源弹窗：作者主页以浮窗形式盖在上面，返回就回到这一层
+                Intent i = new Intent(act, AuthorActivity.class);
+                i.putExtra(AuthorActivity.EXTRA_LOGIN, repo.owner);
+                i.putExtra(AuthorActivity.EXTRA_REPO, repo.fullName);
+                act.startActivity(i);
+            }
+        };
+        authorCard.setOnClickListener(toAuthor);
+        // 长按作者卡：复制仓库链接（作者页点一下就能进）
+        authorCard.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                android.content.ClipboardManager cp = (android.content.ClipboardManager)
+                        act.getSystemService(android.app.Activity.CLIPBOARD_SERVICE);
+                cp.setPrimaryClip(android.content.ClipData.newPlainText("repo",
+                        "https://github.com/" + repo.fullName));
+                Tip.show(act, "已复制仓库链接");
+                return true;
+            }
+        });
+        // ---------- 版本列表
+        final TextView verLabel = d.findViewById(R.id.verLabel);
+        verLabel.setText("全部版本（" + rels.size() + "）");
+
+        // 版本列表给足高度，展开历史版本时不用在很窄的框里挤
+        final ScrollView scroll = d.findViewById(R.id.scroll);
+        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        ViewGroup.LayoutParams slp = scroll.getLayoutParams();
+        slp.height = Math.round(screenH * 0.52f);
+        scroll.setLayoutParams(slp);
+
+        final TextView expandAll = d.findViewById(R.id.expandAll);
+        final LinearLayout list = d.findViewById(R.id.list);
+        list.removeAllViews();
+
+        final List<RelRow> rows = new ArrayList<>();
+        // 「展开全部」的开关提到外面：分帧补行时，后建的行也要按当前状态展开
+        final boolean[] openAll = {false};
+        final String wantKind0 = picked[0];
+        final boolean typed0 = "APK".equals(wantKind0) || "IPA".equals(wantKind0);
+        // 副标题版本数跟着关注类型走：关注 APK 时不把只发了 IPA 的版本算进去，数字和列表对得上
+        sub.setText(repo.fullName + " · " + (typed0 ? countKind(rels, wantKind0) : rels.size())
+                + " 个版本" + (repo.stars > 0 ? " · " + repo.starsText() : ""));
+        // 面板收尾：等所有行都建完后打 flow.open.repo.end（用户中途关掉就当场收尾，不会漏一条）
+        final java.util.concurrent.atomic.AtomicBoolean ended =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Runnable finish = new Runnable() {
+            @Override
+            public void run() {
+                if (!ended.compareAndSet(false, true)) return;   // 只收尾一次
+                try {
+                    org.json.JSONObject fd = new org.json.JSONObject();
+                    fd.put("repo", repo.fullName == null ? "" : repo.fullName);        // 仓库全名
+                    fd.put("rels", rels.size());                                       // 版本（Release）条数
+                    fd.put("installed", ins.exists());                                 // 本机是否已装
+                    fd.put("buildMs", android.os.SystemClock.uptimeMillis() - bT0);    // 建面板耗时（含分帧补行）
+                    fd.put("rows", rows.size());                                       // 实际建了几个版本行
+                    if (ph != null) ph.put(fd);                                        // index/network/detect/notes 各段
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, true, fd, null);
+                } catch (Throwable ignored) {
+                    flow.end(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, true, null, null);
+                }
+            }
+        };
+
+        // 首屏先同步建 ROWS_PER_FRAME 行（用户马上看到内容），其余**每帧再补 ROWS_PER_FRAME 行**。
+        // 以前是一个 for 一口气 inflate 完几十行：item_release 每行 8 个 View，全走一遍 nativeApplyStyle，
+        // main.msg 里就是一条 225ms（RepoSheet.build(475) → LayoutInflater.inflate → addView）。
+        // 现在同样的活拆到多帧，单条消息降到几十毫秒，面板也能立刻显示出来。
+        final int[] cursor = {0};
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = new Runnable() {
+            @Override
+            public void run() {
+                int builtThisFrame = 0;
+                while (cursor[0] < rels.size() && builtThisFrame < ROWS_PER_FRAME) {
+            final int i = cursor[0]++;
+            final Release rel = rels.get(i);
+            // 关注了具体系统：这个版本里没有该系统的安装包，整条版本就不出现
+            if (typed0 && !containsKind(rel.assets, wantKind0)) continue;
+            final boolean first = rows.isEmpty();
+            final View item = inf.inflate(R.layout.item_release, list, false);
+            final View head = item.findViewById(R.id.relHead);
+            final LinearLayout body = item.findViewById(R.id.relBody);
+            final View arrow = item.findViewById(R.id.relArrow);
+            final TextView note = item.findViewById(R.id.relNote);
+            final TextView tag = item.findViewById(R.id.relTag);
+            final TextView badge = item.findViewById(R.id.relBadge);
+            TextView meta = item.findViewById(R.id.relMeta);
+
+            tag.setText(TextUtils.isEmpty(rel.tag) ? rel.name : rel.tag);
+            // 每个版本右边挂一个「链接」：点开就是分类好的复制菜单
+            TextView linkChip = new TextView(act);
+            linkChip.setText("链接");
+            linkChip.setTextSize(10f);
+            linkChip.setTextColor(Ui.textSecondary(act));
+            linkChip.setPadding(Ui.dp(act, 9), Ui.dp(act, 3), Ui.dp(act, 9), Ui.dp(act, 3));
+            linkChip.setBackground(linkBg);
+            LinearLayout.LayoutParams linkLp = new LinearLayout.LayoutParams(-2, -2);
+            linkLp.rightMargin = Ui.dp(act, 6);
+            if (head instanceof LinearLayout) {
+                ((LinearLayout) head).addView(linkChip, ((LinearLayout) head).getChildCount() - 1, linkLp);
+            }
+            linkChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    LinkKit.menu(act, repo, rel);
+                }
+            });
+            // 长按版本标题：把这个版本的发布页链接复制走（发给别人 / 存档用）
+            final String relTag = TextUtils.isEmpty(rel.tag) ? rel.name : rel.tag;
+            head.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    LinkKit.menu(act, repo, rel);
+                    return true;
+                }
+            });
+            String date = rel.date == null ? "" : rel.date;
+            if (date.length() >= 10) date = date.substring(0, 10);
+            meta.setText((date.isEmpty() ? "未标注日期" : date) + " · " + kindSummary(rel)
+                    + (rel.assets.isEmpty() ? "" : " · " + Fmt.size(rel.assets.get(0).size)));
+
+            if (first) {
+                badge.setVisibility(View.VISIBLE);
+                badge.setBackground(Ui.gradient(act, 8f, 0xFF8CEBA1, 0xFF35C86E));
+            }
+
+            // 按类型归类：安装包（APK/IPA）→ 附带源码 → 其他文件，分组带小标题
+            List<Asset> sorted = new ArrayList<>(rel.assets);
+            // 关注 APK 就只留 APK：IPA 资源包整行隐藏（关注 IPA 同理），只有「关注全部」才两个系统都摆
+            if (typed0) {
+                String otherKind = "APK".equals(wantKind0) ? "IPA" : "APK";
+                for (int k = sorted.size() - 1; k >= 0; k--) {
+                    if (otherKind.equals(sorted.get(k).kind())) sorted.remove(k);
+                }
+            }
+            java.util.Collections.sort(sorted, new java.util.Comparator<Asset>() {
+                @Override
+                public int compare(Asset x, Asset y) {
+                    int px = prefRank(x), py = prefRank(y);
+                    if (px != py) return px - py;
+                    return x.rank() - y.rank();
+                }
+
+                /** 关注 IPA 就把 IPA 顶到最前，关注 APK 就 APK 最前。 */
+                private int prefRank(Asset a) {
+                    String k = a.kind();
+                    if ("IPA".equals(picked[0])) {
+                        if ("IPA".equals(k)) return 0;
+                        if ("APK".equals(k)) return 1;
+                    } else if ("APK".equals(picked[0])) {
+                        if ("APK".equals(k)) return 0;
+                        if ("IPA".equals(k)) return 1;
+                    }
+                    return 2;
+                }
+            });
+            // 作者只在 release 里传了 APK、没传源码时，直接挂上 GitHub 为该 tag 自动生成的源码归档，
+            // 保证每个版本都能拿到「这一版对应的源码」
+            if (!hasSource(rel) && !TextUtils.isEmpty(rel.tag)) {
+                Asset src = new Asset();
+                src.generatedSource = true;
+                src.name = repo.name + "-" + rel.tag + "-source.zip";
+                src.url = "https://github.com/" + repo.fullName + "/archive/refs/tags/"
+                        + rel.tag + ".zip";
+                src.tag = rel.tag;
+                src.size = 0;
+                sorted.add(src);
+                java.util.Collections.sort(sorted, new java.util.Comparator<Asset>() {
+                    @Override
+                    public int compare(Asset x, Asset y) {
+                        return x.rank() - y.rank();
+                    }
+                });
+            }
+
+            String lastGroup = null;
+            for (final Asset a : sorted) {
+                String group = groupOf(a);
+                if (!group.equals(lastGroup)) {
+                    lastGroup = group;
+                    TextView groupTitle = new TextView(act);
+                    groupTitle.setText(group);
+                    groupTitle.setTextSize(10f);
+                    groupTitle.setTextColor(Ui.textHint(act));
+                    groupTitle.setPadding(Ui.dp(act, 4), Ui.dp(act, 6), 0, Ui.dp(act, 3));
+                    body.addView(groupTitle);
+                }
+                View row = assetRow(act);
+                row.setBackground(assetBg);
+                TextView name = row.findViewById(R.id.assetName);
+                TextView am = row.findViewById(R.id.assetMeta);
+                TextView go = row.findViewById(R.id.assetGo);
+                name.setText(a.name);
+                String kind = a.kind();
+                String sizeText = a.size > 0 ? Fmt.size(a.size) : "按需生成";
+                boolean installable = "APK".equals(kind) || "IPA".equals(kind);
+                boolean source = "源码".equals(kind);
+                String goText = installable ? "下载" : (source ? "源码" : "获取");
+                final String baseMeta = kind + " · " + sizeText + (a.tag.isEmpty() ? "" : " · " + a.tag);
+                final TextView amFinal = am;
+                final Asset aFinal = a;
+                Runnable fillMeta = new Runnable() {
+                    @Override
+                    public void run() {
+                        String extra = "";
+                        if (installable) {
+                            try {
+                                // 同一个仓库「本机装的是什么版本」跟哪一行资产无关，直接用头部那次结果；
+                                // 以前这里每行都调一次 Detect.of（200~400ms/次），日志里 413ms、292ms 两条就是它
+                                Detect.Result cur = insBox[0];
+                                if (cur.exists()) {
+                                    int c2 = cur.compareTo(aFinal.tag);
+                                    extra = " · 本机 v" + cur.ver
+                                            + (c2 > 0 ? " → 可更新" : (c2 == 0 ? " · 已最新" : " · 本机更高"));
+                                } else if (Detect.cached()) {
+                                    extra = " · 本机未装";
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        amFinal.setText(baseMeta + extra);
+                    }
+                };
+                fillMeta.run();
+                if (installable) refreshers.add(fillMeta);
+                boolean upgrading = false;
+                if ("APK".equals(kind) && ins.exists() && ins.sure) {
+                    int cmp = ins.compareTo(rel.tag);
+                    if (cmp == 0) {
+                        goText = "已装";
+                    } else if (cmp > 0) {
+                        goText = "更新";
+                        upgrading = true;
+                    } else if (cmp < 0) {
+                        goText = "重装";
+                    }
+                }
+                go.setBackground(upgrading
+                        ? Ui.gradient(act, 14f, 0xFFFFC978, 0xFFF08A2C)
+                        : (installable ? Ui.gradient(act, 14f, 0xFF7CD3FF, 0xFF2C9AF0)
+                        : Ui.subtle(act, 14f)));
+                go.setText(goText);
+                if (upgrading) go.getPaint().setFakeBoldText(true);
+                Anim.press(go, 0.92f);
+                Anim.press(row, 0.985f);
+                go.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        // ui.click（INFO）：点了某个资产的「下载 / 更新」按钮
+                        com.xunliu.downloader.log.Track.click("RepoSheet", "下载 " + a.name);
+                        // 先问清楚走哪条路：软件内加速 / 系统浏览器 / 复制直链
+                        DownloadChoice.ask(act, a.name, a.url, a.size, new DownloadChoice.Pick() {
+                            @Override
+                            public void inApp() {
+                                if (d.isShowing()) d.dismiss();
+                                Task t = DownloadEngine.get(act).addTask(a.url, repo.fullName);
+                                if (t != null) toast(act, "已加入下载：" + a.name);
+                                if (start != null) start.onStart(a, t);
+                            }
+                        });
+                    }
+                });
+                body.addView(row);
+            }
+            // 连 tag 都没有的极少数情况才提示
+            if (!hasSource(rel)) {
+                TextView none = new TextView(act);
+                none.setText("本版没有 tag，拿不到对应的源码归档");
+                none.setTextSize(10f);
+                none.setTextColor(Ui.textHint(act));
+                none.setPadding(Ui.dp(act, 4), Ui.dp(act, 6), 0, Ui.dp(act, 2));
+                body.addView(none);
+            }
+
+            long tNotes = android.os.SystemClock.uptimeMillis();
+            String brief = Notes.summarize(rel.body, 160);
+            final java.util.List<String> ai = Notes.summaryLines(rel.body, 20);
+            ph.notesMs += android.os.SystemClock.uptimeMillis() - tNotes;   // 摘要累计（毫秒）
+            if (!ai.isEmpty()) {
+                note.setText(aiText(ai, false));
+                brief = aiText(ai, false);
+                // 英文更新说明自动翻中文：先上原文，译文回来再替换
+                Tr.lines(act, ai, new Tr.Cb() {
+                    @Override
+                    public void onLines(java.util.List<String> lines, boolean translated) {
+                        if (!translated) return;
+                        note.setText(aiText(lines, true));
+                    }
+                });
+            } else if (!TextUtils.isEmpty(brief)) {
+                note.setText(brief);
+                final String rawBrief = brief;
+                java.util.List<String> one = new java.util.ArrayList<>();
+                one.add(rawBrief);
+                Tr.lines(act, one, new Tr.Cb() {
+                    @Override
+                    public void onLines(java.util.List<String> lines, boolean translated) {
+                        if (translated && !lines.isEmpty()) note.setText(lines.get(0));
+                    }
+                });
+            }
+
+            final RelRow row = new RelRow();
+            row.item = item;
+            row.head = head;
+            row.body = body;
+            row.note = note;
+            row.arrow = arrow;
+            row.brief = brief;
+            row.open = first || openAll[0];   // 已经点了「展开全部」的话，后补的行也直接展开
+            applyRow(act, row);
+
+            head.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    TransitionManager.beginDelayedTransition(list);
+                    row.open = !row.open;
+                    applyRow(act, row);
+                    if (row.open) {
+                        final int top = Math.max(0, row.item.getTop() - Ui.dp(act, 6));
+                        scroll.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                scroll.smoothScrollTo(0, top);
+                            }
+                        });
+                    }
+                }
+            });
+
+            list.addView(item);
+            rows.add(row);
+                    builtThisFrame++;
+                }
+                if (cursor[0] < rels.size()) {
+                    list.postDelayed(fill[0], 16);   // 还有行没建：下一帧再补一批
+                    return;
+                }
+                // 全部建完：一个版本都没有（且限定系统）时给提示
+                if (rows.isEmpty() && typed0) {
+                    TextView none = new TextView(act);
+                    none.setText("该作者还没有发布 " + wantKind0 + " 版本\n换成「关注全部」可以看到其他系统的包");
+                    none.setTextSize(12f);
+                    none.setTextColor(Ui.textTertiary(act));
+                    none.setGravity(Gravity.CENTER);
+                    none.setPadding(0, Ui.dp(act, 28), 0, Ui.dp(act, 28));
+                    list.addView(none);
+                    expandAll.setVisibility(View.GONE);
+                }
+                finish.run();   // 行都建完了：这时 buildMs / rows 才是真数
+            }
+        };
+        fill[0].run();   // 第一批：同步建，保证面板一出来就有内容
+
+        expandAll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAll[0] = !openAll[0];
+                TransitionManager.beginDelayedTransition(list);
+                for (RelRow r : rows) {
+                    r.open = openAll[0];
+                    applyRow(act, r);
+                }
+                ((TextView) v).setText(openAll[0] ? "全部收起" : "全部展开");
+            }
+        });
+
+        View.OnClickListener close = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        };
+        d.findViewById(R.id.cancel).setBackground(Ui.subtle(act, 16f));
+        d.findViewById(R.id.cancel).setOnClickListener(close);
+        d.findViewById(R.id.close).setOnClickListener(close);
+
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                // 用户关得比建行快：当场收尾，保证 flow.open.repo.end 不会缺
+                try {
+                    finish.run();
+                } catch (Throwable ignored) {
+                }
+                if (LIVE == dialog) {
+                    LIVE = null;
+                    LIVE_REPO = "";
+                    LIVE_SINK = null;
+                }
+                // 关掉之后就把下一份烘上：下次点开时不用再在主线程等 inflate
+                try {
+                    warmPre(act);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        LIVE = d;
+        LIVE_REPO = repo.fullName == null ? "" : repo.fullName;
+        LIVE_AT = android.os.SystemClock.uptimeMillis();
+        LIVE_SINK = new InsSink() {
+            @Override
+            public void push(Detect.Result r) {
+                insBox[0] = r;
+                for (Runnable rf : refreshers) {
+                    try {
+                        rf.run();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        };
+        d.show();
+        com.xunliu.downloader.log.ClickChain.stage("data");   // 首屏数据已绑完、面板已显示
+        com.xunliu.downloader.log.PerfWatch.stop("repo.build", bT0);
+        // flow.open.repo.end 不在这里打：首屏只建了 3 行，剩下的每帧补 3 行，
+        // 现在打的话 buildMs/rows 只是三分之一。统一由上面那个 finish 在所有行建完后打（见分帧那段）。
+    }
+
+    /**
+     * 资产行：不再 inflate item_asset。
+     *
+     * 每个 XML 里的 AppCompatTextView 都要走一次 nativeApplyStyle + obtainStyledAttributes，
+     * 一个面板几十行就是上千次 —— 1.96 日志里 build() 的 1578ms / 1824ms 全耗在这。
+     * 这里直接建 3 个 View（外层一行 + 名称 + 元信息 + 按钮），id 仍用 R.id.assetName /
+     * assetMeta / assetGo，所以下面那一大段 findViewById 的代码一个字都不用改。
+     */
+    private static View assetRow(Activity act) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 10), Ui.dp(act, 10));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = Ui.dp(act, 7);
+        row.setLayoutParams(rlp);
+
+        LinearLayout left = new LinearLayout(act);
+        left.setOrientation(LinearLayout.VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(act);
+        name.setId(R.id.assetName);
+        name.setTextSize(12f);
+        name.setTextColor(Ui.textPrimary(act));
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setIncludeFontPadding(false);
+        left.addView(name, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView meta = new TextView(act);
+        meta.setId(R.id.assetMeta);
+        meta.setTextSize(10f);
+        meta.setTextColor(Ui.textHint(act));
+        meta.setMaxLines(1);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        meta.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = Ui.dp(act, 3);
+        left.addView(meta, mlp);
+
+        TextView go = new TextView(act);
+        go.setId(R.id.assetGo);
+        go.setTextSize(12f);
+        go.setTextColor(Ui.textPrimary(act));
+        go.setGravity(Gravity.CENTER);
+        go.setPadding(Ui.dp(act, 16), Ui.dp(act, 8), Ui.dp(act, 16), Ui.dp(act, 8));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        glp.leftMargin = Ui.dp(act, 10);
+        row.addView(go, glp);
+        return row;
+    }
+
+    /** 含某种安装包的版本个数。 */
+    private static int countKind(List<Release> rels, String kind) {
+        int n = 0;
+        for (Release r : rels) if (containsKind(r.assets, kind)) n++;
+        return n;
+    }
+
+    private static boolean containsKind(List<Asset> assets, String kind) {
+        for (Asset a : assets) {
+            if (kind.equals(a.kind())) return true;
+        }
+        return false;
+    }
+
+    static boolean hasKind(List<Release> rels, String kind) {
+        for (Release r : rels) {
+            for (Asset a : r.assets) {
+                if (kind.equals(a.kind())) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 这个仓库的版本里主要是安装包还是 IPA，关注时记下来，关注页就能按类型筛。 */
+    static String kindOfRepo(List<Release> rels) {
+        boolean apk = false, ipa = false;
+        for (Release r : rels) {
+            for (Asset a : r.assets) {
+                String k = a.kind();
+                if ("APK".equals(k)) apk = true;
+                else if ("IPA".equals(k)) ipa = true;
+            }
+        }
+        if (apk) return "APK";
+        if (ipa) return "IPA";
+        return "其他";
+    }
+
+    /** 关注按钮的样子：关注是描边胶囊，已关注是实心淡蓝。 */
+    private static void paintFollow(Activity act, TextView v, boolean followed, boolean pill) {
+        if (followed) {
+            v.setText("♥ 已关注");
+            v.setTextColor(0xFFFFFFFF);
+            v.setBackground(Ui.gradient(act, 14f, 0xFF8CD6FF, 0xFF3A9BF0));
+            v.getPaint().setFakeBoldText(true);
+        } else {
+            v.setText("♡ 关注");
+            v.setTextColor(Ui.col(act, R.color.accent));
+            v.setBackground(Ui.chip(act, 14f));
+            v.getPaint().setFakeBoldText(false);
+        }
+    }
+
+    /** 一个版本行：标题、文件区、摘要、箭头和展开状态。 */
+    /** 分组标题：安装包 / 附带源码 / 其他文件。 */
+    static String groupOf(Asset a) {
+        String k = a.kind();
+        if ("APK".equals(k) || "IPA".equals(k)) return "安装包";
+        if ("源码".equals(k)) return "附带源码";
+        return "其他文件";
+    }
+
+    static boolean hasSource(Release rel) {
+        for (Asset a : rel.assets) {
+            if ("源码".equals(a.kind())) return true;
+        }
+        return false;
+    }
+
+    /** 一个版本里都有些什么：APK 2 · 源码 1 · 校验 1，方便一眼看清下的是安装包还是源码。 */
+    static String kindSummary(Release rel) {
+        java.util.LinkedHashMap<String, Integer> m = new java.util.LinkedHashMap<>();
+        for (Asset a : rel.assets) {
+            String k = a.kind();
+            Integer c = m.get(k);
+            m.put(k, c == null ? 1 : c + 1);
+        }
+        if (m.isEmpty()) return "无附件";
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(e.getKey()).append(" ").append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    private static final class RelRow {
+        View item;
+        View head;
+        LinearLayout body;
+        TextView note;
+        View arrow;
+        String brief = "";
+        boolean open;
+    }
+
+    private static void applyRow(Activity act, RelRow r) {
+        r.body.setVisibility(r.open ? View.VISIBLE : View.GONE);
+        r.note.setVisibility(r.open && !TextUtils.isEmpty(r.brief) ? View.VISIBLE : View.GONE);
+        r.arrow.animate().rotation(r.open ? 180f : 0f).setDuration(160).start();
+        r.item.setBackground(r.open ? Ui.subtle(act, 16f) : null);
+    }
+
+    private static void bindCircle(final Activity act, String url, final ImageView iv,
+                                   final TextView letter) {
+        if (TextUtils.isEmpty(url)) return;
+        Bitmap cached = ImageLoader.cached(url);
+        if (cached != null) {
+            iv.setImageDrawable(circle(act, cached));
+            iv.setVisibility(View.VISIBLE);
+            if (letter != null) letter.setVisibility(View.GONE);
+            return;
+        }
+        iv.setTag(url);
+        ImageLoader.load(url, new ImageLoader.Callback() {
+            @Override
+            public void onLoaded(Bitmap bmp) {
+                if (bmp == null || iv.getTag() == null || !iv.getTag().equals(url)) return;
+                iv.setImageDrawable(circle(act, bmp));
+                iv.setVisibility(View.VISIBLE);
+                if (letter != null) letter.setVisibility(View.GONE);
+            }
+        });
+    }
+
+    static RoundedBitmapDrawable circle(Activity act, Bitmap bmp) {
+        RoundedBitmapDrawable d = RoundedBitmapDrawableFactory.create(act.getResources(), bmp);
+        d.setCircular(true);
+        d.setAntiAlias(true);
+        return d;
+    }
+
+    /** 版本更新文案：英文时自动转中文，标题上标出「已翻译」。 */
+    private static String aiText(java.util.List<String> lines, boolean translated) {
+        StringBuilder sb = new StringBuilder("AI 总结 · 本版更新（" + lines.size() + " 条"
+                + (translated ? " · 已自动翻译" : "") + "）");
+        for (String line : lines) sb.append("\n· ").append(line);
+        return sb.toString();
+    }
+
+    private static void toast(Activity act, String s) {
+        Tip.show(act, s);
+    }
+}

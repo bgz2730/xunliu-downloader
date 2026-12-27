@@ -1,0 +1,542 @@
+package com.xunliu.downloader;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.List;
+
+/**
+ * 「我的 GitHub」里那些要动手的事：建仓库、翻文件、新建 / 上传 / 查看 / 删除文件、删仓库。
+ * 全用官方 Contents API，一次点击直达，不跳浏览器。
+ */
+final class RepoManager {
+
+    private RepoManager() {
+    }
+
+    private static Dialog dialog(Activity a, View content) {
+        Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(Ui.sheetBg(a, 24f));
+        int p = Ui.dp(a, 18);
+        wrap.setPadding(p, Ui.dp(a, 14), p, p);
+        wrap.addView(content);
+        d.setContentView(wrap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(Ui.dp(a, 360),
+                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 40)), -2);
+        }
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dd) {
+                openedFor = null;
+            }
+        });
+        d.show();
+        return d;
+    }
+
+    private static TextView head(Activity a, String text, String sub) {
+        TextView t = new TextView(a);
+        StringBuilder sb = new StringBuilder(text);
+        if (!TextUtils.isEmpty(sub)) sb.append("\n").append(sub);
+        t.setText(sb.toString());
+        t.setTextSize(15f);
+        t.setTextColor(Ui.textPrimary(a));
+        t.getPaint().setFakeBoldText(true);
+        t.setLineSpacing(Ui.dp(a, 3), 1f);
+        t.setPadding(0, 0, 0, Ui.dp(a, 10));
+        return t;
+    }
+
+    static EditText input(Activity a, String hint, String value, boolean multiline) {
+        EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setTextSize(12.5f);
+        e.setTextColor(Ui.textPrimary(a));
+        e.setHintTextColor(Ui.textHint(a));
+        e.setBackground(Ui.subtle(a, 14f));
+        e.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        if (multiline) {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            e.setMinLines(5);
+            e.setGravity(Gravity.TOP | Gravity.START);
+        }
+        return e;
+    }
+
+    static TextView btn(Activity a, String text, boolean primary, View.OnClickListener l) {
+        TextView b = new TextView(a);
+        b.setText(text);
+        b.setTextSize(11.5f);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
+        if (primary) {
+            b.setTextColor(Color.WHITE);
+            b.setBackground(Ui.gradient(a, 999f, 0xFF7CD3FF, 0xFF2C9AF0));
+        } else {
+            b.setTextColor(Ui.textSecondary(a));
+            b.setBackground(Ui.chip(a, 999f));
+        }
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    static LinearLayout rowLine(Activity a) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(a, 6), 0, 0);
+        return r;
+    }
+
+    // ---------------------------------------------------------------- 新建仓库
+
+    static void createRepo(final Activity a) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, "新建仓库", "名字随意，建好就能直接传文件；描述可留空。"));
+        final EditText name = input(a, "仓库名，例如 XunLiu-Test", "", false);
+        box.addView(name);
+        final EditText desc = input(a, "简介（可空）", "", false);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.topMargin = Ui.dp(a, 8);
+        box.addView(desc, dlp);
+        final android.widget.CheckBox priv = new android.widget.CheckBox(a);
+        priv.setText("私有仓库");
+        priv.setTextSize(11.5f);
+        priv.setTextColor(Ui.textSecondary(a));
+        box.addView(priv);
+
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "创建", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String n = name.getText().toString().trim();
+                if (n.isEmpty()) {
+                    Tip.show(a, "先给仓库起个名");
+                    return;
+                }
+                String ds = desc.getText().toString().trim();
+                Tip.show(a, "正在创建…");
+                GithubApi.createRepo(a, n, priv.isChecked(), ds, new GithubApi.Callback<String>() {
+                    @Override
+                    public void onResult(String ok, String error) {
+                        if (error != null) {
+                            Tip.show(a, "创建失败：" + error, true);
+                            return;
+                        }
+                        Tip.show(a, "已创建 " + n);
+                        if (holder[0] != null) holder[0].dismiss();
+                    }
+                });
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+    }
+
+    // ---------------------------------------------------------------- 编辑资料
+
+    static void editProfile(final Activity a) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, "编辑个人资料", "改的是 GitHub 账号上的公开信息和简介。"));
+        final EditText name = input(a, "昵称", "", false);
+        box.addView(name);
+        final EditText bio = input(a, "简介", "", true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(a, 8);
+        box.addView(bio, lp);
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "保存", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GithubApi.updateProfile(a, name.getText().toString().trim(),
+                        bio.getText().toString().trim(), new GithubApi.Callback<String>() {
+                            @Override
+                            public void onResult(String ok, String error) {
+                                Tip.show(a, error == null ? "资料已更新" : "更新失败：" + error, error != null);
+                                if (error == null && holder[0] != null) holder[0].dismiss();
+                            }
+                        });
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+    }
+
+    // ---------------------------------------------------------------- 仓库文件
+
+    private static String openedFor = null;
+
+    static void openRepo(final Activity a, final Repo repo) {
+        // 连点两下会叠出两个面板、两套网络请求，看起来就是「卡住点不动」
+        if (repo != null && repo.fullName != null && repo.fullName.equals(openedFor)) return;
+        openedFor = repo == null ? null : repo.fullName;
+        final Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(Ui.sheetBg(a, 24f));
+        int p = Ui.dp(a, 18);
+        wrap.setPadding(p, Ui.dp(a, 14), p, p);
+
+        wrap.addView(head(a, repo.fullName, "文件管理 · 点文件名可以看内容，长按删掉"));
+
+        final LinearLayout toolbar = rowLine(a);
+        wrap.addView(toolbar);
+
+        final LinearLayout listBox = new LinearLayout(a);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sc = new ScrollView(a);
+        sc.addView(listBox);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 320));
+        slp.topMargin = Ui.dp(a, 8);
+        wrap.addView(sc, slp);
+
+        toolbar.addView(btn(a, "＋ 新建文件", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                newFile(a, repo, "", new Runnable() {
+                    @Override
+                    public void run() {
+                        load(a, repo, "", listBox, wrap);
+                    }
+                });
+            }
+        }));
+        View gap = new View(a);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
+        toolbar.addView(gap);
+        toolbar.addView(btn(a, "删仓库", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirm(a, "删除仓库 " + repo.fullName + "？", "删了就找不回来了，需要令牌带 delete_repo 权限。",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                GithubApi.deleteRepo(a, repo.fullName, new GithubApi.Callback<String>() {
+                                    @Override
+                                    public void onResult(String ok, String error) {
+                                        Tip.show(a, error == null ? "仓库已删除" : "删除失败：" + error,
+                                                error != null);
+                                        if (error == null) d.dismiss();
+                                    }
+                                });
+                            }
+                        });
+            }
+        }));
+
+        d.setContentView(wrap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
+                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 30)), -2);
+        }
+        // 关掉就解锁：不然 openedFor 一直记着这个仓库，返回后再点会被当成「重复打开」直接吞掉
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dd) {
+                if (repo != null && repo.fullName != null
+                        && repo.fullName.equals(openedFor)) {
+                    openedFor = null;
+                }
+            }
+        });
+        d.show();
+        load(a, repo, "", listBox, wrap);
+    }
+
+    private static void load(final Activity a, final Repo repo, final String path,
+                             final LinearLayout listBox, final LinearLayout wrap) {
+        listBox.removeAllViews();
+        listBox.addView(hint(a, "正在读 /" + path + " …"));
+        GithubApi.listContents(a, repo.fullName, path, new GithubApi.Callback<List<GithubApi.GhFile>>() {
+            @Override
+            public void onResult(List<GithubApi.GhFile> files, String error) {
+                listBox.removeAllViews();
+                if (error != null) {
+                    listBox.addView(hint(a, "读不到文件：" + error));
+                    return;
+                }
+                if (!TextUtils.isEmpty(path)) {
+                    listBox.addView(fileRow(a, "‹ 返回上级", null, new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            String up = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
+                            load(a, repo, up, listBox, wrap);
+                        }
+                    }, null));
+                }
+                if (files == null || files.isEmpty()) {
+                    listBox.addView(hint(a, "这个目录还是空的，点「新建文件」写一个吧"));
+                    return;
+                }
+                for (final GithubApi.GhFile f : files) {
+                    View.OnClickListener click = new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (f.dir) {
+                                load(a, repo, f.path, listBox, wrap);
+                            } else {
+                                viewFile(a, repo, f);
+                            }
+                        }
+                    };
+                    View.OnLongClickListener hold = new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            confirm(a, "删除 " + f.name + "？", "会直接从仓库里删掉这个文件。",
+                                    new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            GithubApi.deleteFile(a, repo.fullName, f.path, f.sha,
+                                                    "delete " + f.path, new GithubApi.Callback<String>() {
+                                                        @Override
+                                                        public void onResult(String ok, String error) {
+                                                            Tip.show(a, error == null ? "已删除" : "删除失败：" + error,
+                                                                    error != null);
+                                                            load(a, repo, path, listBox, wrap);
+                                                        }
+                                                    });
+                                        }
+                                    });
+                            return true;
+                        }
+                    };
+                    listBox.addView(fileRow(a, (f.dir ? "📁 " : "📄 ") + f.name,
+                            f.dir ? "目录" : Fmt.size(f.size), click, hold));
+                }
+            }
+        });
+    }
+
+    private static View fileRow(Activity a, String name, String meta,
+                                View.OnClickListener click, View.OnLongClickListener hold) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackground(Ui.subtle(a, 12f));
+        r.setPadding(Ui.dp(a, 11), Ui.dp(a, 9), Ui.dp(a, 11), Ui.dp(a, 9));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(a, 6);
+        r.setLayoutParams(lp);
+        TextView n = new TextView(a);
+        n.setText(name);
+        n.setTextSize(12f);
+        n.setTextColor(Ui.textPrimary(a));
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        n.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(n);
+        if (meta != null) {
+            TextView m = new TextView(a);
+            m.setText(meta);
+            m.setTextSize(9f);
+            m.setTextColor(Ui.textHint(a));
+            r.addView(m);
+        }
+        if (click != null) r.setOnClickListener(click);
+        if (hold != null) r.setOnLongClickListener(hold);
+        return r;
+    }
+
+    /** 建文件：直接写内容，等于「上传一个文本文件」。 */
+    static void newFile(final Activity a, final Repo repo, final String dir, final Runnable done) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, "新建文件", TextUtils.isEmpty(dir) ? "放在仓库根目录"
+                : "放在 /" + dir));
+        final EditText name = input(a, "文件名，例如 README.md", "", false);
+        box.addView(name);
+        final EditText body = input(a, "文件内容", "", true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(a, 8);
+        box.addView(body, lp);
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "提交", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String n = name.getText().toString().trim();
+                if (n.isEmpty()) {
+                    Tip.show(a, "得有个文件名");
+                    return;
+                }
+                String path = TextUtils.isEmpty(dir) ? n : dir + "/" + n;
+                GithubApi.putFile(a, repo.fullName, path,
+                        body.getText().toString().getBytes(), "add " + path,
+                        new GithubApi.Callback<String>() {
+                            @Override
+                            public void onResult(String ok, String error) {
+                                Tip.show(a, error == null ? "已提交" : "提交失败：" + error, error != null);
+                                if (error == null) {
+                                    if (holder[0] != null) holder[0].dismiss();
+                                    if (done != null) done.run();
+                                }
+                            }
+                        });
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+    }
+
+    /** 看文件内容，可以整段复制（等于「下载」到剪贴板）。 */
+    /** 能当文本看的后缀（其余一律按二进制处理，绝不去拉内容）。 */
+    private static boolean textLike(String name) {
+        String n = name == null ? "" : name.toLowerCase();
+        String[] ok = {"txt", "md", "markdown", "java", "kt", "kts", "xml", "json", "gradle",
+                "properties", "yml", "yaml", "sh", "bat", "c", "cc", "cpp", "h", "hpp", "py",
+                "html", "htm", "css", "js", "ts", "svg", "gitignore", "pro", "toml", "ini", "cfg"};
+        int dot = n.lastIndexOf('.');
+        if (dot < 0) return n.equals("gitignore") || n.equals("license");
+        String ext = n.substring(dot + 1);
+        for (String x : ok) if (x.equals(ext)) return true;
+        return false;
+    }
+
+    private static final java.util.HashMap<String, String> TEXT_CACHE = new java.util.HashMap<>();
+
+    static void viewFile(final Activity a, final Repo repo, final GithubApi.GhFile f) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, f.name, "/" + f.path + " · " + Fmt.size(f.size)));
+        final TextView content = new TextView(a);
+        content.setText("正在读取…");
+        content.setTextSize(11f);
+        content.setTextColor(Ui.textSecondary(a));
+        content.setBackground(Ui.subtle(a, 12f));
+        content.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        content.setTextIsSelectable(true);
+        ScrollView sc = new ScrollView(a);
+        sc.addView(content);
+        box.addView(sc, new LinearLayout.LayoutParams(-1, Ui.dp(a, 260)));
+
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "复制内容", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.ClipboardManager cp = (android.content.ClipboardManager)
+                        a.getSystemService(Activity.CLIPBOARD_SERVICE);
+                cp.setPrimaryClip(android.content.ClipData.newPlainText(f.name, content.getText()));
+                Tip.show(a, "已复制到剪贴板");
+            }
+        }));
+        acts.addView(btn(a, "关闭", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+
+        // 压缩包 / 图片 / apk 这类根本不能当文本看：直接说清楚，别去拉几 MB 再卡住界面
+        if (!textLike(f.name)) {
+            content.setText("这是二进制文件（" + Fmt.size(f.size) + "），没法当文本预览。\n"
+                    + "想用它：点「复制下载链接」，或到仓库页面直接下载。");
+            ((TextView) acts.getChildAt(0)).setText("复制下载链接");
+            acts.getChildAt(0).setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    LinkKit.copy(a, "https://raw.githubusercontent.com/" + repo.fullName
+                            + "/HEAD/" + f.path);
+                }
+            });
+            return;
+        }
+
+        String cacheKey = repo.fullName + "/" + f.path;
+        String cached = TEXT_CACHE.get(cacheKey);
+        if (cached != null) {
+            content.setText(cached);
+            return;
+        }
+        GithubApi.readFile(a, repo.fullName, f.path, new GithubApi.Callback<GithubApi.FileText>() {
+            @Override
+            public void onResult(GithubApi.FileText ft, String error) {
+                if (error != null) {
+                    content.setText("读不到：" + error);
+                    return;
+                }
+                if (ft == null || TextUtils.isEmpty(ft.text)) {
+                    content.setText("这个文件是空的，或者内容不可读。");
+                    return;
+                }
+                TEXT_CACHE.put(cacheKey, ft.text);
+                if (TEXT_CACHE.size() > 30) TEXT_CACHE.clear();
+                content.setText(ft.text);
+            }
+        });
+    }
+
+    static void confirm(final Activity a, String title, String sub, final Runnable yes) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, title, sub));
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "确定", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                yes.run();
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+    }
+
+    private static TextView hint(Activity a, String text) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(10.5f);
+        t.setTextColor(Ui.textTertiary(a));
+        t.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+        return t;
+    }
+}

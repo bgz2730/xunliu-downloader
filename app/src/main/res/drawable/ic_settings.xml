@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置：三条滑杆 + 三个圆钮（比齿轮在小尺寸下干净得多） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4.2,7.2 L13.4,7.2 M16.6,7.2 L19.8,7.2"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    <path android:pathData="M4.2,12 L7.4,12 M10.6,12 L19.8,12"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    <path android:pathData="M4.2,16.8 L12.4,16.8 M15.6,16.8 L19.8,16.8"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    <path android:pathData="M15,5.4 A1.8,1.8 0 1 1 15,9 A1.8,1.8 0 1 1 15,5.4 Z"
+        android:fillColor="#FFFFFF" />
+    <path android:pathData="M9,10.2 A1.8,1.8 0 1 1 9,13.8 A1.8,1.8 0 1 1 9,10.2 Z"
+        android:fillColor="#FFFFFF" />
+    <path android:pathData="M14,15 A1.8,1.8 0 1 1 14,18.6 A1.8,1.8 0 1 1 14,15 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

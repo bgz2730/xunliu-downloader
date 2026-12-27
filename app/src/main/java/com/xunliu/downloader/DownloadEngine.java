@@ -1,0 +1,2760 @@
+package com.xunliu.downloader;
+
+import android.content.Context;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 下载引擎：一个任务会被切成 N 段（aria2 风格）并发抓取，
+ * 支持暂停 / 断点续传 / 删除，任务列表落地到 files/tasks.json。
+ */
+public class DownloadEngine {
+
+    public interface Listener {
+        void onChanged();
+    }
+
+    private static DownloadEngine instance;
+
+    private final Context app;
+    private final List<Task> tasks = new CopyOnWriteArrayList<>();
+    private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, long[]> rate = new ConcurrentHashMap<>();
+
+    /**
+     * 每条下载的起始信息：{启动时刻(ms), 启动时已完成字节, 换线路次数}。
+     * dl.ok / dl.fail / dl.progress 用它算「耗时 / 平均速度」，断点续传时只算本次真正下的字节。
+     */
+    private final ConcurrentHashMap<String, long[]> meta = new ConcurrentHashMap<>();
+
+    /**
+     * 进度日志节流：{上次记录时刻, 上次看到的 done, 上次「卡住」记录时刻, 上次有进展的时刻}。
+     * 之前整个下载过程一条日志都没有，出问题只能看开始那行 dl.route —— 现在每 2 秒一条、
+     * 15 秒没动静再补一条 dl.stall。
+     */
+    private final ConcurrentHashMap<String, long[]> plog = new ConcurrentHashMap<>();
+    // 2.12.0：stlog 这张「按任务 id 记上次有进展时刻」的表已经删了。
+    // 它有两个问题：① 只在 t.done 增长时刷新，done 长时间不涨就一直往上累（跨 hop、跨 job 都不清），
+    // 于是出现 stall:299663 比任务总时长 ms:52765 还大的怪值；② 它记的是「任务多久没涨」，不是
+    // 用户要的「本次连接多久没收到字节」。现在这两个数都由 Job 自己的 lastByteAt / connAt 算（见 logStall）。
+    /**
+     * 进度日志间隔（2.11.0 起 2 秒）。
+     *
+     * 之前放宽到 5 秒是为了省日志量，结果「6.4 秒下完只打一条 60%」，短下载几乎看不见过程。
+     * 现在规则是「每 2 秒 **或** 进度涨了 15% 就记一条」，两头的毛病都能治：
+     * 快下载靠百分比触发（能打出 0/15/30/…），慢下载靠时间触发（每 2 秒一条）。
+     */
+    private static final long PROGRESS_MS = 2000;
+    /** 进度涨了这么多（百分点）就强制记一条，不管离上次多久。 */
+    private static final int PROGRESS_PCT_STEP = 15;
+    /** 多久没有新字节就算「卡住」（只影响日志）。 */
+    private static final long STALL_MS = 15000;
+    private static final long STALL_LOG_MS = 20000;
+    /** 读超时：15 秒收不到任何字节就抛 SocketTimeoutException，交给重连逻辑。 */
+    private static final int READ_TIMEOUT_MS = 15000;
+    /** 10 秒没有新字节就主动断开这条连接，让它立刻重连续传（不再等它自己恢复）。 */
+    private static final long STALL_KICK_MS = 10000;
+    /** 两次主动断开之间至少隔 8 秒，避免来回抖。 */
+    private static final long KICK_MIN_GAP = 8000;
+    /**
+     * 新连接允许的「零进展」宽限：一条新连接开了 10 秒、done 一个字节都没涨，直接换下一条镜像。
+     * 以前是「同线路重连 3 次、每次 15 秒」，光是原地重连就能吃掉 45~60 秒
+     * （日志 20:16:39 开始、20:17:00 才换线路，前 59 秒只下了 3.9MB 就是这么来的）。
+     */
+    private static final long NEW_CONN_GRACE_MS = 10000;
+    /**
+     * 刚换过镜像的这条新连接，宽限期只给 5 秒（2.10.0）。
+     *
+     * 为什么比首跳短：首跳还带着「试试看」的性质，多给几秒；而换线路本身就是「上一条已经废了」，
+     * 这时候再原地等 10 秒纯属浪费 —— 日志里 hops:3 那趟，每次切换都要 15~20 秒才动，就是 10 秒宽限 + 建连时间。
+     */
+    private static final long HOP_GRACE_MS = 5000;
+    /** 跨线路累计零进展到这个时长就判失败（毫秒）。见 Job.deadSince 的注释。 */
+    private static final long ZERO_FAIL_MS = 60000;
+    /**
+     * 同一时刻最多几条下载在跑（2.10.0 起固定 1）。
+     *
+     * 为什么：20:38 那次同一份 zip 并发两个任务（928ff09023 / 4208c25002），
+     * 36 秒重叠期里两个 task 各切 3 次、各花 86s / 31s，谁都抢不到带宽；
+     * 而单任务跑的时候能到 3.5 MB/s。串行 = 总时间更短。
+     */
+    private static final int MAX_RUNNING = 1;
+
+    // ---- 换线路原因（reason）的取值：2.10.0 统一定义，别再把异常原文当原因塞进去 ----
+    /** 新连接在宽限期内一个字节都没下（判据是 done 没涨，不是 lastByteAt）。 */
+    static final String R_ZERO_PROGRESS = "zero_progress";
+    /** 连接空闲超时（我们自己掐断后重连也没进展）。 */
+    static final String R_IDLE = "idle";
+    /** 连不上：DNS / 握手 / 拒绝连接。 */
+    static final String R_CONNECT = "connect_fail";
+    /** 读超时。 */
+    static final String R_TIMEOUT = "timeout";
+    /** 我们主动 disconnect() 造成的 SocketException("Socket closed") —— 是**结果**不是原因。 */
+    static final String R_SOCKET_CLOSED = "socket_closed";
+    /** 其他异常。 */
+    static final String R_ERROR = "error";
+    /** HTTP 状态码前缀，完整值形如 http_403 / http_404。 */
+    static final String R_HTTP = "http_";
+    /** 首跳测速：最多拿前几条线路做对比。 */
+    private static final int SPEED_PICK_LINES = 4;
+    /** 首跳测速每条线路拉多少字节做样本（96KB：小到不浪费流量，大到能看出速度差别）。 */
+    private static final int SPEED_SAMPLE_BYTES = 320 * 1024;
+    /** 首跳测速最多等多久（毫秒）。到点就用测出来的最好那条（没读完的按已跑时长折算）。 */
+    private static final long SPEED_PICK_WAIT_MS = 4000;
+    /**
+     * 单镜像「首字节」超时（2.13.0）：1.5 秒连响应头都没拿到就放弃这条，判 usable:false。
+     *
+     * 为什么：2.12.0 的 probe_ms 是 4001，占整次下载（11854ms）的 36% —— 其中约 3 秒纯粹在等
+     * 一条已经死掉的镜像（hk.gh-proxy.com，http:0 ms:0）把 4 秒窗口耗满。测速是「排序」用的，
+     * 不值得为了给一条死线路一个精确成绩而拖住整个下载。
+     */
+    private static final long SPEED_TTFB_MS = 1500;
+    /** 拿到首字节后至少再量这么久（毫秒），或读满样本即收 —— 避免只测到首包就把 1KB 当速度。 */
+    private static final long SPEED_MIN_WINDOW_MS = 1200;
+    /**
+     * 已经有一条可用成绩后，其余镜像最多再等这么久（毫秒）就收工。
+     *
+     * 「最快一个返回 + 其余最多再等 1 秒」：只要有人能跑，就没必要等慢的那几条把窗口耗满。
+     */
+    private static final long SPEED_GRACE_MS = 800;
+    /**
+     * 「可用」的门槛（KB/s）：低于这个值的镜像不参与「最快」的竞争（只用来兜底）。
+     *
+     * 为什么要门槛：96KB 样本下 gh-proxy.com 158KB/s、hk.gh-proxy.com 157KB/s 只差 1KB/s，
+     * 这点差别在真实下载里没有意义（实际能到 7 MB/s）。所以测速只做**可用性筛选**：
+     * 先排除明显不能用的（0 字节 / 连不上 / 低于门槛），再在可用集合里按速度排、速度接近时按历史优先级排。
+     */
+    private static final int SPEED_USABLE_KBPS = 50;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final ExecutorService chunkPool = Executors.newCachedThreadPool();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private volatile Listener listener;
+    /**
+     * 进度 ticker 是否还在跑（true = 有 RUNNING 任务、正在每 500ms 刷新）。
+     * 只给 dl.state 诊断用：状态说 running 但 ticker 停了 = 任务已经「没人管」了。
+     */
+    private volatile boolean tickerOn = false;
+    /** 当前在跑的下载任务 id（串行下载：同一时刻最多 MAX_RUNNING 条，null = 空闲）。 */
+    private volatile String runningId = null;
+    /** 排队任务的入队时刻（算 wait_ms 用；Task 本身不落盘这个字段）。 */
+    private final java.util.HashMap<String, Long> queuedAt = new java.util.HashMap<>();
+    private volatile int threads = 4;
+    private volatile boolean ghProxy = true;
+    private final int maxThreads = 16;
+    private final Object ioLock = new Object();
+
+    /** pool.state 的节流：ticker 是 500ms，这里 20 轮（约 10 秒）才记一条。 */
+    private int poolTick = 0;
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            long now = System.currentTimeMillis();
+            // 线程池 / 连接池水位（2.16.0）：每 10 秒一条。
+            // 为什么要看这个：4 线程下 12 个连接全是 CLOSE_WAIT、或者 jobs 里挂着 5 个 Job 只有 1 个在跑，
+            // 都是「下不动」的真实原因；光看 dl.progress 只会看到速度 0。
+            if (++poolTick % 20 == 0) logPool();
+            reclaimOrphans();   // 先收拾僵尸：不然它会一直占着「在跑」的位，队列永远放不出来
+            boolean active = false;
+            for (Task t : tasks) {
+                if (t.status == Task.RUNNING) {
+                    active = true;
+                    long[] r = rate.get(t.id);
+                    if (r == null) {
+                        rate.put(t.id, new long[]{t.done, now});
+                        t.speed = 0;
+                    } else {
+                        long dt = now - r[1];
+                        if (dt >= 300) {
+                            long inst = Math.max(0, (t.done - r[0]) * 1000 / dt);
+                            // 指数平滑：直接用瞬时速度，数字会一跳一跳，看着像卡住
+                            t.speed = t.speed <= 0 ? inst
+                                    : (long) (t.speed * 0.65f + inst * 0.35f);
+                            r[0] = t.done;
+                            r[1] = now;
+                        }
+                    }
+                    logStall(t, now);
+                    Job j = jobs.get(t.id);
+                    if (j != null) j.watchStall(now);   // 10 秒没数据 → 主动断开重连
+                } else {
+                    t.speed = 0;
+                }
+            }
+            if (active) {
+                tickerOn = true;
+                notifyChanged();
+                try {
+                    Notify.progress(app, tasks);
+                } catch (Throwable ignored) {
+                }
+                main.postDelayed(this, 500);
+            } else {
+                tickerOn = false;
+                try {
+                    Notify.progress(app, tasks);   // running==0 时会自动撤掉进度条
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    };
+
+    /** 线程池 / 连接池 / 队列的水位（主线程只读内存款，30 行以内的循环，不做 IO 与网络）。 */
+    private void logPool() {
+        try {
+            int alive = 0, conns = 0, cancel = 0;
+            for (Job j : jobs.values()) {
+                if (j != null && j.alive()) alive++;
+                if (j != null && j.conns != null) conns += j.conns.size();
+                if (j != null && j.cancelled) cancel++;
+            }
+            int running = 0, queued = 0, paused = 0, done = 0, error = 0;
+            for (Task t : tasks) {
+                if (t.status == Task.RUNNING) running++;
+                else if (t.status == Task.QUEUED) queued++;
+                else if (t.status == Task.PAUSED) paused++;
+                else if (t.status == Task.DONE) done++;
+                else if (t.status == Task.ERROR) error++;
+            }
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("jobs", jobs.size());                       // 状态表里挂着的 Job 数（应该 ≈ running）
+            d.put("alive", alive);                            // 其中线程还活着的（>jobs 说明有僵尸没回收）
+            d.put("conns", conns);                            // 当前存活 HTTP 连接总数（≫ threads×2 就是连接泄漏）
+            d.put("cancel", cancel);                          // 已打取消标记还没退出的 Job
+            d.put("threads", threads);                        // 每条任务用的并发线程数（设置里的「线程数」）
+            d.put("running", running);                        // 正在下
+            d.put("queued", queued);                          // 排队等串行位
+            d.put("paused", paused);                          // 暂停
+            d.put("done", done);                              // 已下完
+            d.put("error", error);                            // 失败
+            d.put("tick_on", tickerOn);                       // ticker 是否还在跑
+            com.xunliu.downloader.log.Logx.perf(com.xunliu.downloader.log.LogEvents.POOL_STATE,
+                    "池水位：Job " + d.opt("jobs") + "/活 " + alive + " · 连接 " + conns
+                            + " · 跑 " + running + " 排 " + queued + " 暂停 " + paused, d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private DownloadEngine(Context c) {
+        this.app = c.getApplicationContext();
+        this.threads = Prefs.threads(app);
+        this.ghProxy = Prefs.accel(app);
+        load();
+        tickerOn = true;
+        main.post(ticker);
+    }
+
+    public static synchronized DownloadEngine get(Context c) {
+        if (instance == null) instance = new DownloadEngine(c);
+        return instance;
+    }
+
+    public void setListener(Listener l) {
+        this.listener = l;
+    }
+
+    public List<Task> getTasks() {
+        return tasks;
+    }
+
+    public int getThreads() {
+        return threads;
+    }
+
+    public void setThreads(int n) {
+        threads = Math.max(1, Math.min(maxThreads, n));
+        Prefs.setThreads(app, threads);
+        save();
+    }
+
+    public boolean isGhProxy() {
+        return ghProxy;
+    }
+
+    public void setGhProxy(boolean b) {
+        ghProxy = b;
+        Prefs.setAccel(app, b);
+    }
+
+    public void notifyChanged() {
+        final Listener l = listener;
+        if (l != null) main.post(new Runnable() {
+            @Override
+            public void run() {
+                l.onChanged();
+            }
+        });
+    }
+
+    /** 目标文件的父目录不存在就先建出来：ENOENT 有一半是它引起的。 */
+    static void ensureParent(String path) {
+        try {
+            if (path == null) return;
+            File f = new File(path);
+            File p = f.getParentFile();
+            if (p != null && !p.exists()) p.mkdirs();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 当前有没有可用网络（不是「连上 Wi-Fi 但没网」那种）。 */
+    public boolean online() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            android.net.Network n = cm.getActiveNetwork();
+            if (n == null) return false;
+            android.net.NetworkCapabilities cap = cm.getNetworkCapabilities(n);
+            return cap != null && cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    private Boolean netWatched = null;
+
+    /** 网络回来时，把因为断网停在「没有网络」的任务自动接上。 */
+    private void watchNetwork() {
+        if (netWatched != null) return;
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                netWatched = false;
+                return;
+            }
+            cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(android.net.Network network) {
+                    resumeNetPaused();
+                }
+            });
+            netWatched = true;
+        } catch (Throwable e) {
+            netWatched = false;
+        }
+    }
+
+    private void resumeNetPaused() {
+        final List<Task> copy = new ArrayList<>(tasks);
+        for (final Task t : copy) {
+            if (t.status != Task.PAUSED) continue;
+            if (t.error == null || !t.error.contains("没有网络")) continue;
+            t.error = "";
+            t.status = Task.RUNNING;
+            start(t);
+        }
+        notifyChanged();
+    }
+
+    public File downloadDir() {
+        File d = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (d == null) d = new File(app.getFilesDir(), "Download");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    // ---------------------------------------------------------------- 任务增删
+
+    public Task addTask(String input) {
+        return addTask(input, "");
+    }
+
+    /** repoFull：这条下载属于哪个仓库（owner/repo），装配时直接记下，装完就能精确回填「本机已安装」。 */
+    public Task addTask(String input, String repoFull) {
+        String url = normalize(input);
+        // 问题1（2.10.0）：同一文件已经有任务在跑/暂停着 → 直接复用，不再新建第二个。
+        // 20:38 那次 928ff09023 和 4208c25002 同时下同一份 zip，36 秒重叠、互抢带宽，
+        // 两个 task 各切 3 次镜像才勉强下完（86s / 31s），而单任务能到 3.5 MB/s。
+        Task dup = findActive(url);
+        if (dup != null) {
+            org.json.JSONObject dd = new org.json.JSONObject();
+            try {
+                dd.put("task", dup.id);                                    // 复用的那个任务 id
+                dd.put("name", dup.name);                                  // 文件名
+                dd.put("state", stateOf(dup, jobs.get(dup.id)));            // 它现在什么状态
+                dd.put("done", dup.done);                                  // 已下字节
+                dd.put("size", dup.size);                                  // 文件总大小，字节
+                dd.put("pct", dup.size > 0 ? (int) (dup.done * 100 / dup.size) : 0);  // 百分比
+                dd.put("repo", dup.repo == null ? "" : dup.repo);           // 属于哪个仓库
+                dd.put("why", "same-source");                              // 去重依据：同源地址
+            } catch (Throwable ignored) {
+            }
+            com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.UX,
+                    com.xunliu.downloader.log.LogEvents.DL_DUP, "已有同一文件的下载，复用任务 " + dup.id, dd);
+            // 如果它是「暂停 / 失败」状态，说明用户这次就是要它继续 —— 顺手恢复
+            if (dup.status == Task.PAUSED || dup.status == Task.ERROR) resume(dup);
+            return dup;
+        }
+        Task t = new Task();
+        t.id = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        t.sourceUrl = url;
+        t.repo = repoFull == null ? "" : repoFull;
+        t.url = ghProxy ? proxied(url) : url;
+        t.createdAt = System.currentTimeMillis();
+        t.name = nameFromUrl(url);
+        t.dir = downloadDir().getAbsolutePath();
+        t.path = new File(downloadDir(), uniqueName(t.name, t.id)).getAbsolutePath();
+        tasks.add(0, t);
+        notifyChanged();
+        save();
+        org.json.JSONObject ld = new org.json.JSONObject();
+        try {
+            ld.put("task", t.id);
+            ld.put("repo", t.repo);
+            ld.put("name", t.name);
+            ld.put("proxy", ghProxy);
+        } catch (Throwable ignored) {
+        }
+        com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.UX, com.xunliu.downloader.log.LogEvents.DL_ADD, "新建下载 " + t.name, ld);
+        start(t);
+        return t;
+    }
+
+    /**
+     * 找「同一文件、还没下完」的已有任务（去重用）。
+     *
+     * 判据（三项都要满足）：① 同一个源地址（已经是 normalize 过的）② 同一个下载目录 ③ 状态不是 DONE。
+     * 为什么不合并 DONE：下完的文件用户可能想再下一份（比如换了镜像想重试），那是新任务。
+     * 为什么还比目录：同一个 URL 下到不同目录（比如用户改了下载目录）是两份东西，不该复用。
+     *
+     * 线程：主线程调用（addTask 的调用方都在主线程）；只读内存里的 tasks。
+     */
+    private Task findActive(String url) {
+        String dir = downloadDir().getAbsolutePath();
+        for (Task t : tasks) {
+            if (t == null || t.status == Task.DONE) continue;
+            String src = t.sourceUrl == null ? "" : t.sourceUrl.trim();
+            if (!url.equals(src)) continue;
+            String td = t.dir == null ? "" : t.dir.trim();
+            if (!td.isEmpty() && !td.equals(dir)) continue;
+            return t;
+        }
+        return null;
+    }
+
+    /** 现在是不是接在 Wi-Fi / 有线网络上。 */
+    public boolean onWifi() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            android.net.Network n = cm.getActiveNetwork();
+            if (n == null) return false;
+            android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            return nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    public void start(Task t) {
+        if (jobs.containsKey(t.id)) return;
+        if (Prefs.wifiOnly(app) && !onWifi()) {
+            if (t.status != Task.PAUSED) {
+                t.status = Task.PAUSED;
+                t.error = "已开启「仅 Wi-Fi 下载」，连上 Wi-Fi 后点继续";
+                notifyChanged();
+                save();
+            }
+            return;
+        }
+        // 串行（2.10.0）：已经有任务在跑就排队，不再并发抢带宽
+        if (jobs.size() >= MAX_RUNNING) {
+            queue(t, "已有任务在下载，排队等待");
+            return;
+        }
+        Long qa = queuedAt.remove(t.id);
+        Job job = new Job(t);
+        jobs.put(t.id, job);
+        runningId = t.id;
+        t.status = Task.RUNNING;
+        t.error = "";
+        if (qa != null) {
+            // dl.queue（INFO，action:start）：排队结束、真正开跑，带等了多久
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", t.id);                              // 任务 id
+                d.put("name", t.name);                            // 文件名
+                d.put("action", "start");                         // start = 从排队转成开跑
+                d.put("wait_ms", System.currentTimeMillis() - qa); // 在队列里等了多久（毫秒）
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_QUEUE,
+                        "排队结束，开始下载 " + t.name + " · 等了 " + (System.currentTimeMillis() - qa) + "ms", d);
+            } catch (Throwable ignored) {
+            }
+        }
+        main.removeCallbacks(ticker);
+        main.post(ticker);
+        pool.execute(job);
+        notifyChanged();
+    }
+
+    /**
+     * 把任务放进队列（status=QUEUED），并记一条 dl.queue。
+     *
+     * 为什么要有队列：并发两个任务同时换镜像、同时抢带宽，谁都下不动（见 MAX_RUNNING 的注释）。
+     * 排队期间不动网络，等前一条结束（下完 / 暂停 / 失败）再自动开跑，见 {@link #startNext()}。
+     */
+    private void queue(Task t, String why) {
+        if (t.status == Task.QUEUED) return;
+        t.status = Task.QUEUED;
+        t.error = why;
+        queuedAt.put(t.id, System.currentTimeMillis());
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);                        // 任务 id
+            d.put("name", t.name);                      // 文件名
+            d.put("action", "wait");                    // wait = 进入排队
+            d.put("ahead", jobs.size());                // 前面还有几个在执行
+            d.put("by", runningId == null ? "" : runningId);  // 挡在前面的那个任务 id
+            com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_QUEUE,
+                    "排队等待 " + t.name + " · 前面还有 " + jobs.size() + " 个任务", d);
+        } catch (Throwable ignored) {
+        }
+        notifyChanged();
+        save();
+    }
+
+    /**
+     * 有任务结束（下完 / 暂停 / 失败 / 线程退出）后调一次：从队列里挑最早那个开跑。
+     *
+     * 线程：下载线程的 finally 里调用；start() 内部会 post 到主线程跑 ticker，本身线程安全。
+     */
+    private void startNext() {
+        if (jobs.size() >= MAX_RUNNING) return;
+        Task next = null;
+        // tasks 是「新任务 add(0, t)」，所以从尾部往前找才是最早的那个
+        for (int i = tasks.size() - 1; i >= 0; i--) {
+            Task c = tasks.get(i);
+            if (c != null && c.status == Task.QUEUED) {
+                next = c;
+                break;
+            }
+        }
+        if (next == null) return;
+        start(next);
+    }
+
+    public void pause(Task t) {
+        Job j = jobs.get(t.id);
+        if (j != null) {
+            j.paused = true;
+        } else if (t.status != Task.DONE) {
+            queuedAt.remove(t.id);
+            t.status = Task.PAUSED;
+            notifyChanged();
+            save();
+        }
+    }
+
+    public void resume(Task t) {
+        if (t.status == Task.DONE || jobs.containsKey(t.id)) return;
+        start(t);
+    }
+
+    public void remove(Task t) {
+        cancel(t, "remove");
+    }
+
+    /**
+     * 取消一条下载并清理干净（用户删除 + 僵尸回收共用同一个出口）。
+     *
+     * 为什么单独有这个出口：2.12.0 之前 `remove()` 只做了「字段清空 + 删文件」三件事，
+     * 但**没关连接、没释放 runningId、没打日志** —— 于是：
+     *   ① 线程还在 in.read() 里挂着，继续往一个已经删掉的文件里写（或被 disconnect 后抛错再走一遍换线路）；
+     *   ② runningId 还指着它，MAX_RUNNING=1 的队列永久堵死，后面排队的任务再也起不来；
+     *   ③ 日志里只剩任务凭空消失，事后完全不知道为什么没了。
+     *
+     * 现在的顺序：先掐网络（置 cancelled/abort + disconnect 所有连接）→ 再摘任务 → 删半截文件 →
+     * 释放串行位并放行队列 → 打一条 dl.cancel。
+     *
+     * @param t   要取消的任务
+     * @param why 为什么取消（remove 用户删除 / orphan 僵尸回收 / user 用户主动取消）
+     * @return true = 真的取消了一个任务（false = 任务本来就不在列表里）
+     *
+     * 线程：主线程调用（UI 删除、ticker 回收都在主线程）。
+     */
+    public boolean cancel(Task t, String why) {
+        if (t == null) return false;
+        Job j = jobs.get(t.id);
+        boolean wasRunning = t.status == Task.RUNNING;
+        String state = stateOf(t, j);
+        // ① 先掐网络：让下载线程的下一次 read/connect 立刻抛异常退出，而不是继续往删掉的文件里写
+        if (j != null) {
+            j.cancelled = true;
+            j.abort = true;
+            for (HttpURLConnection c : j.conns) {
+                try {
+                    c.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        // ② 摘任务 + 清状态表
+        tasks.remove(t);
+        rate.remove(t.id);
+        queuedAt.remove(t.id);
+        // 线程已经结束的直接把 Job 摘掉；还活着的交给它自己的 finally 去 remove（避免和线程抢）
+        if (j == null || !j.alive()) jobs.remove(t.id);
+        // ③ 删半截文件（已下完的也删：这个出口就是「用户不要了」）
+        try {
+            if (t.path != null) {
+                deleteQuietly(new File(t.path));
+                deleteQuietly(new File(t.path + ".part"));
+            }
+        } catch (Throwable ignored) {
+        }
+        // ④ 释放串行位 + 放行队列
+        boolean freed = false;
+        if (t.id.equals(runningId)) {
+            runningId = null;
+            freed = true;
+        }
+        // ⑤ 日志：这条任务是被谁、以什么状态取消的，下到哪了，线程还在不在
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);                                    // 任务 id
+            d.put("name", t.name == null ? "" : t.name);             // 文件名
+            d.put("state", state);                                  // 取消前的状态（running/stalled/orphan/zombie/...）
+            d.put("why", why == null ? "" : why);                    // 为什么取消：remove / orphan / user
+            d.put("done", t.done);                                  // 已下字节
+            d.put("size", t.size);                                  // 总大小（字节）
+            d.put("pct", t.size > 0 ? (int) (t.done * 100 / t.size) : 0);  // 百分比
+            d.put("host", hostOf(t.url));                            // 取消时用的线路
+            d.put("thread_alive", j != null && j.alive());           // 取消瞬间线程还在不在（false = 早就是僵尸了）
+            if (j != null && j.flow != null) d.put("flowId", j.flow.id);   // 属于哪次下载（和 dl.* 串起来）
+            com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_CANCEL,
+                    "取消下载 " + (t.name == null ? t.id : t.name) + " · " + state
+                            + (t.size > 0 ? " · " + (t.done * 100 / t.size) + "%" : "") + " · " + why, d);
+        } catch (Throwable ignored) {
+        }
+        notifyChanged();
+        save();
+        if (wasRunning || freed) startNext();   // 串行位腾出来了，把队列里最早那条放出来
+        return true;
+    }
+
+    /**
+     * 僵尸回收：把「状态还在跑、下载线程却已经没了」的任务（orphan）收拾掉。
+     *
+     * 为什么必须有：MAX_RUNNING=1 的串行队列靠 `runningId` 放行下一条。只要有一条 orphan 卡在
+     * RUNNING（线程被系统杀了 / 异常退出路径没走到 finally），runningId 就永远指着它，
+     * 队列后面所有任务再也起不来 —— 表现就是「点了下载没反应，进度条一直不动」。
+     *
+     * 处理方式刻意保守：**不删任务、不删文件**，只把状态改成「已暂停」并写清原因，
+     * 用户点继续就能从 done 处续传（比直接丢掉更符合直觉）；同时释放 runningId 放行队列。
+     *
+     * 线程：主线程（ticker 每轮开头调一次）。
+     */
+    private void reclaimOrphans() {
+        boolean freed = false;
+        try {
+            for (Task t : new ArrayList<>(tasks)) {
+                if (t == null || t.status != Task.RUNNING) continue;
+                if (jobs.containsKey(t.id)) continue;       // 线程还在，不是孤儿
+                t.status = Task.PAUSED;
+                t.error = "下载线程已丢失，点继续可续传";
+                if (t.id.equals(runningId)) {
+                    runningId = null;
+                    freed = true;
+                }
+                logState(t, null, "paused", "下载线程已丢失（孤儿任务，已自动回收并暂停）", "ticker");
+            }
+            // ② 反向僵尸：任务状态已经停了（暂停/失败/完成），下载线程却还在跑。
+            //    它不会占 runningId，但会一直握着连接、往文件里写 —— 用户再点「继续」就是两条线程写同一个文件。
+            //    以前这里只报不处理，现在直接掐：置 abort + disconnect，然后把 job 摘掉。
+            for (String id : new ArrayList<>(jobs.keySet())) {
+                Job j = jobs.get(id);
+                Task t = null;
+                for (Task x : tasks) {
+                    if (x != null && x.id.equals(id)) {
+                        t = x;
+                        break;
+                    }
+                }
+                boolean stopped = t == null || t.status != Task.RUNNING;
+                if (!stopped) continue;
+                if (j == null || !j.alive()) {
+                    jobs.remove(id);      // 线程已经结束，只是没摘干净
+                    continue;
+                }
+                j.cancelled = true;
+                j.abort = true;
+                for (HttpURLConnection c : j.conns) {
+                    try {
+                        c.disconnect();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                jobs.remove(id);
+                if (t != null) {
+                    logState(t, null, "zombie", "状态已停但下载线程还在跑（已强制收工并断开连接）", "ticker");
+                }
+            }
+            // runningId 指向一个已经不存在的任务：直接放掉（否则队列永远等一个不会来的「收工」）
+            if (runningId != null && !jobs.containsKey(runningId)) {
+                runningId = null;
+                freed = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (freed) {
+            notifyChanged();
+            save();
+            startNext();
+        }
+    }
+
+    public void pauseAll() {
+        for (Task t : tasks) {
+            if (t.status == Task.RUNNING) {
+                pause(t);
+            } else if (t.status == Task.QUEUED) {
+                // 排队中的也要一起停，否则「全部暂停」之后前一条退出会把排队那条自动放出来
+                t.status = Task.PAUSED;
+                t.error = "全部暂停";
+                queuedAt.remove(t.id);
+            }
+        }
+        notifyChanged();
+        save();
+    }
+
+    public void resumeAll() {
+        for (Task t : tasks) {
+            if (t.status == Task.PAUSED || t.status == Task.ERROR) resume(t);
+        }
+    }
+
+    public void clearFinished() {
+        for (Task t : tasks) {
+            if (t.status == Task.DONE) {
+                tasks.remove(t);
+            }
+        }
+        notifyChanged();
+        save();
+    }
+
+    public int runningCount() {
+        int n = 0;
+        for (Task t : tasks) if (t.status == Task.RUNNING) n++;
+        return n;
+    }
+
+    public long downloadedTotal() {
+        long n = 0;
+        for (Task t : tasks) n += Math.max(0, t.done);
+        return n;
+    }
+
+    // ---------------------------------------------------------------- 任务线程
+
+    private class Job implements Runnable {
+        final Task t;
+        final java.util.List<String> lines;
+        /**
+         * 这一次下载的 flow（使用性日志流）。开始一条 flow.download.start，
+         * 结束（完成 / 失败 / 暂停）时由 logOk / fail 补一条 flow.download.end。
+         * 线程：只在下载线程里用。
+         */
+        final com.xunliu.downloader.log.Trace.Flow flow;
+        int lineIdx = 0;
+        volatile boolean paused = false;
+        volatile boolean cancelled = false;
+        volatile boolean abort = false;
+
+        /** 单线程降级（排障开关 Prefs.dlSingle）：n=1、不带 Range、普通 GET。 */
+        final boolean single;
+
+        /** 这条任务当前开着的连接：卡住时由主线程 watchStall() 主动 disconnect()。 */
+        final java.util.List<HttpURLConnection> conns =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 最后一次真正收到字节的时刻（任何一条分片线程读到数据都会刷新它）。 */
+        volatile long lastByteAt = System.currentTimeMillis();
+        volatile long lastKickAt = 0;
+        /** 这次 abort 是不是「10 秒没数据被主动掐断」——是的话优先同线路重连，不急着换线路。 */
+        volatile boolean stalled = false;
+        volatile String lastErr = "";
+        /** 同一条线路已经重连续传了几次（换线路或成功后清零）。 */
+        int sameLineRetry = 0;
+
+        /** 这次「尝试」开始的时刻（每轮循环 / 每次重连都会重置）。 */
+        volatile long connAt = System.currentTimeMillis();
+        /** 上次打 dl.stall 的时刻（同一段卡住 20 秒内只记一条）。 */
+        volatile long stallLoggedAt = 0;
+        /**
+         * 这条**线路**开始尝试的时刻 + 那一刻的 done。
+         *
+         * 和 connAt/connDone 的区别：connAt/connDone 每轮（包括同线路重连）都会重置，
+         * 所以「每次重连都把 10 秒零进展计时清零」会让换线路被无限推迟（2.11.0 日志里第一跳卡了 47.5 秒）。
+         * lineAt/lineDone 只在**换线路**和**真正有进展**时更新，同线路重连不动它 ——
+         * 于是「连续零进展累计 ≥ 宽限期」就直接换镜像，不会被重连重置。
+         */
+        volatile long lineAt = System.currentTimeMillis();
+        volatile long lineDone = 0;
+        /**
+         * 这条任务**跨线路**的「一个字节都没涨」起点（2.16.0）。
+         *
+         * lineAt 每次换线路都会重置（那是「这条线路卡多久」，用来决定换不换），
+         * 于是「12 条线路每条各给 5 秒，累计白等 60 秒」在旧逻辑里永远判不出来 ——
+         * 用户看到的就是「一直转圈，也不失败也不动」。
+         * 这个锚点只在 done 真涨时清零，配合 ZERO_FAIL_MS 做兜底：累计零进展超时就判失败。
+         */
+        volatile long deadSince = 0;
+        /** 这次下载已经换过几条线路（失败文案里带上，用户/日志一眼看出试过多少条）。 */
+        volatile int hops = 0;
+        /**
+         * 前几条线路已经测过速（0 = 没测）。
+         *
+         * 用来给 dl.hop 标 blind：候选线路有十几条，测速只覆盖最前面几条，之后换过去的都没测过，
+         * 换过去能不能跑完全看运气 —— 日志里必须能区分「按测速结果换」和「盲切」。
+         */
+        volatile int probedN = 0;
+        /** 这次「尝试」开始时的已下字节，用来判断「这条新连接有没有下到东西」。 */
+        volatile long connDone = 0;
+        /** true = 这次 abort 不要原地重连，直接换下一条镜像（新连接 10 秒零进展时置位）。 */
+        volatile boolean hopNow = false;
+        /** true = 当前这条连接是「刚换镜像」建起来的（宽限期用 HOP_GRACE_MS，比首跳的 10 秒短）。 */
+        volatile boolean hopFresh = false;
+        static final int MAX_SAME_RETRY = 3;
+
+        /**
+         * 跑这条下载的线程（run() 第一行记下来的）。
+         *
+         * 谁用：{@link #logTaskStates} 打开下载页时判断「线程还在不在」——
+         * 状态说 running、线程却已经结束，就是「僵尸任务」，日志里能直接看出来。
+         */
+        volatile Thread thread;
+        /** 线程名（如 pool-7-thread-2），线程结束后也能显示，方便和 dl.progress 的 th 对上。 */
+        volatile String threadName = "";
+
+        /** 下载线程还活着吗（没启动 / 已结束都算 false）。 */
+        boolean alive() {
+            Thread th = thread;
+            return th != null && th.isAlive();
+        }
+
+        /** 多久没收到新字节了（毫秒）。 */
+        long idleMs() {
+            return System.currentTimeMillis() - lastByteAt;
+        }
+
+        /**
+         * 下载线程现在停在哪几行（栈顶 4 帧，用 " <- " 连起来）。
+         *
+         * 用来区分三种「卡住」：
+         *   1. 停在 SocketInputStream.read / readBytes → 真的在等数据（网络/镜像不吐数据）；
+         *   2. 停在 FileOutputStream.write / RandomAccessFile.write → 在写盘（存储慢）；
+         *   3. 线程已经不在了 → 抛异常退出或被系统杀了，日志只能是空。
+         */
+        String stackTop() {
+            Thread th = thread;
+            if (th == null) return "还没启动";
+            StackTraceElement[] st = th.getStackTrace();
+            if (st == null || st.length == 0) return th.isAlive() ? "取不到栈" : "线程已结束";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < st.length && i < 4; i++) {
+                if (i > 0) sb.append(" <- ");
+                sb.append(st[i].getClassName());
+                sb.append('.').append(st[i].getMethodName());
+                sb.append(':').append(st[i].getLineNumber());
+            }
+            return sb.toString();
+        }
+
+        Job(Task t) {
+            this.t = t;
+            this.single = Prefs.dlSingle(app);
+            // 旧版本可能把 Release 资产存成了 TUNA / jsDelivr 地址（这些站点不代理 Release，
+            // 会 403）。这里先还原成 github.com 原始地址，再重新选线路，断点续传才能接上。
+            String base = Mirrors.unwrap((t.sourceUrl != null && !t.sourceUrl.isEmpty()) ? t.sourceUrl : t.url);
+            if (!base.isEmpty() && !base.equals(t.url) && t.sourceUrl != null && !t.sourceUrl.isEmpty()) {
+                t.sourceUrl = base;
+            }
+            List<String> cand = Mirrors.candidates(app, base, ghProxy);
+            if (t.needAuth) {
+                // 私有仓库：认证信息不能经过第三方中转，只保留直连地址
+                List<String> direct = new ArrayList<>();
+                for (String u : cand) if (!Mirrors.isProxyUrl(u)) direct.add(u);
+                if (!direct.isEmpty()) cand = direct;
+            }
+            // 并行抢跑：缓存命中就直接用上次最快的线路，没命中就探测一轮（最多 3 秒）
+            this.lines = Mirrors.fastPick(app, cand);
+            if (this.lines == null || this.lines.isEmpty()) {
+                this.lines.add(t.url);
+            }
+            // 这次下载的 flowId 在这里生成（只生成、不绑定、不写日志）。
+            // 构造函数是在主线程跑的，flow.start 日志放到下载线程 run() 的第一件事再打：
+            // 这样 th 是真实下载线程，且它是这个 flowId 下的第一条日志，顺序不会乱。
+            this.flow = com.xunliu.downloader.log.Trace.begin("下载 " + t.name);
+        }
+
+        /**
+         * 主线程每 500ms 调一次：连续 STALL_KICK_MS 没有新字节，就主动把连接掐掉。
+         *
+         * 为什么不等它自己恢复：日志里 18:42:26 之后 done 卡在 9043968、8 条 dl.progress
+         * speed:0、dl.stall 35 秒，一直到 18:42:44 才自己缓过来 —— 这段时间完全白等。
+         * disconnect() 会让阻塞在 in.read() 的线程立刻抛异常，run() 那边看到 stalled 就走
+         * 「同线路重连 + Range 续传」，从 t.done 接着下。
+         */
+        void watchStall(long now) {
+            // ① 新连接 10 秒一个字节都没下 → 不再原地重连，直接换下一条镜像。
+            //    判断依据是「这次尝试开始时的 done」和现在的 done 一样，而不是 lastByteAt：
+            //    有些服务器会一直吐几个字节吊着，lastByteAt 一直刷新，但总量几乎不涨。
+            // 有进展：刷新这条线路的锚点（lineAt/lineDone），并把「刚换镜像」的宽限标记清掉（回到 10 秒）
+            // 注意这里**不碰** connAt/connDone —— 同线路重连会把那两个重置，用它判零进展就会
+            // 被「重连一次、计时重来」无限推迟（2.11.0 第一跳卡了 47.5 秒就是这么来的）。
+            if (t.done != lineDone) {
+                lineDone = t.done;
+                lineAt = now;
+                hopFresh = false;
+                deadSince = 0;          // 有进展：累计零进展清零
+            } else if (deadSince == 0) {
+                deadSince = now;        // 刚开始零进展：记下起点
+            }
+            // ② 兜底：**跨线路累计**零进展超过 ZERO_FAIL_MS 就直接失败。
+            //    为什么要有这一条：换线路把 lineAt 重置了，12 条线路每条各等 5~10 秒，
+            //    累计能白等一两分钟而任务永远「在跑」。宁可报失败让用户重试，也别假装还在下。
+            if (t.status == Task.RUNNING && deadSince > 0 && now - deadSince >= ZERO_FAIL_MS) {
+                t.status = Task.ERROR;
+                t.error = "连续 " + (ZERO_FAIL_MS / 1000) + " 秒没收到任何数据（已换 " + hops + " 条线路）";
+                abort = true;
+                for (HttpURLConnection c : conns) {
+                    try {
+                        c.disconnect();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                try {
+                    org.json.JSONObject d = new org.json.JSONObject();
+                    d.put("task", t.id);                    // 任务 id
+                    d.put("done", t.done);                  // 已下字节
+                    d.put("size", t.size);                  // 总大小
+                    d.put("zero_ms", now - deadSince);      // 跨线路累计零进展多久（毫秒）
+                    d.put("hops", hops);                    // 换过几条线路
+                    d.put("host", hostOf(t.url));           // 最后卡在哪个线路
+                    d.put("flowId", flow.id);               // 属于哪次下载
+                    com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                            com.xunliu.downloader.log.LogEvents.DL_FAIL,
+                            "累计零进展 " + ((now - deadSince) / 1000) + " 秒，判失败 · " + t.name, d);
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            final long grace = hopFresh ? HOP_GRACE_MS : NEW_CONN_GRACE_MS;
+            if (t.status == Task.RUNNING && now - lineAt >= grace && !hopNow) {
+                hopNow = true;
+                stalled = false;
+                abort = true;
+                lastKickAt = now;
+                // 断掉可能已经建好的连接（探测阶段没有连接就什么都不做）
+                for (HttpURLConnection c : conns) {
+                    try {
+                        c.disconnect();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                try {
+                    org.json.JSONObject d = new org.json.JSONObject();
+                    d.put("task", t.id);                     // 任务 id
+                    d.put("done", t.done);                   // 已下字节（这条连接一个字节都没加）
+                    d.put("size", t.size);                   // 文件总大小，字节
+                    d.put("host", hostOf(t.url));            // 卡住的这条线路
+                    d.put("elapsed_ms", now - connAt);       // 这条连接开了多久（毫秒）
+                    d.put("line_ms", now - lineAt);          // 这条**线路**连续零进展多久（不因重连重置，判定用的就是它）
+                    d.put("reconn", sameLineRetry);          // 这条线路上已经重连过几次
+                    d.put("zero_progress", true);            // true = 这条连接一点进展都没有
+                    d.put("grace_ms", grace);                // 这次的宽限期：换镜像后 5000，首跳 10000
+                    d.put("hop_fresh", hopFresh);            // true = 这条是刚换镜像建的连接
+                    d.put("flowId", flow.id);                // 属于哪次下载
+                    com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                            com.xunliu.downloader.log.LogEvents.DL_STALL,
+                            "线路零进展 " + ((now - lineAt) / 1000) + " 秒（宽限 " + (grace / 1000) + "s），换线路 · " + t.name, d);
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            if (conns.isEmpty()) return;          // 还没开始读数据（探测阶段）不掐
+            if (now - lastByteAt < STALL_KICK_MS) return;
+            if (now - lastKickAt < KICK_MIN_GAP) return;
+            lastKickAt = now;
+            stalled = true;
+            int n = conns.size();
+            for (HttpURLConnection c : conns) {
+                try {
+                    c.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", t.id);
+                d.put("done", t.done);
+                d.put("size", t.size);
+                d.put("idle", now - lastByteAt);
+                d.put("conns", n);
+                d.put("host", hostOf(t.url));
+                d.put("retry", sameLineRetry);
+                d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+                d.put("flowId", flow.id);   // 主线程没有绑定 flow，这里显式带上，方便和下载日志串起来
+                com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_RECONNECT, "10 秒无数据，主动断开重连 · " + t.name, d);
+                // fallback.retry（WARN）：同一条线路的第几次重连、为什么、卡了多久、下到哪
+                org.json.JSONObject fd = new org.json.JSONObject();
+                fd.put("attempt", sameLineRetry + 1);          // 第几次重试（1 开始）
+                fd.put("reason", "idle " + (now - lastByteAt) + "ms"); // 原因：多久没收到数据
+                fd.put("done", t.done);                        // 已下字节（续传起点）
+                fd.put("host", hostOf(t.url));                 // 当前线路域名
+                fd.put("conns", n);                            // 被掐掉的连接数
+                fd.put("flowId", flow.id);                     // 属于哪次下载（主线程没有绑定，显式带上）
+                com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.FALLBACK_RETRY,
+                        "重连续传 " + t.name + " · 第 " + (sameLineRetry + 1) + " 次", fd);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 下载线程里每 5 秒记一条 dl.progress（不再占用主线程；日志里能看到 th 是下载线程）。 */
+        void logProgress() {
+            try {
+                long now = System.currentTimeMillis();
+                int pctNow = t.size > 0 ? (int) (t.done * 100 / t.size) : 0;
+                long[] p = plog.get(t.id);
+                if (p == null) {
+                    // 第一个采样点：先登记，不落盘（等 2 秒或涨 15% 再说）
+                    plog.put(t.id, new long[]{now, t.done, pctNow});
+                    return;
+                }
+                // 打点条件：每 2 秒一条，或进度涨了 15 个百分点（快下载也能看到过程）
+                boolean timeUp = now - p[0] >= PROGRESS_MS;
+                boolean pctJump = pctNow - p[2] >= PROGRESS_PCT_STEP;
+                if (!timeUp && !pctJump) return;
+                p[0] = now;
+                p[1] = t.done;
+                p[2] = pctNow;
+                long[] m = meta.get(t.id);
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", t.id);
+                d.put("done", t.done);
+                d.put("size", t.size);
+                d.put("pct", t.size > 0 ? (int) (t.done * 100 / t.size) : 0);
+                // 速度：没算出来就不写这个字段（2.10.0）。
+                // 以前写 speed:0，看不出「是刚换线路还没采样」还是「真的 0 字节/秒」；
+                // 缺字段 = 这次没有有效采样（刚切换镜像 / 首个采样点）。
+                if (t.speed > 0) d.put("speed", t.speed);
+                d.put("ms", m == null ? 0 : now - m[0]);
+                d.put("host", hostOf(t.url));
+                d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+                d.put("th", Thread.currentThread().getName());   // 实际下载线程名（如 pool-7-thread-2）
+                com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_PROGRESS, "下载中 " + pctText(t), d);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** dl.pick：候选线路清单（前 3 条域名）+ 当前用的是第几条。纯日志，不影响下载。 */
+        private void logPick() {
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("n", lines.size());
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < lines.size() && i < 3; i++) {
+                    if (i > 0) sb.append(" > ");
+                    sb.append(hostOf(lines.get(i)));
+                }
+                d.put("order", sb.toString());
+                d.put("rel", Mirrors.isReleaseAsset(t.sourceUrl == null || t.sourceUrl.isEmpty()
+                        ? t.url : t.sourceUrl));
+                d.put("src", hostOf(t.sourceUrl == null || t.sourceUrl.isEmpty() ? t.url : t.sourceUrl));
+                d.put("done", t.done);
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_PICK, "候选线路 " + lines.size() + " 条", d);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        String currentUrl() {
+            if (lines.isEmpty()) return t.url;
+            return lines.get(Math.min(lineIdx, lines.size() - 1));
+        }
+
+        @Override
+        public void run() {
+            // ⓪ 先把「我是哪条线程」记下来：以后打开下载页时靠它判断线程是否还活着
+            thread = Thread.currentThread();
+            threadName = thread.getName();
+            // ① 把这条任务的 flowId 绑到当前下载线程：下面的 dl.pick / dl.route / dl.progress / dl.ok
+            //    都会自动带 d.flowId，能和 flow.download.end 串起来（traceId 仍固定是根会话）。
+            com.xunliu.downloader.log.Trace.attach(flow.id);
+            // ② flow.download.start：这个 flow 的第一条日志
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", t.id);                                     // 任务 id（界面上的那条任务）
+                d.put("name", t.name);                                   // 文件名
+                d.put("repo", t.repo == null ? "" : t.repo);              // 属于哪个仓库
+                d.put("host", hostOf(this.lines.isEmpty() ? t.url : this.lines.get(0))); // 第一条线路的域名
+                d.put("lines", this.lines.size());                        // 一共几条候选线路
+                d.put("resumeFrom", t.done);                              // 续传起点字节（0 = 全新开始）
+                d.put("size", t.size);                                    // 文件总大小，字节
+                d.put("mode", single ? "single" : "chunk");               // 单线程 / 分片
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.FLOW_DOWNLOAD_START,
+                        "开始下载 " + t.name, d);
+            } catch (Throwable ignored) {
+            }
+            // 记录本次启动的起点：dl.ok / dl.progress 的耗时与均速都从这里算
+            meta.put(t.id, new long[]{System.currentTimeMillis(), t.done, 0});
+            plog.remove(t.id);
+            boolean doneLogged = false;
+            try {
+                if (!online()) {
+                    t.status = Task.PAUSED;
+                    t.error = "没有网络：连上网络后会自动继续";
+                    // dl.state（WARN）：这里以前只改状态不写日志，日志里就「悄悄停了」
+                    logState(t, this, "paused", "没有网络，等网络恢复后自动继续", "exit");
+                    watchNetwork();
+                    notifyChanged();
+                    return;
+                }
+                // 首跳测速：前 3 条线路各拉 96KB 比速度，选最快的（顺便拿到文件大小）
+                boolean picked = lines.size() > 1 && speedProbe();
+                if (!picked && t.size <= 0 && !probeAny()) {
+                    // 探测失败：probeAny 里已经把 status 改成 ERROR，但没写日志 → 这里补一条
+                    logState(t, this, "failed", "取不到文件信息：" + (t.error == null ? "" : t.error), "exit");
+                    return;
+                }
+                if (t.chunkDone == null) initChunks(t);
+
+                if (t.path == null || t.path.trim().isEmpty()) {
+                    t.dir = downloadDir().getAbsolutePath();
+                    t.path = new File(downloadDir(), uniqueName(t.name, t.id)).getAbsolutePath();
+                }
+                ensureParent(t.path);
+                File f = new File(t.path);
+                RandomAccessFile raf = new RandomAccessFile(f, "rw");
+                if (raf.length() != t.size) raf.setLength(t.size);
+                raf.close();
+
+                // 记一条「这次选了哪些线路」：排查 403 时不用再猜文件是从哪个域名下的
+                logPick();
+
+                // 线路锚点：本次下载第一次尝试从这一刻算起（之后只在「换线路」和「真正有进展」时更新）
+                lineAt = System.currentTimeMillis();
+                lineDone = t.done;
+                int guard = 0;
+                // 每条线路最多再重连 MAX_SAME_RETRY 次，所以总轮次要放宽
+                final int maxGuard = lines.size() * (MAX_SAME_RETRY + 1) + 2;
+                while (guard++ < maxGuard) {
+                    if (cancelled) return;
+                    t.url = currentUrl();
+                    abort = false;
+                    hopNow = false;                       // 上一轮留下的「立刻换线路」标志不要带到这一轮
+                    lastByteAt = System.currentTimeMillis();
+                    connAt = System.currentTimeMillis();   // 这条新连接从这一刻开始计时
+                    connDone = t.done;                    // 起点字节数（10 秒后还一样 = 零进展）
+                    boolean complete = runChunks();
+                    if (cancelled) return;
+                    if (paused) {
+                        t.status = Task.PAUSED;
+                        // flow.download.end（INFO）：用户按了暂停，这次没下完，记下停在哪
+                        flow.end(com.xunliu.downloader.log.LogEvents.FLOW_DOWNLOAD_END, false,
+                                bytesInfo(t), "已暂停");
+                        break;
+                    }
+                    if (complete) {
+                        t.status = Task.DONE;
+                        t.done = t.size;
+                        t.speed = 0;
+                        Mirrors.markGood(app, t.url);
+                        logOk(t, flow);
+                        doneLogged = true;
+                        publishDone(t);
+                        break;
+                    }
+                    if (abort) {
+                        // ① 只是「10 秒没数据」被主动掐断：同一条线路重连 + Range 续传，
+                        //    不换线路、不记失败（换线路反而可能丢掉这条最快的线路）
+                        // hopNow = 新连接 10 秒零进展：不原地重连，直接换下一条镜像
+                        boolean jump = hopNow;
+                        hopNow = false;
+                        if (!jump && stalled && sameLineRetry < MAX_SAME_RETRY) {
+                            stalled = false;
+                            sameLineRetry++;
+                            t.status = Task.RUNNING;
+                            try {
+                                Thread.sleep(200);
+                            } catch (InterruptedException ignored) {
+                            }
+                            continue;
+                        }
+                        stalled = false;
+                        sameLineRetry = 0;
+                        Mirrors.markBad(app, t.url);
+                        // 当前线路挂了，自动换下一条镜像（最后一条是直连）
+                        if (lineIdx + 1 < lines.size()) {
+                            long[] m = meta.get(t.id);
+                            if (m != null) m[2] = m[2] + 1;
+                            long[] mm = meta.get(t.id);
+                            long elapsed = mm == null ? 0 : System.currentTimeMillis() - mm[0];
+                            // reason 只放「谁触发的换线路」（枚举值），异常原文单独放 detail —— 2.10.0 统一
+                            // 以前把异常原文当 reason，于是日志里出现 reason:"Socket closed"，
+                            // 和 dl.stall 的「10 秒零进展」说的根本不是一件事（Socket closed 是我们自己 disconnect 的后果）
+                            String hopReason = jump ? R_ZERO_PROGRESS
+                                    : (lastErr.isEmpty() ? R_IDLE : reasonOf(lastErr));
+                            // 盲切标记：目标线路不在「测过速的前 probedN 条」里 = 没测过速，换过去纯靠运气
+                            boolean blind = (lineIdx + 1) >= probedN;
+                            org.json.JSONObject hd = hopInfo(t, hostOf(lines.get(lineIdx + 1)), hopReason, elapsed);
+                            hd.put("blind", blind);        // true = 这条目标线路没测过速（盲切）
+                            hd.put("probed", probedN);      // 整轮测速覆盖了几条线路
+                            hd.put("lines", lines.size());  // 候选线路总数
+                            com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                                    com.xunliu.downloader.log.LogEvents.DL_HOP, "换线路 " + (lineIdx + 1) + "/" + lines.size()
+                                            + " · " + hostOf(t.url) + " → " + hostOf(lines.get(lineIdx + 1))
+                                            + (blind ? "（未测速盲切）" : ""),
+                                    hd);
+                            // fallback.mirror（WARN）：从哪条线路切到哪条、为什么切、下到哪
+                            try {
+                                org.json.JSONObject fd = new org.json.JSONObject();
+                                fd.put("from", hostOf(t.url));                        // 从哪个域名切走
+                                fd.put("to", hostOf(lines.get(lineIdx + 1)));         // 切到哪个域名
+                                fd.put("reason", hopReason);                          // 原因（枚举：zero_progress / idle / connect_fail / http_403 / socket_closed）
+                                fd.put("done", t.done);                               // 已下字节，续传接着用
+                                if (!lastErr.isEmpty()) fd.put("detail", lastErr);     // 异常原文（给人看，别当 reason）
+                                fd.put("hop", lineIdx + 1);                           // 第几次换线路
+                                fd.put("blind", blind);                               // true = 目标线路没测过速（盲切）
+                                fd.put("lines", lines.size());                        // 候选线路总数
+                                com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
+                                        com.xunliu.downloader.log.LogEvents.FALLBACK_MIRROR,
+                                        "换镜像 " + hostOf(t.url) + " → " + hostOf(lines.get(lineIdx + 1)), fd);
+                            } catch (Throwable ignored) {
+                            }
+                            lineIdx++;
+                            sameLineRetry = 0;
+                            t.error = "";
+                            t.status = Task.RUNNING;
+                            hopFresh = true;        // 这条新连接宽限期 5 秒（换线路本身就是「上一条已废」）
+                            lineAt = System.currentTimeMillis();   // 新线路的零进展计时从这里重新开始
+                            lineDone = t.done;
+                            hops++;                               // 换线路计数（deadSince 不清，累计要有记忆）
+                            rate.remove(t.id);      // 速度重新采样：别把上一条线路的旧值/衰减到 0 的值带过来
+                            continue;
+                        }
+                        t.status = Task.ERROR;
+                        // 全部线路都失败：这条以前只改状态不写日志，日志里就「没有 dl.fail」了
+                        com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                                com.xunliu.downloader.log.LogEvents.DL_FAIL, "所有线路都失败 " + t.name,
+                                failInfo(t, lastErr.isEmpty() ? "所有线路都失败" : lastErr));
+                        // flow.download.end：所有线路都试过了还没下完 —— 这次操作彻底失败
+                        flow.end(com.xunliu.downloader.log.LogEvents.FLOW_DOWNLOAD_END, false,
+                                bytesInfo(t), lastErr.isEmpty() ? "所有线路都失败" : lastErr);
+                        break;
+                    }
+                    // 不是暂停、不是完成、也不是「线路挂了」——走到这里线程就这么结束了。
+                    // 以前这条路径**一条日志都没有**，正是「6 分钟静默」的元凶之一。
+                    t.status = Task.PAUSED;
+                    logState(t, this, "paused", "下载线程自己结束（未完成、未报错）", "exit");
+                    break;
+                }
+            } catch (Exception e) {
+                if (!cancelled) fail(t, e, flow);
+            } finally {
+                // 线程池会复用这条线程：一定要解绑，否则下一次下载/别的日志会挂着这个 flowId
+                com.xunliu.downloader.log.Trace.clear();
+                plog.remove(t.id);
+                meta.remove(t.id);
+                jobs.remove(t.id);
+                rate.remove(t.id);
+                if (t.id.equals(runningId)) runningId = null;
+                notifyChanged();
+                save();
+                startNext();   // 串行：这一条收工了，把队列里最早那条放出来
+            }
+        }
+
+        /**
+         * 首跳测速：并行拿**前 3 条**线路各拉一小段（普通 GET 读 96KB），谁快先用谁，并且**每条都留日志**。
+         *
+         * 为什么要有它：以前只看「哪条线路最先回报文件大小」，不看速度 —— 日志里
+         * 首跳选中 hk.gh-proxy.com，15 秒一个字节都没下，白等 21 秒才换线路。
+         * 现在先花最多 4 秒比一比，慢的那条直接不选。
+         *
+         * 2.9.0 两处改动：
+         * ① 采样请求从「Range 0-96KB」改成「普通 GET 读 96KB 就断」。2.8.0 用 Range，
+         *   实测 gh-proxy 这类中转对 Range 会先把上游整段拉齐再回包，三条候选 4 秒里一个字节都没吐
+         *   （20:26:08 dl.pick 三条全 0KB/s → 选 无），首跳白拖 5 秒。改成和真实下载一模一样的 GET，
+         *   量到的就是下载时真实的速度。
+         * ② 每条候选单打一条 dl.speedtest（延迟 / 是否可用 / 排名 / 是否选中），
+         *   顺带 dl.pick 里补 probe_ms、n_ok，回答「order 第一是 ghproxy.net，凭什么选了 gh-proxy.com」。
+         *
+         * 顺带把文件总大小（Content-Range / Content-Length）带回来，省掉一轮单独的 probe。
+         *
+         * 线程：下载线程调用；内部用 chunkPool 并行发 3 个短请求，最多等 SPEED_PICK_WAIT_MS。
+         *
+         * @return true = 已经选好线路（并且知道文件大小）
+         */
+        private boolean speedProbe() {
+            final int n = Math.min(SPEED_PICK_LINES, lines.size());
+            if (n <= 0) return false;
+            final int len = lines.size();
+            // 采样线程和下载线程共享这几个数组，读写都在 lock 里做，保证「到点就读得到半截成绩」
+            final Object lock = new Object();
+            final long[] got = new long[len];      // 已经读到多少字节
+            final long[] ms = new long[len];       // 采样花了多少毫秒（边读边更新）
+            final long[] total = new long[len];    // 服务器报的文件总大小（0 = 没拿到）
+            final long[] ttfb = new long[len];     // 首字节延迟（-1 = 一个字节都没吐）
+            final int[] http = new int[len];       // HTTP 状态码（0 = 连响应头都没拿到）
+            final String[] err = new String[len];  // 异常 / 状态码摘要（空 = 正常）
+            final long[] startAt = new long[len];  // 这条镜像**发出请求**的时刻（相对整轮起点，毫秒）
+            final int[] fin = new int[len];        // 1 = 这条测速已收工（早收工判断用）
+            java.util.Arrays.fill(ttfb, -1L);
+            final CountDownLatch latch = new CountDownLatch(n);
+            final long tAll = System.currentTimeMillis();
+            for (int i = 0; i < n; i++) {
+                final int idx = i;
+                final String url = lines.get(i);
+                try {
+                    chunkPool.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                sampleSpeed(url, got, ms, total, ttfb, http, err, startAt, tAll, idx, fin, lock);
+                            } catch (Throwable ignored) {
+                            } finally {
+                                latch.countDown();
+                            }
+                        }
+                    });
+                } catch (Throwable th) {
+                    latch.countDown();
+                }
+            }
+            // 早收工（2.13.0）：只要已经有一条可用成绩（读到过字节且已收工），其余最多再等 SPEED_GRACE_MS。
+            // 以前一律等满 4 秒窗口 —— 一条死镜像就把 probe_ms 拖到 4001ms，占整次下载的 36%。
+            String stop = "all_done";
+            long graceAt = 0;
+            final long hardDeadline = tAll + SPEED_PICK_WAIT_MS;
+            try {
+                while (latch.getCount() > 0) {
+                    long now = System.currentTimeMillis();
+                    if (now >= hardDeadline) {
+                        stop = "cap";            // 兜底：硬上限到了（还有镜像没回来）
+                        break;
+                    }
+                    if (graceAt == 0) {
+                        boolean usable = false;
+                        synchronized (lock) {
+                            for (int i = 0; i < n; i++) {
+                                if (fin[i] == 1 && got[i] > 0) {
+                                    usable = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (usable) graceAt = now;   // 已经有人跑得动了：开始数宽限
+                    } else if (now - graceAt >= SPEED_GRACE_MS) {
+                        stop = "grace";              // 宽限用完，剩下没回来的不再等
+                        break;
+                    }
+                    try {
+                        latch.await(100, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            // 取一份快照：到点还没读完的按「已经跑了多久」折算，别把还在读的当成 0
+            final long[] bytes = new long[len];
+            final long[] kbps = new long[len];
+            final long[] ttf = new long[len];
+            final long[] cost = new long[len];
+            final long[] size = new long[len];
+            final int[] code = new int[len];
+            final String[] errs = new String[len];
+            final long[] startMs = new long[len];
+            synchronized (lock) {
+                long elapsed = Math.max(1, System.currentTimeMillis() - tAll);
+                for (int i = 0; i < n; i++) {
+                    long useMs = ms[i] > 0 ? ms[i] : elapsed;      // 没读完：用总耗时
+                    bytes[i] = got[i];
+                    cost[i] = ms[i];
+                    kbps[i] = got[i] * 1000 / useMs / 1024;        // KB/s
+                    ttf[i] = ttfb[i];
+                    size[i] = total[i];
+                    code[i] = http[i];
+                    errs[i] = err[i] == null ? "" : err[i];
+                    startMs[i] = startAt[i];
+                }
+            }
+            // 排名：①读到过字节的按速度降序 ②握手通了但没数据的按首字节延迟升序 ③连响应头都没拿到的垫底
+            Integer[] order = new Integer[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
+                @Override
+                public int compare(Integer a, Integer b) {
+                    int sa = score(a, bytes, code);
+                    int sb = score(b, bytes, code);
+                    if (sa != sb) return sb - sa;                            // 可用性优先：有字节的 > 只有握手的 > 连不上的
+                    if (sa == 1) {
+                        // 速度差 10% 以上按速度排；差得不多就按历史优先级（order 小的 = Mirrors 历史更靠谱）
+                        long fast = Math.max(kbps[a], kbps[b]);
+                        long diff = Math.abs(kbps[a] - kbps[b]);
+                        if (fast > 0 && diff * 10 >= fast) return Long.compare(kbps[b], kbps[a]);
+                        return Integer.compare(a, b);
+                    }
+                    if (sa == 0) return Long.compare(ttf[a], ttf[b]);        // 只有握手：延迟小的在前
+                    return Long.compare(ttf[a], ttf[b]);                     // 都没连上：先回报的在前
+                }
+            });
+            final int best = score(order[0], bytes, code) >= 0 ? order[0] : -1;
+            final long probeMs = System.currentTimeMillis() - tAll;
+            // dl.speedtest（INFO）：每条候选一行 —— 延迟 / 是否可用 / 排名 / 是否选中
+            int okN = 0;
+            for (int k = 0; k < n; k++) {
+                final int i = order[k];
+                if (bytes[i] > 0) okN++;
+                try {
+                    org.json.JSONObject d = new org.json.JSONObject();
+                    d.put("task", t.id);                                  // 任务 id
+                    d.put("host", hostOf(lines.get(i)));                   // 这条候选镜像的域名
+                    d.put("order", i + 1);                                // 在 dl.pick 的 order 里排第几（1 = 原本首选）
+                    d.put("rank", k + 1);                                 // 测速排名（1 = 最快）
+                    d.put("chosen", i == best);                           // 最终是不是选了它
+                    d.put("ok", bytes[i] > 0);                            // 是否拿到有效样本（读到字节才算可用）
+                    d.put("http", code[i]);                               // HTTP 状态码（0 = 连响应头都没拿到）
+                    d.put("ttfb_ms", ttf[i]);                             // 首字节延迟（-1 = 一个字节都没吐）
+                    d.put("kbps", kbps[i]);                               // 折算速度（KB/s）
+                    d.put("bytes", bytes[i]);                             // 实际读到多少字节
+                    d.put("ms", cost[i]);                                 // 采样耗时（0 = 到点还没读完）
+                    if (!errs[i].isEmpty()) d.put("err", errs[i]);        // 异常 / HTTP 状态（空则不写）
+                    d.put("usable", kbps[i] >= SPEED_USABLE_KBPS);          // 是否达到可用门槛（≥50KB/s 才算能用的线路）
+                    d.put("n", n);                                        // 参与测速的候选数
+                    d.put("phase", "line");                               // line = 单条候选明细（summary = 汇总那条）
+                    d.put("sample", SPEED_SAMPLE_BYTES / 1024);            // 每条采样多少 KB（= sample_bytes/1024，老字段保留）
+                    d.put("sample_bytes", SPEED_SAMPLE_BYTES);             // 每条采样多少**字节**（单位明确）
+                    d.put("start_ms", startMs[i]);                         // 这条镜像发出请求的时刻（相对整轮起点，毫秒）
+                    d.put("probe_ms", probeMs);                           // 整轮测速花了多久
+                    d.put("flowId", flow.id);                             // 属于哪次下载
+                    com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                            com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                            "测速 " + hostOf(lines.get(i))
+                                    + (bytes[i] > 0 ? " · " + kbps[i] + "KB/s" : " · 无数据")
+                                    + " · 首字节 " + (ttf[i] < 0 ? "无" : ttf[i] + "ms")
+                                    + " · 样本 " + (SPEED_SAMPLE_BYTES / 1024) + "KB（仅用于排序）"
+                                    + " · 第" + (k + 1) + "名" + (i == best ? " · 选中" : ""), d);
+                } catch (Throwable ignored) {
+                }
+            }
+            // 汇总用的两个数：达到可用门槛的条数、各条采样耗时之和（和 probe_ms 对比可判断是不是并行）
+            int usableN = 0;
+            long sumMs = 0;
+            for (int k = 0; k < n; k++) {
+                int i = order[k];
+                if (kbps[i] >= SPEED_USABLE_KBPS) usableN++;
+                sumMs += cost[i] > 0 ? cost[i] : probeMs;   // 没读完的按整轮耗时算，避免把并行误算成串行
+            }
+            // dl.speedtest（INFO，phase:summary）：一行汇总。
+            // 2.11.0 之前这条和「候选线路清单」共用 dl.pick 这个名字，语义不同却同名，按 flowId 一查就混；
+            // 现在 dl.pick 只表示「候选清单」（logPick），测速的明细和汇总都归 dl.speedtest，用 phase 区分。
+            try {
+                StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < n; k++) {
+                    int i = order[k];
+                    if (sb.length() > 0) sb.append(' ');
+                    sb.append(hostOf(lines.get(i))).append(':').append(kbps[i]).append("KB/s");
+                }
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", t.id);                                       // 任务 id
+                d.put("phase", "summary");                                 // summary = 整轮测速的汇总（line = 单条明细）
+                d.put("speeds", sb.toString());                             // 按测速排名排好的成绩
+                d.put("chosen", best < 0 ? "" : hostOf(lines.get(best)));    // 选中的域名
+                d.put("best_kbps", best < 0 ? 0 : kbps[best]);              // 选中线路的速度（KB/s）
+                d.put("n", n);                                             // 参与测速的线路数
+                d.put("n_ok", okN);                                        // 其中真正读到字节的条数
+                d.put("n_usable", usableN);                                // 达到可用门槛（≥50KB/s）的条数
+                d.put("sample", SPEED_SAMPLE_BYTES / 1024);                 // 每条线路采样多少 KB（老字段）
+                d.put("sample_bytes", SPEED_SAMPLE_BYTES);                  // 每条线路采样多少**字节**
+                d.put("parallel", true);                                    // true = 三条候选同时测（不是串行排队）
+                d.put("sum_ms", sumMs);                                     // 各条采样耗时之和（≫ probe_ms 才说明是并行）
+                d.put("probe_ms", probeMs);                                // 整轮测速耗时（≈ 最慢那条；早收工会明显小于 4 秒窗口）
+                d.put("stop", stop);                                       // 怎么收工的：all_done 全部测完 / grace 已有人可用、剩的没再等 / cap 撞到 4 秒硬上限
+                d.put("ttfb_cap_ms", SPEED_TTFB_MS);                       // 单镜像首字节超时（毫秒），超过就判 usable:false
+                d.put("flowId", flow.id);                                  // 属于哪次下载
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                        "首跳测速 " + sb + " → 选 " + (best < 0 ? "无" : hostOf(lines.get(best)))
+                                + " · " + probeMs + "ms（并行，样本 " + (SPEED_SAMPLE_BYTES / 1024) + "KB）", d);
+            } catch (Throwable ignored) {
+            }
+            probedN = n;                  // 记下「前 n 条已经测过速」，后面 hop 到 n 之外的线路就是「盲切」
+            if (best < 0) return false;   // 全都测不出来：交给原来的 probeAny（它会试更多线路）
+            lineIdx = best;
+            t.url = lines.get(best);
+            if (t.size <= 0 && size[best] > 0) t.size = size[best];
+            return t.size > 0;
+        }
+
+        /** 测速评分：1 = 读到过字节（可用），0 = 握手通了但没数据，-1 = 连不上。只用于排名。 */
+        private int score(int i, long[] bytes, int[] code) {
+            if (bytes[i] > 0) return 1;
+            if (code[i] == 200 || code[i] == 206) return 0;
+            return -1;
+        }
+
+        /**
+         * 采样一条线路：**普通 GET**（和真实下载同一个请求形态），读到 320KB 立刻断开（2.11.0 起从 96KB 加大）。
+         *
+         * 边读边把 got / ms / ttfb 写进共享数组，这样 4 秒窗口到点时，
+         * 即使这条还没读完，日志里也能看到「已经读了多少、首字节多久来的」，
+         * 不会再出现 2.8.0 那种「三条全 0KB/s、什么原因都看不出来」。
+         *
+         * @param url   完整下载地址
+         * @param got   输出：读到多少字节
+         * @param ms    输出：花了多少毫秒（0 = 到点还没读完）
+         * @param total 输出：服务器报的文件总大小（0 = 没拿到）
+         * @param ttfb  输出：首字节延迟（-1 = 一个字节都没吐）
+         * @param http  输出：HTTP 状态码（0 = 连响应头都没拿到）
+         * @param err   输出：异常 / 状态码摘要
+         * @param startAt 输出：这条请求**发起**的时刻（相对整轮起点，毫秒），ttfb 以 t0 为基准各自计算
+         * @param tAll  整轮测速的起点时刻
+         * @param idx   写哪个下标
+         * @param lock  共享数组的锁
+         *
+         * 线程：跑在 chunkPool 线程里；连接用完立即断开，不占带宽。
+         */
+        private void sampleSpeed(String url, long[] got, long[] ms, long[] total,
+                                 long[] ttfb, int[] http, String[] err,
+                                 long[] startAt, long tAll, int idx, int[] fin, Object lock) {
+            HttpURLConnection c = null;
+            InputStream in = null;
+            // 关键：t0 在这里各自取，**每条镜像从自己发起请求的那一刻算起**，
+            // 不共用整轮测速的起点（否则先发的先算、后发的凭空多出等待时间；三条同起点也解释不了 ttfb 完全相同）
+            final long t0 = System.currentTimeMillis();
+            synchronized (lock) {
+                startAt[idx] = Math.max(0, t0 - tAll);   // 相对整轮起点的发起时刻（毫秒），用来核对并行
+            }
+            try {
+                // 注意：这里刻意**不带 Range**。Range 请求会让部分中转先向上游拉齐整段再回包，
+                // 采样窗口内一个字节都拿不到（2.8.0 首跳白等 5 秒的根因）；普通 GET 才是下载时的真实形态。
+                c = open(t, url, -1, -1);
+                // 测速专用的短超时（不影响真实下载）：open() 里是 9s/15s，那是为了「下得下来」；
+                // 测速只回答「哪条快」，一条 1.5s 还没响应头的线路就该判死，别陪它等满 4 秒窗口。
+                c.setConnectTimeout((int) SPEED_TTFB_MS);
+                c.setReadTimeout((int) SPEED_TTFB_MS);
+                int code = c.getResponseCode();
+                synchronized (lock) {
+                    http[idx] = code;
+                }
+                if (code != 200 && code != 206) {
+                    synchronized (lock) {
+                        err[idx] = "HTTP " + code;
+                    }
+                    return;
+                }
+                long sz = parseContentRange(c.getHeaderField("Content-Range"));
+                if (sz <= 0) {
+                    String cl = c.getHeaderField("Content-Length");
+                    if (cl != null) {
+                        try {
+                            sz = Long.parseLong(cl.trim());
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                if (sz > 0) {
+                    synchronized (lock) {
+                        total[idx] = sz;   // 文件总大小（省一轮 probe）
+                    }
+                }
+                in = c.getInputStream();
+                byte[] buf = new byte[16 * 1024];
+                long n = 0;
+                // 收工条件（2.13.0）：①读完 320KB ②拿到首字节后再量满 1.2 秒（至少要 32KB 才有意义）
+                // ③最先的 1.5 秒内连首字节都没有 —— 由 connect/read 超时兜底
+                long deadline = t0 + SPEED_TTFB_MS;   // 还没首字节：只给 1.5 秒
+                while (n < SPEED_SAMPLE_BYTES) {
+                    int r = in.read(buf);
+                    if (r <= 0) break;
+                    n += r;
+                    long now = System.currentTimeMillis();
+                    synchronized (lock) {
+                        got[idx] = n;                                          // 边读边公开
+                        ms[idx] = Math.max(1, now - t0);                       // 采样耗时
+                        if (ttfb[idx] < 0) ttfb[idx] = Math.max(1, now - t0);  // 首字节延迟
+                    }
+                    if (deadline == t0 + SPEED_TTFB_MS) {
+                        deadline = now + SPEED_MIN_WINDOW_MS;   // 首字节到了：再给 1.2 秒的观察窗
+                    }
+                    if (now >= deadline && n >= 32 * 1024) break;
+                }
+            } catch (Throwable th) {
+                synchronized (lock) {
+                    err[idx] = th.getClass().getSimpleName();   // 超时 / 拒绝连接 / DNS……
+                }
+            } finally {
+                synchronized (lock) {
+                    // 一条「没响应头也没字节」的线路，明确标成首字节超时，别只留个空 err 让日志看不懂
+                    if (got[idx] <= 0 && http[idx] <= 0 && (err[idx] == null || err[idx].isEmpty())) {
+                        err[idx] = "ttfb_timeout";              // 1.5 秒内连响应头都没拿到
+                    }
+                    fin[idx] = 1;                               // 这条测速已收工（早收工判断用）
+                }
+                try {
+                    if (in != null) in.close();
+                } catch (Exception ignored) {
+                }
+                try {
+                    if (c != null) c.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        /**
+         * 探测文件信息：多条线路同时发车，谁先读出文件大小就用谁。
+         * 以前是一条一条串行试，线路多的时候第一条超时 9 秒、第二条再 9 秒，用户就干等着；
+         * 现在最慢 9 秒一定出结果，正常 1 秒内就定下最快的线路。
+         */
+        private boolean probeAny() {
+            if (lines.isEmpty()) {
+                t.status = Task.ERROR;
+                t.error = "所有下载线路都连不上";
+                return false;
+            }
+            if (lines.size() == 1) {
+                lineIdx = 0;
+                try {
+                    t.url = lines.get(0);
+                    probe(t);
+                    if (t.size > 0) return true;
+                } catch (Exception e) {
+                    String m = e.getMessage();
+                    t.error = (m == null || m.trim().isEmpty()) ? "连接失败" : m;
+                }
+                t.status = Task.ERROR;
+                if (t.error == null || t.error.trim().isEmpty()) t.error = "所有下载线路都连不上";
+                return false;
+            }
+
+            final int n = Math.min(4, lines.size());
+            final java.util.concurrent.atomic.AtomicInteger best =
+                    new java.util.concurrent.atomic.AtomicInteger(-1);
+            final Task[] results = new Task[lines.size()];
+            final CountDownLatch win = new CountDownLatch(1);
+            ExecutorService ex = Executors.newFixedThreadPool(n);
+            for (int i = 0; i < lines.size(); i++) {
+                final int idx = i;
+                ex.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (win.getCount() == 0) return;   // 已经有线路成功了，后面不用再试
+                        Task scratch = new Task();
+                        scratch.id = t.id;
+                        scratch.name = t.name;
+                        scratch.dir = t.dir;
+                        scratch.path = t.path;
+                        scratch.url = lines.get(idx);
+                        try {
+                            probe(scratch);
+                            if (scratch.size > 0 && win.getCount() > 0) {
+                                results[idx] = scratch;
+                                if (best.compareAndSet(-1, idx)) win.countDown();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+            try {
+                win.await(9, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            ex.shutdownNow();
+
+            int idx = best.get();
+            if (idx < 0) {
+                try {
+                    com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                            com.xunliu.downloader.log.LogEvents.DL_FAIL, "所有线路都探测失败 " + t.name, failInfo(t, "probe 全部失败"));
+                } catch (Throwable ignored) {
+                }
+                t.status = Task.ERROR;
+                t.error = online()
+                        ? "所有线路都没取到文件（镜像 404 或超时），稍后重试或换条线路"
+                        : "没有网络：连上网络后会自动继续";
+                if (!online()) {
+                    t.status = Task.PAUSED;
+                    watchNetwork();
+                }
+                return false;
+            }
+            Task hit = results[idx];
+            lineIdx = idx;
+            t.url = lines.get(idx);
+            t.size = hit.size;
+            t.ranged = hit.ranged;
+            t.name = hit.name;
+            // 只有探测真的算出了新文件名才覆盖，否则保留原路径（空路径会导致 ENOENT）
+            if (hit.path != null && !hit.path.trim().isEmpty()) t.path = hit.path;
+            if (t.path == null || t.path.trim().isEmpty()) {
+                t.dir = downloadDir().getAbsolutePath();
+                t.path = new File(downloadDir(), uniqueName(t.name, t.id)).getAbsolutePath();
+            }
+            ensureParent(t.path);
+            return true;
+        }
+
+        private boolean runSingle() {
+            try {
+                route(t, "single");
+                fetchSingle(this);
+            } catch (Exception e) {
+                if (!cancelled && !paused) {
+                    // 以前这里直接 fail()：多分片时每条线程都记一次 dl.fail，而且状态先被置成
+                    // ERROR，换线路/重连都没机会跑。现在只把错误记下来，交给 run() 统一决定
+                    // 「同线路重连 → 换线路 → 才是失败」。
+                    // 2.12.0：如果 abort 已经是主线程（watchStall 判零进展）置的，异常只是 disconnect 的后果，
+                    // 不再覆盖 lastErr —— 否则日志 detail 里会永远是「Socket closed」，把真实原因盖掉。
+                    if (!abort) lastErr = msgOf(e);
+                    abort = true;
+                }
+            }
+            return t.done >= t.size;
+        }
+
+        private boolean runChunks() {
+            if (single) return runSingle();
+            final int n = t.chunkDone.length;
+            final CountDownLatch latch = new CountDownLatch(n);
+            for (int i = 0; i < n; i++) {
+                final int idx = i;
+                chunkPool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            fetchChunk(Job.this, idx);
+                        } catch (Exception e) {
+                            if (!cancelled && !paused) {
+                                abort = true;
+                                lastErr = msgOf(e);
+                            }
+                        } finally {
+                            latch.countDown();
+                        }
+                    }
+                });
+            }
+            try {
+                // 2.12.0：abort/hopNow 已经置位（主线程判了「零进展要换线路」）时，最多再等 1.5 秒。
+                // 以前这里只等 latch，而卡在握手（connect/等响应头）的分片即使被 disconnect 也可能要
+                // 等连接超时才回来 —— 于是「5 秒判定换线路」实际拖到 28 秒才真的换（2.11.0 日志）。
+                long abortAt = 0;
+                while (!latch.await(200, TimeUnit.MILLISECONDS)) {
+                    if (cancelled) break;
+                    if (abort || hopNow) {
+                        if (abortAt == 0) abortAt = System.currentTimeMillis();
+                        else if (System.currentTimeMillis() - abortAt > 1500) break;
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            }
+            return t.done >= t.size;
+        }
+    }
+
+    /**
+     * 只在主线程做「卡住」判定并记 dl.stall（同一段卡住 20 秒内只记一次）。
+     * 进度日志 dl.progress 已经挪到下载线程（Job.logProgress），主线程不再写进度。
+     */
+    /**
+     * 下载页打开时调一次：**每个任务**记一条 dl.state，把「现在到底什么状态」钉进日志。
+     *
+     * 谁调用：{@link DownloadsActivity#onResume}（主线程，重建列表之后）。
+     * 线程要求：主线程调用；内部只读内存里的状态（jobs / tasks / tickerOn），不做网络和磁盘 IO。
+     * 脱敏：文件名里的路径由 Logx 统一脱敏；这里只写 t.name，不写完整路径。
+     *
+     * 能回答的三个问题：
+     *   1. 任务是什么状态（running / stalled / failed / done / paused / queued）；
+     *   2. 下载线程还在不在（thread_alive）、停在哪个方法（stack）；
+     *   3. 有没有「状态和现实不一致」——orphan（状态在跑、线程没了）/ zombie（状态停了、线程还在跑）。
+     *
+     * @param src 从哪儿打开的，比如 "downloads"（下载页）/ "notify"（通知栏点进来）
+     */
+    public void logTaskStates(String src) {
+        try {
+            int n = 0;
+            for (Task t : tasks) {
+                if (t == null) continue;
+                Job j = jobs.get(t.id);
+                logState(t, j, stateOf(t, j), null, src);
+                n++;
+            }
+            if (n == 0) {
+                // 一个任务都没有也记一条：不然「进过下载页」这件事在日志里完全看不出来
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("task", "");              // 没有任务
+                d.put("state", "none");         // 无任务
+                d.put("entry", src == null ? "" : src);
+                d.put("tick_on", tickerOn);
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_STATE, "下载页没有任务", d);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 判断一个任务「日志意义上的状态」。
+     *
+     * 线程：主线程（只读 jobs / status）。
+     * 说明：不只看 status 字段，还要看 Job 在不在、线程活着没有 —— 这样才能抓出
+     *      orphan（状态在跑、线程没了）和 zombie（状态停了、线程还在跑）。
+     */
+    private String stateOf(Task t, Job j) {
+        if (t.status == Task.DONE) return "done";
+        if (t.status == Task.ERROR) return "failed";
+        if (t.status == Task.PAUSED) return (j != null && j.alive()) ? "zombie" : "paused";
+        if (t.status == Task.QUEUED) return (j != null && j.alive()) ? "zombie" : "queued";
+        if (j == null) return "orphan";                 // RUNNING 但没有 Job：线程已经没了
+        return j.idleMs() >= STALL_MS ? "stalled" : "running";
+    }
+
+    /**
+     * 记一条 dl.state（一个任务）。
+     *
+     * @param t     任务
+     * @param j     这条任务的下载线程包装（没有就传 null）
+     * @param state 状态字符串（running/stalled/failed/done/paused/queued/orphan/zombie）
+     * @param why   为什么走到这个状态（只在「线程要退出」这些路径上填，比如「没有网络」）；
+     *              为 null 表示这是打开页面时的普通快照
+     * @param src   入口：downloads（下载页）/ exit（下载线程要退出了）
+     *
+     * 线程：主线程或下载线程都能调（只读内存状态）；脱敏由 Logx 统一做。
+     */
+    private void logState(Task t, Job j, String state, String why, String src) {
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);                                          // 任务 id
+            d.put("name", t.name == null ? "" : t.name);                   // 文件名
+            d.put("state", state);                                        // 状态（见上）
+            d.put("status", t.status);                                    // 原始 status 数字（0 排队 / 1 运行 / 2 暂停 / 3 完成 / 4 失败）
+            d.put("done", t.done);                                        // 已下字节
+            d.put("size", t.size);                                        // 总大小（字节，0 = 还不知道）
+            d.put("pct", t.size > 0 ? (int) (t.done * 100 / t.size) : 0); // 百分比 0-100
+            d.put("host", hostOf(t.url));                                 // 当前用的域名
+            d.put("mode", j != null ? (j.single ? "single" : "chunk")
+                    : (Prefs.dlSingle(app) ? "single" : "chunk"));         // 单线程 / 分片
+            if (j != null) {
+                d.put("stall_ms", j.idleMs());                            // 多久没收到新字节（毫秒）
+                d.put("thread", j.threadName.isEmpty() ? "?" : j.threadName); // 下载线程名
+                d.put("thread_alive", j.alive());                         // 线程还活着吗（false = 已退出/被杀）
+                d.put("thread_stack", j.stackTop());                      // 线程栈顶 4 行（看卡在 read 还是 write）
+                d.put("conns", j.conns.size());                           // 当前开着的连接数
+                d.put("retry", j.sameLineRetry);                          // 同线路已重连续传几次
+                if (j.flow != null) d.put("flowId", j.flow.id);           // 这次下载的 flowId（和 dl.* / flow.download.end 串起来）
+            } else {
+                d.put("stall_ms", -1);                                    // 没有 Job：没有心跳可算，记 -1
+                d.put("thread_alive", false);                             // 没有线程
+                d.put("thread_stack", t.status == Task.DONE
+                        ? "已完成" : "没有下载线程（任务没在跑或线程已退出）");
+            }
+            if (why != null && !why.isEmpty()) d.put("why", why);          // 为什么是这个状态（只在退出路径上有）
+            d.put("tick_on", tickerOn);                                   // 进度 ticker 还在跑吗（false + running = 没人管了）
+            d.put("entry", src == null ? "" : src);                        // 从哪个入口记的（downloads / exit）
+            d.put("tasks", tasks.size());                                  // 当前一共几个任务
+
+            String msg = "任务 " + (t.name == null ? t.id : t.name) + " · " + state
+                    + " · " + (t.size > 0 ? (t.done * 100 / t.size) + "%" : t.done + "B")
+                    + (j != null ? " · 静默 " + (j.idleMs() / 1000) + "s" : "")
+                    + (why != null && !why.isEmpty() ? " · " + why : "");
+            // 正常状态走 INFO；卡住 / 失败 / 孤儿 / 僵尸走 WARN（永远落盘）
+            if ("running".equals(state) || "done".equals(state)
+                    || "paused".equals(state) || "queued".equals(state)) {
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_STATE, msg, d);
+            } else {
+                com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_STATE, msg, d);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void logStall(Task t, long now) {
+        try {
+            Job j = jobs.get(t.id);
+            if (j == null) return;                        // 没有下载线程：谈不上「多久没收到字节」（该由 dl.state 报 orphan）
+            long[] m = meta.get(t.id);
+            long taskStart = m == null ? j.connAt : m[0];
+            long taskMs = Math.max(0, now - taskStart);   // 这次下载一共跑了多久（和 dl.hop 的 elapsed_ms 同一起点）
+            long connMs = Math.max(0, now - j.connAt);    // 这条连接开了多久
+            // 「最后一次收到数据」的时刻：lastByteAt 每建一条连接都会被重置成那一刻（见 run 循环），
+            // 这里再和 connAt 取大的，保证 idle 一定从**本次连接**算起，不会跨连接、跨 hop、跨 job 累积。
+            long idleFrom = Math.max(j.lastByteAt, j.connAt);
+            long idle = Math.max(0, now - idleFrom);
+            if (idle > taskMs) idle = taskMs;             // 护栏：卡住时长永远 ≤ 任务总时长（2.11.0 出现过 299s > 52.7s）
+            if (idle < STALL_MS) return;                  // 没到 STALL_MS 不算卡
+            if (now - j.stallLoggedAt < STALL_LOG_MS) return;   // 同一段卡住 20 秒内只记一条
+            j.stallLoggedAt = now;
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);                          // 任务 id
+            d.put("done", t.done);                        // 已下字节
+            d.put("size", t.size);                        // 文件总大小，字节
+            d.put("stall", idle);                         // **本次连接**多久没收到新字节（毫秒，≤ task_ms）
+            d.put("conn_ms", connMs);                     // 这条连接开了多久（毫秒）
+            d.put("task_ms", taskMs);                     // 这次下载一共跑了多久（毫秒，和 dl.hop 的 elapsed_ms 同起点）
+            d.put("reconn", j.sameLineRetry);             // 同线路已经重连了几次（>0 说明「重连」也没救回来）
+            if (t.speed > 0) d.put("speed", t.speed);     // 没有有效采样就不写（卡住时通常也确实没有）
+            d.put("host", hostOf(t.url));                 // 卡住的这条线路
+            d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+            d.put("thread_alive", j.alive());             // 下载线程还在不在
+            d.put("flowId", j.flow.id);                   // 属于哪次下载（主线程没绑 flow，必须显式带上，否则这条又是只有 traceId）
+            com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_STALL,
+                    "下载卡住 " + (idle / 1000) + " 秒（本次连接 " + (connMs / 1000) + "s / 任务 " + (taskMs / 1000) + "s）· " + t.name, d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 进度文案：分段拼，缺哪块就不拼它。
+     * 以前是 "pct% · done / size · speed" 一条格式化串，speed 为 0 时 Fmt.speed() 返回空字符串，
+     * 于是消息末尾留下一个孤零零的 "· " —— 日志里 8 条 dl.progress 全是 "… · " 结尾。
+     */
+    private static String pctText(Task t) {
+        StringBuilder sb = new StringBuilder();
+        if (t.size > 0) {
+            sb.append(t.done * 100 / t.size).append('%')
+                    .append(" · ").append(Fmt.size(t.done))
+                    .append(" / ").append(Fmt.size(t.size));
+        } else {
+            sb.append("已下 ").append(Fmt.size(t.done)).append(" · 大小未知");
+        }
+        if (t.speed > 0) sb.append(" · ").append(Fmt.speed(t.speed));
+        return sb.toString();
+    }
+
+    /**
+     * 下载完成：dl.ok（耗时 / 平均速度 / 最终字节）。
+     *
+     * 平均速度按「本次真正下了多少字节 / 本次耗时」算 —— 断点续传时不会因为把之前
+     * 那几个小时也算进来而虚高/虚低。
+     */
+    private void logOk(Task t, com.xunliu.downloader.log.Trace.Flow flow) {
+        try {
+            long[] m = meta.get(t.id);
+            long ms = m == null ? 0 : System.currentTimeMillis() - m[0];
+            long base = m == null ? 0 : m[1];
+            long bytes = Math.max(0, t.done - base);
+            long avg = ms > 0 ? bytes * 1000L / ms : 0;
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);
+            d.put("name", t.name);
+            d.put("done", t.done);
+            d.put("size", t.size);
+            d.put("ms", ms);
+            d.put("avg", avg);
+            d.put("avg_text", Fmt.speed(avg));
+            d.put("hops", m == null ? 0 : m[2]);
+            d.put("host", hostOf(t.url));
+            d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+            d.put("proxy", Mirrors.isProxyUrl(t.url));
+            d.put("th", Thread.currentThread().getName());
+            com.xunliu.downloader.log.Logx.key(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_OK, "下载完成 " + t.name + " · " + Fmt.size(t.done) + " / "
+                            + (ms / 1000) + "s / " + Fmt.speed(avg), d);
+            // flow.download.end（INFO）：成功收尾，带上耗时 / 最终字节 / 平均速度 / 走了几条线路
+            if (flow != null) {
+                org.json.JSONObject fd = new org.json.JSONObject();
+                fd.put("task", t.id);                 // 任务 id
+                fd.put("name", t.name);               // 文件名
+                fd.put("done", t.done);               // 最终字节数
+                fd.put("size", t.size);               // 文件总大小，字节
+                fd.put("ms", ms);                     // 本次耗时，毫秒
+                fd.put("avg", avg);                   // 平均速度，字节/秒
+                fd.put("hops", m == null ? 0 : m[2]); // 中途换了几次线路
+                fd.put("host", hostOf(t.url));        // 最终下完的域名
+                // 下面三个和 dl.ok 对齐，方便两边直接对照（2.8.0 补）
+                fd.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");  // 单线程 / 分片
+                fd.put("proxy", Mirrors.isProxyUrl(t.url));                // 最终走的是不是加速镜像
+                fd.put("avg_text", Fmt.speed(avg));                        // 平均速度的展示文案，如 "4.5 MB/s"
+                flow.end(com.xunliu.downloader.log.LogEvents.FLOW_DOWNLOAD_END, true, fd, null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 下载完成：复制一份到系统「下载」目录，并弹完成通知。 */
+    private void publishDone(final Task t) {
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                String pub = null;
+                try {
+                    pub = PublicStore.publish(app, new File(t.path), t.name);
+                } catch (Throwable ignored) {
+                }
+                if (pub != null) {
+                    t.publicPath = pub;
+                    save();
+                }
+                try {
+                    // 关键：先把安装包包名记下来，再让「自动清空」把任务删掉。
+                    // 仓库名优先用任务自己记的（镜像/加速链接反推不出来），最后才回退到 URL 解析
+                    String full = t.repo == null ? "" : t.repo.trim();
+                    if (full.isEmpty()) {
+                        full = Follows.repoOf(t.sourceUrl == null || t.sourceUrl.isEmpty() ? t.url : t.sourceUrl);
+                    }
+                    if (!full.isEmpty()) {
+                        Follows.learnFromFile(app, full, t.path);
+                        Detect.invalidate();
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Notify.done(app, t, pub);
+                } catch (Throwable ignored) {
+                }
+                // 下完自动弹安装器：只在前台做（系统不让后台拉界面），
+                // 后台就交给那条「点一下安装」的通知。
+                try {
+                    final File apkFile = new File(t.path);
+                    if (Installer.isApk(apkFile) && Prefs.autoInstall(app) && App.isForeground()) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    // 装完回来要立刻重查一次「本机版本 vs 作者最新」
+                                    UpdateWatch.forceNext();
+                                    if (!Installer.open(app, apkFile)) {
+                                        Tip.show(app, "没有「安装未知应用」权限，已打开设置页", true);
+                                    }
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
+                    }
+                } catch (Throwable ignored) {
+                }
+                // 下完自动把这条从列表清掉（文件不动），列表不再堆已完成项
+                if (Prefs.autoClearDone(app)) {
+                    main.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            clearFinished();
+                        }
+                    }, 1200);
+                }
+            }
+        });
+    }
+
+    /** flow.download.end 用的最小字段集：任务、文件名、已下多少、总共多少。 */
+    private org.json.JSONObject bytesInfo(Task t) {
+        org.json.JSONObject d = new org.json.JSONObject();
+        try {
+            d.put("task", t.id);     // 任务 id
+            d.put("name", t.name);   // 文件名
+            d.put("done", t.done);   // 已下字节
+            d.put("size", t.size);   // 文件总大小，字节
+        } catch (Throwable ignored) {
+        }
+        return d;
+    }
+
+    /** dl.hop 的附加字段：从哪条换到哪条、已下多少、这次线路跑了多久。 */
+    /**
+     * dl.hop 的字段。
+     *
+     * @param t         任务
+     * @param to        要切到的域名
+     * @param reason    为什么换线路：idle（长时间没数据）/ zero-progress 10s（新连接 10 秒零进展）/ HTTP 码 / 异常
+     * @param elapsedMs 从这次下载开始到现在过了多久（毫秒），一眼看出「换了多久才换」
+     */
+    private org.json.JSONObject hopInfo(Task t, String to, String reason, long elapsedMs) {
+        org.json.JSONObject d = new org.json.JSONObject();
+        try {
+            long[] m = meta.get(t.id);
+            d.put("task", t.id);
+            d.put("from", hostOf(t.url));
+            d.put("to", to == null ? "" : to);        // 要切到的域名
+            d.put("reason", reason == null ? "" : reason);  // 换线路的原因
+            d.put("elapsed_ms", elapsedMs);           // 从开始下载到这次换线路，共多少毫秒
+            d.put("done", t.done);
+            d.put("size", t.size);
+            d.put("hops", m == null ? 0 : m[2]);
+            d.put("ms", m == null ? 0 : System.currentTimeMillis() - m[0]);
+            d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+            d.put("th", Thread.currentThread().getName());
+        } catch (Throwable ignored) {
+        }
+        return d;
+    }
+
+    private org.json.JSONObject failInfo(Task t, String err) {
+        org.json.JSONObject d = new org.json.JSONObject();
+        try {
+            long[] m = meta.get(t.id);
+            long ms = m == null ? 0 : System.currentTimeMillis() - m[0];
+            long base = m == null ? 0 : m[1];
+            long avg = ms > 0 ? Math.max(0, t.done - base) * 1000L / ms : 0;
+            d.put("task", t.id);
+            d.put("repo", t.repo);
+            d.put("done", t.done);
+            d.put("size", t.size);
+            d.put("pct", t.size > 0 ? (int) (t.done * 100 / t.size) : 0);
+            d.put("url", t.sourceUrl == null ? t.url : t.sourceUrl);
+            d.put("err", err);
+            d.put("ms", ms);
+            d.put("avg", avg);
+            d.put("avg_text", Fmt.speed(avg));
+            d.put("hops", m == null ? 0 : m[2]);
+            d.put("host", hostOf(t.url));
+            d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
+            d.put("anon", true);        // 公开资产匿名下载，不带 Authorization / Cookie
+            d.put("ua", UA);
+            d.put("proxy", Mirrors.isProxyUrl(t.url));
+            d.put("th", Thread.currentThread().getName());
+        } catch (Throwable ignored) {
+        }
+        return d;
+    }
+
+    private static String msgOf(Exception e) {
+        String m = e == null ? "" : e.getMessage();
+        if (m == null || m.trim().isEmpty()) m = e == null ? "" : e.getClass().getSimpleName();
+        return m;
+    }
+
+    /**
+     * 把异常原文归类成「换线路原因」，写进 dl.hop / fallback.mirror 的 reason。
+     *
+     * 为什么需要：2.9.0 之前 reason 直接放 `e.getMessage()`，日志里就出现 `reason:"Socket closed"` ——
+     * 那是我们自己 `disconnect()` 把读线程踢出来的**结果**，不是原因；用户看日志会以为「服务器关了连接」。
+     * 现在 reason 只用下面这几个固定值，异常原文放到 detail 里对照：
+     *
+     *   zero_progress  新连接在宽限期内一个字节都没下（真正的「线路不给数据」）
+     *   idle           连接空闲超时（掐断重连后仍没进展）
+     *   connect_fail   DNS / 握手 / 拒绝连接（连都连不上）
+     *   timeout        读超时
+     *   socket_closed  我们主动断开造成的（结果，不是原因）
+     *   http_403 / http_502 …  服务器返回了错误状态码
+     *   error          其他
+     */
+    static String reasonOf(String raw) {
+        if (raw == null) return R_ERROR;
+        String m = raw.trim();
+        if (m.isEmpty()) return R_ERROR;
+        String low = m.toLowerCase();
+        // HTTP 状态码：既可能是 "HTTP 403"，也可能是 "http_403"
+        if (low.startsWith("http ")) {
+            String code = m.substring(5).trim();
+            if (!code.isEmpty()) return R_HTTP + code.split(" ")[0];
+        }
+        if (low.startsWith("http_")) return m;
+        if (low.contains("socket closed") || low.contains("socket is closed")) return R_SOCKET_CLOSED;
+        if (low.contains("timed out") || low.contains("timeout")) return R_TIMEOUT;
+        if (low.contains("failed to connect") || low.contains("unable to resolve host")
+                || low.contains("connection refused") || low.contains("econnrefused")
+                || low.contains("network is unreachable") || low.contains("unknownhost")) {
+            return R_CONNECT;
+        }
+        if (low.contains("unexpected end of stream") || low.contains("connection reset")
+                || low.contains("broken pipe") || low.contains("eof")) {
+            return R_SOCKET_CLOSED;   // 对端/中间设备断流：和被我们自己掐断归一类，但原文留在 detail
+        }
+        return R_ERROR;
+    }
+
+    private void fail(Task t, Exception e, com.xunliu.downloader.log.Trace.Flow flow) {
+        t.status = Task.ERROR;
+        t.speed = 0;
+        String m = e.getMessage();
+        if (m == null || m.trim().isEmpty()) m = e.getClass().getSimpleName();
+        t.error = m;
+        // 下载失败的现场：任务、已下字节、线路、错误原文、耗时与均速（脱敏在 Logx 里统一做）
+        try {
+            org.json.JSONObject d = failInfo(t, m);
+            com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_FAIL, "下载失败 " + t.name + " · " + d.optString("pct") + "% 处 · " + m, d);
+            // flow.download.end（失败）：这次下载没成，失败原因一起记下来
+            if (flow != null) flow.end(com.xunliu.downloader.log.LogEvents.FLOW_DOWNLOAD_END, false,
+                    bytesInfo(t), m);
+        } catch (Throwable ignored) {
+        }
+        plog.remove(t.id);
+    }
+
+    /**
+     * 单线程降级：一条连接、不带 Range 的普通 GET，顺序写到文件尾。
+     *
+     * 为什么要这个：日志里所有分片线程在 done:0 时同时拿到 HTTP 403，
+     * 需要先分清「403 是并发分片（多连接 + Range）特有」还是「这个链接/出口本身就不让下」。
+     * 打开 设置 →「单线程下载（排障）」再下一次同样的文件，能下 → 问题在分片请求；还是 403 → 问题在链接/网络。
+     */
+
+    /** 排障日志：这次用的是单线程还是分片、几路、是否支持 Range、目标主机。 */
+    private void route(Task t, String mode) {
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("mode", mode);
+            d.put("threads", t.chunkDone == null ? 1 : t.chunkDone.length);
+            d.put("ranged", t.ranged);
+            d.put("size", t.size);
+            d.put("ua", UA);
+            // 注意：以前这里叫 auth=false，结果被日志脱敏规则（SECRET_KEYS 里有 "auth"）替换成
+            // "<redacted>"，看起来像「带了认证头」，其实是误报。现在改成 anon + hdrs 两个字段：
+            // anon=true 表示匿名请求；hdrs 是真实发出去的请求头清单，任何新增的头都会出现在这里。
+            d.put("anon", true);
+            d.put("hdrs", headerSummary(t.ranged ? 0 : -1));
+            d.put("proxy", Mirrors.isProxyUrl(t.url));
+            d.put("host", hostOf(t.url));
+            d.put("done", t.done);
+            if ("single".equals(mode)) {
+                com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_ROUTE, "单线程模式下载 " + t.name, d);
+            } else {
+                com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_ROUTE, "分片模式下载 " + t.name, d);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void initChunks(Task t) {
+        if (Prefs.dlSingle(app)) {
+            // 排障开关：强制单连接、不用 Range（服务器不支持分段时也能下）
+            t.ranged = false;
+            t.chunkSize = Math.max(t.size, 1);
+            t.chunkDone = new long[]{0};
+            return;
+        }
+        // 网络自适应：蜂窝网络再开 16 路只会互相抢带宽、把整机网络拖卡，这里按网络类型封顶
+        int cap = onWifi() ? 8 : 5;
+        int want = Math.min(threads, cap);
+        // 大文件多开几路（单段太小反而多花握手时间），小文件单路直下最省事
+        int n = t.ranged ? Math.max(1, want) : 1;
+        if (t.size > 200L * 1024 * 1024) n = Math.min(cap, Math.max(n, want + 2));
+        else if (t.size > 60L * 1024 * 1024) n = Math.min(cap, Math.max(n, want + 1));
+        if (t.size < 2L * 1024 * 1024) n = 1;
+        // 每段至少 1MB，段太多反而拖慢
+        if (t.size / Math.max(1, n) < 1024 * 1024) {
+            n = Math.max(1, (int) (t.size / (1024 * 1024)));
+        }
+        n = Math.min(n, cap);
+        t.chunkSize = (t.size + n - 1) / n;
+        t.chunkDone = new long[n];
+    }
+
+    private void fetchChunk(Job job, int idx) throws IOException {
+        final Task t = job.t;
+        long start = idx * t.chunkSize;
+        long end = Math.min(t.size - 1, start + t.chunkSize - 1);
+        if (idx == t.chunkDone.length - 1) end = t.size - 1;
+        long pos = start + t.chunkDone[idx];
+        if (pos > end) return;
+
+        HttpURLConnection c = open(t, t.url, pos, end);
+        // 关键（2.12.0）：**打开就登记**。原来要等 getResponseCode() 返回才 conns.add，
+        // 于是握手/等响应头阶段主线程手里根本没有连接可掐 —— 5 秒就判了「零进展要换线路」，
+        // 却只能干等连接超时（9s）甚至重定向再来一轮，日志上就是「判定很快、换线路 28 秒后才发生」。
+        job.conns.add(c);
+        job.lastByteAt = System.currentTimeMillis();
+        int code;
+        try {
+            code = c.getResponseCode();
+        } catch (IOException e) {
+            job.conns.remove(c);
+            try {
+                c.disconnect();
+            } catch (Throwable ignored) {
+            }
+            throw e;
+        }
+        if (job.abort || job.cancelled || job.paused) {
+            // 握手这一下已经花掉几秒、期间主线程判定要换线路了：立刻退出，不要再接着下载
+            job.conns.remove(c);
+            try {
+                c.disconnect();
+            } catch (Throwable ignored) {
+            }
+            throw new IOException("aborted");
+        }
+        if (code != 206 && code != 200) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("HTTP " + code);
+        }
+        if (code == 200 && idx > 0) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("服务器不支持分段下载");
+        }
+        InputStream in = c.getInputStream();
+        ensureParent(t.path);
+        RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
+        raf.seek(pos);
+        byte[] buf = new byte[96 * 1024];
+        long lastSave = System.currentTimeMillis();
+        try {
+            int r;
+            while (pos <= end && (r = in.read(buf)) > 0) {
+                if (job.cancelled || job.paused || job.abort) break;
+                int n = (int) Math.min(r, end - pos + 1);
+                raf.write(buf, 0, n);
+                pos += n;
+                synchronized (t) {
+                    t.chunkDone[idx] += n;
+                    t.done += n;
+                }
+                long now = System.currentTimeMillis();
+                job.lastByteAt = now;                       // 有进展就刷新「最后活动时间」
+                job.logProgress();                           // 5 秒一条，跑在下载线程里
+                if (now - lastSave > 2000) {
+                    lastSave = now;
+                    save();
+                }
+            }
+        } finally {
+            try {
+                raf.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+            c.disconnect();
+            job.conns.remove(c);
+        }
+    }
+
+    /** 普通 GET（不带 Range），从 t.done 处继续，顺序写文件。 */
+    private void fetchSingle(Job job) throws IOException {
+        final Task t = job.t;
+        long pos = Math.max(0, Math.min(t.done, t.size));
+        // 注意：单线程模式故意不带 Range（排障开关的本意就是避开「带 Range 就 403」的服务器），
+        // 续传靠下面的 skip 把前面已下的字节读掉。分段模式才用 Range 精确续传。
+        HttpURLConnection c = open(t, t.url, -1, -1);
+        job.conns.add(c);                       // 同 fetchChunk：握手阶段就登记，主线程才掐得动
+        job.lastByteAt = System.currentTimeMillis();
+        int code;
+        try {
+            code = c.getResponseCode();
+        } catch (IOException e) {
+            job.conns.remove(c);
+            try {
+                c.disconnect();
+            } catch (Throwable ignored) {
+            }
+            throw e;
+        }
+        if (job.abort || job.cancelled || job.paused) {
+            job.conns.remove(c);
+            try {
+                c.disconnect();
+            } catch (Throwable ignored) {
+            }
+            throw new IOException("aborted");
+        }
+        if (code != 200 && code != 206) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("HTTP " + code);
+        }
+        InputStream in = c.getInputStream();
+        try {
+            ensureParent(t.path);
+            RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
+            try {
+                raf.seek(pos);
+                // 断点续传但服务器返回整包（200）：先跳过前面已写的字节
+                long skip = pos;
+                byte[] buf = new byte[96 * 1024];
+                while (skip > 0) {
+                    // 续传跳过 2.4MB 也可能要几百毫秒到几秒：中途被判定换线路就别跳了，直接退出
+                    if (job.abort || job.cancelled || job.paused) return;
+                    int r = in.read(buf, 0, (int) Math.min(buf.length, skip));
+                    if (r <= 0) break;
+                    skip -= r;
+                    job.lastByteAt = System.currentTimeMillis();   // 跳过已在盘的字节也算「有数据」
+                }
+                long lastSave = System.currentTimeMillis();
+                int r;
+                while ((r = in.read(buf)) > 0) {
+                    if (job.cancelled || job.paused || job.abort) break;
+                    raf.write(buf, 0, r);
+                    pos += r;
+                    synchronized (t) {
+                        if (t.chunkDone != null && t.chunkDone.length > 0) t.chunkDone[0] += r;
+                        t.done += r;
+                    }
+                    long now = System.currentTimeMillis();
+                    job.lastByteAt = now;
+                    job.logProgress();
+                    if (now - lastSave > 2000) {
+                        lastSave = now;
+                        save();
+                    }
+                }
+            } finally {
+                try {
+                    raf.close();
+                } catch (Exception ignored) {
+                }
+            }
+        } finally {
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+            c.disconnect();
+            job.conns.remove(c);
+        }
+    }
+
+    // ---------------------------------------------------------------- 探测文件信息
+
+    private void probe(Task t) throws IOException {
+        boolean single = Prefs.dlSingle(app);
+        HttpURLConnection c = open(t, t.url, single ? -1 : 0, single ? -1 : 0);
+        int code = c.getResponseCode();
+        long total;
+        boolean ranged;
+        if (code == 206) {
+            ranged = true;
+            total = parseContentRange(c.getHeaderField("Content-Range"));
+        } else if (code == 200) {
+            ranged = false;
+            total = c.getContentLength();
+        } else {
+            c.disconnect();
+            throw new IOException("HTTP " + code);
+        }
+        String cd = c.getHeaderField("Content-Disposition");
+        c.disconnect();
+
+        if (total <= 0) throw new IOException("服务器未返回文件大小");
+        t.size = total;
+        t.ranged = ranged && total > 512 * 1024;
+
+        String fn = filenameFromDisposition(cd);
+        if (fn != null && !fn.isEmpty()) {
+            String candidate = sanitize(fn);
+            if (extensionOf(candidate) == null) {
+                String e = extensionOf(t.name);
+                if (e != null) candidate = candidate + "." + e;
+            }
+            if (!candidate.equals(t.name)) {
+                t.name = candidate;
+                t.path = new File(downloadDir(), uniqueName(candidate, t.id)).getAbsolutePath();
+            }
+        }
+    }
+
+    /** 下载请求统一 UA（日志里也会原样记下来，方便对比 403 现场）。 */
+    static final String UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 XunLiu/1.0";
+
+    private HttpURLConnection open(Task t, String url, long start, long end) throws IOException {
+        // 护栏：需要认证的任务，绝不允许把请求发到第三方中转（gh-proxy 这类代理能看到 Authorization）
+        if (t != null && t.needAuth && Mirrors.isProxyUrl(url)) {
+            throw new IOException("认证请求不走第三方中转：" + hostOf(url));
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(9000);
+        c.setReadTimeout(READ_TIMEOUT_MS);   // 15 秒一个字节都收不到就超时，别干等 30 秒
+        c.setInstanceFollowRedirects(true);
+        c.setUseCaches(false);
+        applyDownloadHeaders(c, start, end);
+        return c;
+    }
+
+    /**
+     * 下载请求头：**只发这四个**（+ 需要分段时加 Range）。
+     *
+     * 公开仓库的 Release 资产是匿名的，不需要 Authorization；而且 Release 资产会被 302 到
+     * release-assets.githubusercontent.com 的签名 URL，那边收到 Authorization 反而会直接 403。
+     * 走 gh-proxy 这类第三方中转时更不能带 —— 代理能看到整个请求头，等于把 token 送出去。
+     *
+     * 所以这里刻意不设 Cookie / Authorization / X-GitHub-*：不是「忘了」，是这个方法就只允许这几个头。
+     * 以后真要给私有仓库鉴权，只允许直连 github.com（见 open() 的护栏），不要在这里加。
+     */
+    private void applyDownloadHeaders(HttpURLConnection c, long start, long end) {
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept", "*/*");
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("Connection", "keep-alive");
+        if (start >= 0) {
+            c.setRequestProperty("Range", "bytes=" + start + "-" + (end >= 0 ? String.valueOf(end) : ""));
+        }
+    }
+
+    /** 请求头清单（写日志用，避免再去猜「到底带了什么」）。 */
+    static String headerSummary(long start) {
+        return start >= 0
+                ? "user-agent,accept,accept-encoding,connection,range"
+                : "user-agent,accept,accept-encoding,connection";
+    }
+
+    private static String hostOf(String url) {
+        if (url == null) return "";
+        int i = url.indexOf("://");
+        String rest = i < 0 ? url : url.substring(i + 3);
+        int j = rest.indexOf('/');
+        return j < 0 ? rest : rest.substring(0, j);
+    }
+
+    private long parseContentRange(String v) {
+        if (v == null) return -1;
+        int i = v.lastIndexOf('/');
+        if (i < 0) return -1;
+        try {
+            return Long.parseLong(v.substring(i + 1).trim());
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    // ---------------------------------------------------------------- 工具方法
+
+    public static String normalize(String s) {
+        if (s == null) return "";
+        String u = s.trim();
+        if (u.isEmpty()) return u;
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            if (u.contains(" ") && !u.contains(".")) return u;
+            u = "https://" + u.replaceFirst("^/+", "");
+        }
+        return u;
+    }
+
+    public static String proxied(String url) {
+        String lower = url.toLowerCase(Locale.US);
+        if (lower.contains("github.com/") || lower.contains("githubusercontent.com/")
+                || lower.contains("objects.githubusercontent.com/")) {
+            return Mirrors.firstPrefix() + url;
+        }
+        return url;
+    }
+
+    private String nameFromUrl(String url) {
+        try {
+            URL u = new URL(url);
+            String path = u.getPath();
+            if (path != null && path.contains("/")) {
+                String last = path.substring(path.lastIndexOf('/') + 1);
+                last = URLDecoder.decode(last, "UTF-8");
+                last = sanitize(last);
+                if (!last.isEmpty() && last.contains(".")) return last;
+            }
+            String host = u.getHost() == null ? "file" : u.getHost();
+            return sanitize(host) + "_" + System.currentTimeMillis() % 100000 + ".bin";
+        } catch (Exception e) {
+            return "download_" + System.currentTimeMillis() % 100000 + ".bin";
+        }
+    }
+
+    private String filenameFromDisposition(String cd) {
+        if (cd == null) return null;
+        try {
+            int i = cd.toLowerCase(Locale.US).indexOf("filename*=");
+            if (i >= 0) {
+                String v = cd.substring(i + 10);
+                int semi = v.indexOf(';');
+                if (semi > 0) v = v.substring(0, semi);
+                v = v.trim().replace("\"", "");
+                int q = v.indexOf("''");
+                if (q > 0) v = v.substring(q + 2);
+                return URLDecoder.decode(v, "UTF-8");
+            }
+            i = cd.toLowerCase(Locale.US).indexOf("filename=");
+            if (i >= 0) {
+                String v = cd.substring(i + 9).trim().replace("\"", "");
+                int semi = v.indexOf(';');
+                if (semi > 0) v = v.substring(0, semi);
+                return URLDecoder.decode(v.trim(), "UTF-8");
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    public static String sanitize(String name) {
+        if (name == null) return "";
+        String s = name.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_").trim();
+        if (s.length() > 96) {
+            String ext = extensionOf(s);
+            s = s.substring(0, 90) + (ext == null ? "" : "." + ext);
+        }
+        return s;
+    }
+
+    public static String extensionOf(String name) {
+        if (name == null) return null;
+        int i = name.lastIndexOf('.');
+        if (i <= 0 || i == name.length() - 1) return null;
+        String e = name.substring(i + 1);
+        return e.length() > 8 ? null : e;
+    }
+
+    private String uniqueName(String name, String selfId) {
+        String base = name;
+        String ext = extensionOf(name);
+        if (ext != null) base = name.substring(0, name.length() - ext.length() - 1);
+        String candidate = name;
+        int i = 2;
+        while (taken(candidate, selfId)) {
+            candidate = base + " (" + i + ")" + (ext == null ? "" : "." + ext);
+            i++;
+        }
+        return candidate;
+    }
+
+    private boolean taken(String fileName, String selfId) {
+        for (Task t : tasks) {
+            if (t.id.equals(selfId)) continue;
+            if (new File(t.path).getName().equals(fileName)) return true;
+        }
+        return new File(downloadDir(), fileName).exists();
+    }
+
+    private void deleteQuietly(File f) {
+        try {
+            if (f != null && f.exists()) f.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------- 持久化
+
+    /**
+     * 存盘合并：以前每个分片线程各自 2 秒写一次 tasks.json（4 线程 = 每秒 2 次写盘），
+     * 磁盘/主线程一起抖，通知栏进度也跟着卡。现在改成「谁都可以喊一嗓子，
+     * 只有一个后台线程按 800ms 节奏落一次盘」，写入次数直接砍一个数量级。
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean saveDirty =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private ExecutorService saver;
+
+    private final Runnable flushSave = new Runnable() {
+        @Override
+        public void run() {
+            if (!saveDirty.getAndSet(false)) return;
+            if (saver == null) saver = Executors.newSingleThreadExecutor();
+            try {
+                saver.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        writeNow();
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
+    };
+
+    public void save() {
+        saveDirty.set(true);
+        main.removeCallbacks(flushSave);
+        main.postDelayed(flushSave, 800);
+    }
+
+    private void writeNow() {
+        final String json = serialize();
+        synchronized (ioLock) {
+            FileOutputStream out = null;
+            try {
+                File f = new File(app.getFilesDir(), "tasks.json");
+                File tmp = new File(app.getFilesDir(), "tasks.json.tmp");
+                out = new FileOutputStream(tmp);
+                out.write(json.getBytes("UTF-8"));
+                out.flush();
+                out.close();
+                out = null;
+                if (f.exists() && !f.delete()) {
+                    // 忽略：下一次写入会覆盖
+                }
+                tmp.renameTo(f);
+            } catch (Exception ignored) {
+            } finally {
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private String serialize() {
+        JSONArray arr = new JSONArray();
+        for (Task t : tasks) {
+            try {
+                arr.put(t.toJson());
+            } catch (Exception ignored) {
+            }
+        }
+        return arr.toString();
+    }
+
+    private void load() {
+        File f = new File(app.getFilesDir(), "tasks.json");
+        if (!f.exists()) return;
+        try {
+            String s = readFile(f);
+            JSONArray arr = new JSONArray(s);
+            for (int i = 0; i < arr.length(); i++) {
+                Task t = Task.fromJson(arr.getJSONObject(i));
+                if (t == null || t.path == null || t.path.isEmpty()) continue;
+                if (t.status == Task.RUNNING || t.status == Task.QUEUED) t.status = Task.PAUSED;
+                tasks.add(t);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String readFile(File f) throws IOException {
+        FileInputStream in = new FileInputStream(f);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int r;
+        try {
+            while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
+        } finally {
+            in.close();
+        }
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+}

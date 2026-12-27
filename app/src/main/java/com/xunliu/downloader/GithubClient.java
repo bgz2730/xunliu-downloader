@@ -1,0 +1,731 @@
+package com.xunliu.downloader;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 只做了商店需要的那两个 GitHub 公开接口：
+ * 1) 搜索仓库  /search/repositories
+ * 2) 取最新发布的文件  /repos/{owner}/{repo}/releases/latest
+ * 所有网络请求都在后台线程，结果回主线程。
+ */
+public final class GithubClient {
+
+    public interface Callback<T> {
+        void onResult(T data, String error);
+    }
+
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private GithubClient() {
+    }
+
+    public static void search(final String keyword, final Callback<List<Repo>> cb) {
+        search(keyword, "", cb);
+    }
+
+    /**
+     * 搜索仓库（带 flowId 版本）。
+     *
+     * 为什么多一个 flowId：这条请求跑在 POOL 线程里，ThreadLocal 的 flow 绑定带不过来，
+     * 所以由调用方（SearchSheet）显式把 flowId 传进来，net.start / net.done 就能和
+     * flow.search.start / flow.search.end 串在同一条链上。
+     *
+     * @param keyword 搜索词（写日志时会脱敏）
+     * @param flowId  这次搜索的 flowId；不需要串线时传空串
+     */
+    public static void search(final String keyword, final String flowId,
+                              final Callback<List<Repo>> cb) {
+        // 提交时刻：用来算「在线程池里排队等了多久」。2007ms 那次要能分清是排队还是网络慢
+        final long submitAt = android.os.SystemClock.uptimeMillis();
+        final int queuedAtSubmit = queueSize();
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                long tApi = android.os.SystemClock.uptimeMillis();
+                long waitMs = tApi - submitAt;          // 排队等待（毫秒）
+                logNetStart("search", keyword, waitMs, queuedAtSubmit, flowId);
+                try {
+                    String body = get("https://api.github.com/search/repositories?q="
+                            + URLEncoder.encode(keyword, "UTF-8")
+                            + "&sort=stars&order=desc&per_page=50");
+                    long netMs = android.os.SystemClock.uptimeMillis() - tApi;   // 真正请求耗时（毫秒）
+                    JSONObject o = new JSONObject(body);
+                    JSONArray items = o.optJSONArray("items");
+                    List<Repo> list = new ArrayList<>();
+                    if (items != null) {
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject it = items.optJSONObject(i);
+                            if (it == null) continue;
+                            Repo r = new Repo();
+                            r.fullName = it.optString("full_name");
+                            r.name = it.optString("name");
+                            JSONObject owner = it.optJSONObject("owner");
+                            r.owner = owner == null ? "" : owner.optString("login");
+                            r.avatarUrl = owner == null ? "" : owner.optString("avatar_url");
+                            if (r.avatarUrl.isEmpty() && !r.owner.isEmpty()) {
+                                r.avatarUrl = "https://github.com/" + r.owner + ".png?size=128";
+                            }
+                            r.desc = it.optString("description");
+                            r.stars = it.optInt("stargazers_count");
+                            r.forks = it.optInt("forks_count");
+                            JSONArray tp = it.optJSONArray("topics");
+                            StringBuilder sb = new StringBuilder();
+                            if (tp != null) {
+                                for (int k = 0; k < tp.length(); k++) sb.append(tp.optString(k)).append(' ');
+                            }
+                            r.topics = sb.toString();
+                            r.category = Classifier.detect(r);
+                            if (!r.fullName.isEmpty()) list.add(r);
+                        }
+                    }
+                    logNetDone("search", keyword, waitMs, netMs, body == null ? 0 : body.length(),
+                            list.size(), 200, null, flowId);
+                    ok(cb, list, null);
+                } catch (Exception e) {
+                    long netMs = android.os.SystemClock.uptimeMillis() - tApi;
+                    int hc = (e instanceof com.xunliu.downloader.log.HttpError)
+                            ? ((com.xunliu.downloader.log.HttpError) e).httpCode : 0;
+                    logNetDone("search", keyword, waitMs, netMs, 0, 0, hc,
+                            e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), flowId);
+                    String old = ApiCache.any("https://api.github.com/search/repositories?q=");
+                    if (old != null) {
+                        try {
+                            ok(cb, parseRepoList(old), null);
+                            return;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 线程池里还有多少个请求在排队（用来判断「慢」是不是被别的请求挤住了）。 */
+    private static int queueSize() {
+        try {
+            return ((java.util.concurrent.ThreadPoolExecutor) POOL).getQueue().size();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /**
+     * 记一条 net.start（INFO，永远落盘）。
+     *
+     * 以前成功的请求只在 {@link #fetch} 里记 DEBUG 的 net.ok，正式包不落盘 ——
+     * 于是「搜索 2007ms」那两秒在日志里是一片空白，看不出是在排队、卡 DNS 还是传数据。
+     *
+     * @param api     接口名，如 "search"
+     * @param kw      关键词（写盘前自动脱敏）
+     * @param waitMs  在线程池里排队等了多久（毫秒）
+     * @param queued  提交时线程池排队的请求数（-1 = 取不到）
+     * @param flowId  所属操作的编号；空串表示不串线
+     */
+    private static void logNetStart(String api, String kw, long waitMs, int queued, String flowId) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("api", api);            // 接口名
+            d.put("kw", kw);              // 关键词（脱敏）
+            d.put("wait_ms", waitMs);     // 排队等了多久（毫秒）
+            d.put("queued", queued);       // 提交时线程池排队数
+            d.put("threads", ((java.util.concurrent.ThreadPoolExecutor) POOL).getPoolSize()); // 线程池当前线程数
+            if (flowId != null && !flowId.isEmpty()) d.put("flowId", flowId);   // 所属搜索流程
+            com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.NET_START,
+                    "请求 " + api + " · 排队 " + waitMs + "ms", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 记一条 net.done（成功 INFO / 失败 WARN，永远落盘）。
+     *
+     * @param api     接口名
+     * @param kw      关键词（脱敏）
+     * @param waitMs  排队等待（毫秒）
+     * @param netMs   真正请求耗时（毫秒）
+     * @param bytes   响应字节数
+     * @param count   解析出的条数（搜索结果条数）
+     * @param httpCode 真实 HTTP 状态码（0 = 没拿到响应）
+     * @param err     失败原文，成功传 null
+     * @param flowId  所属操作编号
+     */
+    private static void logNetDone(String api, String kw, long waitMs, long netMs,
+                                   int bytes, int count, int httpCode, String err, String flowId) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("api", api);            // 接口名
+            d.put("kw", kw);              // 关键词（脱敏）
+            d.put("wait_ms", waitMs);     // 排队等待（毫秒）
+            d.put("ms", netMs);           // 请求耗时（毫秒）
+            d.put("bytes", bytes);        // 响应字节数
+            d.put("count", count);        // 解析出的条数
+            d.put("httpCode", httpCode);  // 真实状态码，0 = 没拿到响应
+            if (err != null) d.put("err", err);
+            if (flowId != null && !flowId.isEmpty()) d.put("flowId", flowId);
+            if (err == null) {
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.NET_DONE,
+                        "返回 " + api + " · " + netMs + "ms · " + count + " 条", d);
+            } else {
+                com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.NET_DONE,
+                        "失败 " + api + " · " + netMs + "ms · " + err, d);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 首页随机推荐：任意搜索词 + 随机页码，取一批新资源（不限总量）。
+     *
+     * <p>2.16.3 修「推荐长期只有 3 条」：失败兜底以前是
+     * {@code ApiCache.any("…/search/repositories?q=")} —— 前缀匹配「同一类接口里最新的一条」，
+     * 于是可能取到用户上一次窄搜索（比如搜「九号调试」只出 3 个）的响应，推荐位就长期只有 3 条，
+     * 而且和当前关键词毫无关系。现在兜底只认「同一个关键词」的旧响应（不同页也算），
+     * 实在没有就照实报错，让界面保留上一批卡片，而不是换成一批不相干的 3 条。
+     */
+    public static void discover(final String query, final int page, final Callback<List<Repo>> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                String enc;
+                try {
+                    enc = URLEncoder.encode(query == null ? "" : query, "UTF-8");
+                } catch (Exception e) {
+                    enc = "";
+                }
+                final String url = "https://api.github.com/search/repositories?q=" + enc
+                        + "&sort=stars&order=desc&per_page=100&page=" + page;
+                try {
+                    ok(cb, parseRepoList(get(url)), null);
+                } catch (Exception e) {
+                    // 兜底：同一个关键词（任意页）的旧响应
+                    String old = ApiCache.getStale(url);
+                    if (old == null) {
+                        int cut = url.indexOf("&page=");
+                        old = ApiCache.any(cut > 0 ? url.substring(0, cut) : url);
+                    }
+                    if (old != null) {
+                        try {
+                            ok(cb, parseRepoList(old), null);
+                            return;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    public static void release(final Repo repo, final Callback<Release> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Release rel = null;
+                    try {
+                        rel = parse(new JSONObject(get("https://api.github.com/repos/"
+                                + repo.fullName + "/releases/latest")));
+                    } catch (Exception noLatest) {
+                        // 有些仓库只有预发布，latest 会 404，退回到最近一次发布
+                        String body = get("https://api.github.com/repos/" + repo.fullName
+                                + "/releases?per_page=1");
+                        JSONArray arr = new JSONArray(body);
+                        if (arr.length() > 0) rel = parse(arr.getJSONObject(0));
+                    }
+                    if (rel == null || rel.isEmpty()) {
+                        throw new Exception("这个仓库没有可下载的安装包");
+                    }
+                    ok(cb, rel, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 通用公开接口 GET（走镜像竞速，无需 token）：path 以 / 开头。 */
+    public static void api(final String path, final Callback<String> cb) {
+        final String url = path.startsWith("http") ? path : "https://api.github.com" + path;
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String body = get(url);
+                    ok(cb, body, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 全部历史版本（最多 30 个，含预发布）。 */
+    public static void releases(final Repo repo, final Callback<List<Release>> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String body = get("https://api.github.com/repos/" + repo.fullName
+                            + "/releases?per_page=30");
+                    JSONArray arr = new JSONArray(body);
+                    List<Release> out = new ArrayList<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        Release r = parse(arr.optJSONObject(i));
+                        if (r != null && !r.isEmpty()) out.add(r);
+                    }
+                    ok(cb, out, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 作者主页：/users/{login}。 */
+    public static void user(final String login, final Callback<Owner> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Owner o = parseOwner(new JSONObject(
+                            get("https://api.github.com/users/" + login)));
+                    ok(cb, o, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 作者名下的仓库（按推送时间排，最多 30 个）。 */
+    public static void userRepos(final String login, final Callback<List<Repo>> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String body = get("https://api.github.com/users/" + login
+                            + "/repos?sort=pushed&per_page=30");
+                    JSONArray arr = new JSONArray(body);
+                    List<Repo> out = new ArrayList<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject it = arr.optJSONObject(i);
+                        if (it == null) continue;
+                        if (it.optBoolean("fork")) continue;
+                        Repo r = new Repo();
+                        r.fullName = it.optString("full_name");
+                        r.name = it.optString("name");
+                        r.owner = login;
+                        r.desc = it.optString("description");
+                        r.stars = it.optInt("stargazers_count");
+                        r.forks = it.optInt("forks_count");
+                        r.avatarUrl = "https://github.com/" + login + ".png?size=128";
+                        if (!r.fullName.isEmpty()) out.add(r);
+                    }
+                    Collections.sort(out, new Comparator<Repo>() {
+                        @Override
+                        public int compare(Repo a, Repo b) {
+                            return b.stars - a.stars;
+                        }
+                    });
+                    ok(cb, out, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /** 关注者 / 正在关注名单：/users/{login}/followers 或 /following。 */
+    public static void connections(final String login, final boolean followers,
+                                   final Callback<List<Owner>> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String body = get("https://api.github.com/users/" + login
+                            + (followers ? "/followers" : "/following") + "?per_page=100");
+                    JSONArray arr = new JSONArray(body);
+                    List<Owner> out = new ArrayList<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject it = arr.optJSONObject(i);
+                        if (it == null) continue;
+                        Owner o = new Owner();
+                        o.login = it.optString("login");
+                        o.avatarUrl = it.optString("avatar_url");
+                        if (o.avatarUrl.isEmpty() && !o.login.isEmpty()) {
+                            o.avatarUrl = "https://github.com/" + o.login + ".png?size=128";
+                        }
+                        if (!o.login.isEmpty()) out.add(o);
+                    }
+                    ok(cb, out, null);
+                } catch (Exception e) {
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    private static List<Repo> parseRepoList(String body) throws Exception {
+        JSONObject root = new JSONObject(body);
+        JSONArray arr = root.optJSONArray("items");
+        List<Repo> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject it = arr.optJSONObject(i);
+            if (it == null) continue;
+            if (it.optBoolean("fork")) continue;
+            Repo r = new Repo();
+            r.fullName = it.optString("full_name");
+            r.name = it.optString("name");
+            String owner = it.optJSONObject("owner") == null ? ""
+                    : it.optJSONObject("owner").optString("login");
+            r.owner = owner;
+            r.desc = it.optString("description");
+            r.stars = it.optInt("stargazers_count");
+            r.forks = it.optInt("forks_count");
+            JSONArray tp = it.optJSONArray("topics");
+            StringBuilder sb = new StringBuilder();
+            if (tp != null) {
+                for (int k = 0; k < tp.length(); k++) sb.append(tp.optString(k)).append(' ');
+            }
+            r.topics = sb.toString();
+            r.avatarUrl = owner.isEmpty() ? "" : ("https://github.com/" + owner + ".png?size=128");
+            r.category = Classifier.detect(r);
+            if (!r.fullName.isEmpty()) out.add(r);
+        }
+        return out;
+    }
+
+    private static Owner parseOwner(JSONObject o) {
+        Owner w = new Owner();
+        if (o == null) return w;
+        w.login = o.optString("login");
+        w.name = o.optString("name");
+        w.avatarUrl = o.optString("avatar_url");
+        if (w.avatarUrl.isEmpty() && !w.login.isEmpty()) {
+            w.avatarUrl = "https://github.com/" + w.login + ".png?size=200";
+        }
+        w.bio = o.optString("bio");
+        w.location = o.optString("location");
+        w.blog = o.optString("blog");
+        w.followers = o.optInt("followers");
+        w.following = o.optInt("following");
+        w.repos = o.optInt("public_repos");
+        w.created = o.optString("created_at");
+        return w;
+    }
+
+    private static Release parse(JSONObject o) {
+        Release r = new Release();
+        if (o == null) return r;
+        r.tag = o.optString("tag_name");
+        r.name = o.optString("name");
+        r.body = o.optString("body");
+        r.date = o.optString("published_at");
+
+        JSONArray arr = o.optJSONArray("assets");
+        if (arr == null) return r;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject a = arr.optJSONObject(i);
+            if (a == null) continue;
+            String name = a.optString("name");
+            String url = a.optString("browser_download_url");
+            if (name.isEmpty() || url.isEmpty()) continue;
+            Asset as = new Asset();
+            as.name = name;
+            as.url = url;
+            as.tag = r.tag;
+            as.size = a.optLong("size");
+            as.downloads = a.optLong("download_count");
+            as.isApk = name.toLowerCase(Locale.US).endsWith(".apk");
+            r.assets.add(as);
+        }
+        Collections.sort(r.assets, new Comparator<Asset>() {
+            @Override
+            public int compare(Asset a, Asset b) {
+                if (a.isApk != b.isApk) return a.isApk ? -1 : 1;
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return r;
+    }
+
+    private static final java.util.concurrent.ExecutorService RACE =
+            java.util.concurrent.Executors.newCachedThreadPool();
+
+    /** 接口备用入口：api.github.com 在国内经常要等十几秒，镜像域名有时反而更快。 */
+    private static final String[] API_HOSTS = {
+            "https://api.github.com",
+            "https://api.kkgithub.com"
+    };
+
+    /**
+     * 国内专用线路：直连 + 备用接口 + 文件镜像一起发车，谁先返回合法 JSON 就用谁，其余结果丢弃。
+     * 注意：接口地址（api.github.com）不再塞进 release 中转前缀，
+     * 那些前缀只代理文件，拿接口只会返回 HTML / 404，这也是以前「开了加速更慢」的原因。
+     */
+    /** 同一个接口正在被别的线程拉的时候，后来的等它的结果，不要重复烧额度。 */
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>
+            FLIGHT = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String get(String url) throws Exception {
+        String hit = ApiCache.get(url);
+        if (hit != null) return hit;
+
+        java.util.concurrent.CountDownLatch mine = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch prev = FLIGHT.putIfAbsent(url, mine);
+        if (prev != null) {
+            // 作者页 / 资源面板 / 关注页常常在同一秒问同一个接口，等一等就能直接吃缓存
+            try {
+                prev.await(13, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            String again = ApiCache.get(url);
+            if (again != null) return again;
+        }
+        try {
+            return get0(url);
+        } finally {
+            if (prev == null) {
+                FLIGHT.remove(url);
+                mine.countDown();
+            }
+        }
+    }
+
+    private static String get0(String url) throws Exception {
+        // ① 有新鲜缓存就直接用：同一批接口一天被问几百次是「限流」的头号原因
+        String cached = ApiCache.get(url);
+        if (cached != null) return cached;
+
+        // ② 还处在限流期：能拿旧缓存就先顶住，别继续把额度打空
+        if (ApiCache.limited()) {
+            String stale = ApiCache.getStale(url);
+            if (stale != null) return stale;
+            int min = Math.max(1, ApiCache.leftSeconds() / 60);
+            throw new Exception("接口限流中，" + min + " 分钟后自动恢复（设置里填 GitHub Token 可提到 5000 次/小时）");
+        }
+
+        String tk = "";
+        try {
+            android.content.Context c = GithubApi.AppHolder.ctx();
+            if (c != null && GithubApi.hasToken(c)) tk = GithubApi.token(c);
+        } catch (Throwable ignored) {
+        }
+
+        List<String> lines = new ArrayList<>();
+        if (url.startsWith("https://api.github.com/")) {
+            lines.add(url);
+            // 有 token 就只走官方接口：多打一个备用接口等于白烧一次额度，还可能触发限流
+            if (tk.isEmpty()) {
+                for (String host : API_HOSTS) {
+                    if (url.startsWith(host)) continue;
+                    lines.add(host + url.substring("https://api.github.com".length()));
+                }
+            }
+        } else {
+            for (String m : Mirrors.candidates(url, true)) {
+                if (!lines.contains(m)) lines.add(m);
+                if (lines.size() >= 5) break;
+            }
+        }
+
+        if (lines.size() == 1) {
+            String body = fetch(lines.get(0), tk);
+            String t = body == null ? "" : body.trim();
+            if (t.startsWith("{") || t.startsWith("[")) {
+                ApiCache.put(url, body);
+                return body;
+            }
+            return fallback(url, new Exception("线路返回了非接口内容"));
+        }
+
+        final java.util.concurrent.atomic.AtomicReference<String> win =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<Exception> lastErr =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+
+        final String token = tk;
+        for (final String line : lines) {
+            RACE.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (win.get() != null) return;
+                    try {
+                        String body = fetch(line, token);
+                        String t = body == null ? "" : body.trim();
+                        if (t.startsWith("{") || t.startsWith("[")) {
+                            if (win.compareAndSet(null, body)) latch.countDown();
+                        } else {
+                            lastErr.compareAndSet(null, new Exception("线路返回了非接口内容"));
+                        }
+                    } catch (Exception e) {
+                        lastErr.compareAndSet(null, e);
+                    }
+                }
+            });
+        }
+        try {
+            latch.await(12, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        String body = win.get();
+        if (body != null) {
+            ApiCache.put(url, body);
+            return body;
+        }
+        Exception e = lastErr.get();
+        return fallback(url, e == null ? new Exception("网络不太行，稍后再试") : e);
+    }
+
+    /**
+     * 失败收口：能拿旧缓存就静默顶上（用户看到的是上一次的数据，而不是一个红字报错），
+     * 拿不到再把错误抛出去。
+     */
+    private static String fallback(String url, Exception e) throws Exception {
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        if (m.contains("限流") || m.contains("rate limit") || m.contains("403")) {
+            ApiCache.limit("GitHub 接口限流", 5 * 60 * 1000L);
+            String stale = ApiCache.getStale(url);
+            if (stale != null) return stale;
+            throw new Exception("接口限流中，" + Math.max(1, ApiCache.leftSeconds() / 60)
+                    + " 分钟后自动恢复（设置里填 GitHub Token 可提到 5000 次/小时）");
+        }
+        String stale = ApiCache.getStale(url);
+        if (stale != null) return stale;
+        throw e;
+    }
+
+    /** 真正发一次请求：带 token、带 UA，403 限流按 X-RateLimit-Reset 算解封时间。 */
+    private static String fetch(String url) throws Exception {
+        return fetch(url, "");
+    }
+
+    private static String fetch(String url, String token) throws Exception {
+        long t0 = System.currentTimeMillis();
+        try {
+            String body = fetchRaw(url, token);
+            com.xunliu.downloader.log.Logx.net(url, System.currentTimeMillis() - t0, 200, null);
+            return body;
+        } catch (Exception e) {
+            String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            // 真实状态码：404 / 403 / 429 / 5xx 才有值，DNS 失败、超时这种是 0（表示没拿到响应）
+            int hc = (e instanceof com.xunliu.downloader.log.HttpError)
+                    ? ((com.xunliu.downloader.log.HttpError) e).httpCode : 0;
+            com.xunliu.downloader.log.Logx.net(url, System.currentTimeMillis() - t0, 0, m, hc);
+            throw e;
+        }
+    }
+
+    /** 真正发请求的那一层（不记日志，避免重试线路时把日志写重）。 */
+    private static String fetchRaw(String url, String token) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(12000);
+        c.setInstanceFollowRedirects(true);
+        c.setUseCaches(false);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        c.setRequestProperty("User-Agent", "XunLiu-Android/" + AppConfig.VERSION_NAME);
+        // token 只发给官方 api.github.com，绝不发给第三方镜像
+        if (token != null && !token.trim().isEmpty() && url.contains("api.github.com/")) {
+            c.setRequestProperty("Authorization", "Bearer " + token.trim());
+        }
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        String body = read(in);
+        long resetAt = 0;
+        try {
+            String reset = c.getHeaderField("X-RateLimit-Reset");
+            if (reset != null && !reset.trim().isEmpty()) resetAt = Long.parseLong(reset.trim()) * 1000L;
+        } catch (Throwable ignored) {
+        }
+        c.disconnect();
+        boolean official = url.contains("api.github.com/");
+        String lowBody = body == null ? "" : body.toLowerCase(Locale.US);
+        boolean rateLimited = code == 403 || code == 429;
+        if (rateLimited && official && (lowBody.contains("rate limit") || resetAt > 0)) {
+            long ms = 5 * 60 * 1000L;
+            if (resetAt > 0) {
+                long wait = resetAt - System.currentTimeMillis() + 5000L;
+                if (wait > 0) ms = Math.min(60 * 60 * 1000L, wait);
+            }
+            ApiCache.limit("GitHub 接口限流", ms);
+            throw new com.xunliu.downloader.log.HttpError(403, "GitHub 接口限流了");
+        }
+        if (rateLimited) {
+            // 镜像站自己的 403（它也被限流了 / 拒绝这个路径）：只算这条线路失败，换个线路继续
+            throw new com.xunliu.downloader.log.HttpError(code,
+                    "线路 " + (code == 429 ? "429" : "403") + "：" + hostOf(url));
+        }
+        if (code == 401) throw new com.xunliu.downloader.log.HttpError(401, "Token 失效了，请在设置里重新登录");
+        if (code == 404) throw new com.xunliu.downloader.log.HttpError(404, "没找到仓库或发布");
+        if (code >= 400) {
+            String m = "";
+            try {
+                m = new JSONObject(body).optString("message");
+            } catch (Exception ignored) {
+            }
+            throw new com.xunliu.downloader.log.HttpError(code, m.isEmpty() ? ("HTTP " + code) : m);
+        }
+        return body == null ? "" : body;
+    }
+
+    private static String hostOf(String url) {
+        try {
+            return new URL(url).getHost();
+        } catch (Throwable e) {
+            return "未知线路";
+        }
+    }
+
+    private static String read(InputStream in) throws Exception {
+        if (in == null) return "";
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int r;
+        try {
+            while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
+        } finally {
+            in.close();
+        }
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    private static String message(Exception e) {
+        String m = e.getMessage();
+        if (m == null || m.trim().isEmpty()) return "网络不太行，稍后再试";
+        return m;
+    }
+
+    private static <T> void ok(final Callback<T> cb, final T data, final String error) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                cb.onResult(data, error);
+            }
+        });
+    }
+}

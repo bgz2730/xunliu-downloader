@@ -1,0 +1,54 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.xunliu.downloader'
+    compileSdk 33
+    buildToolsVersion '33.0.2'
+
+    defaultConfig {
+        // 共存版：包名带 .xl 后缀，和原版 com.xunliu.downloader 完全独立，
+        // 可以同时装在手机上，互不覆盖、互不清数据。
+        applicationId "com.xunliu.downloader.xl"
+        minSdk 24
+        targetSdk 33
+        versionCode 148
+        versionName "2.16.3"
+    }
+
+    signingConfigs {
+        release {
+            // GitHub Actions 里用 Secrets 注入；本地没设环境变量时回落到工程自带的 keystore
+            def ksPath = System.getenv("XUNLIU_KEYSTORE") ?: "../keystore/xunliu.jks"
+            storeFile file(ksPath)
+            storePassword System.getenv("XUNLIU_STORE_PASSWORD") ?: "xunliu2026"
+            keyAlias System.getenv("XUNLIU_KEY_ALIAS") ?: "xunliu"
+            keyPassword System.getenv("XUNLIU_KEY_PASSWORD") ?: "xunliu2026"
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lintOptions {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+}

@@ -1,0 +1,369 @@
+package com.xunliu.downloader;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.Intent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.OvershootInterpolator;
+
+import java.util.WeakHashMap;
+
+/**
+ * 全局动效小工具：所有「进场、按下、跳转、数字滚动、呼吸点」都从这里走，
+ * 保证每个页面的手感一致（260ms 左右、减速曲线、按下去有回弹）。
+ *
+ * 设计原则：只在真机上跑得动的轻动画，不做全屏模糊、不做每秒重建 View 的动画。
+ */
+public final class Anim {
+
+    /** 设置里「界面动效」的总开关：关掉之后所有动画直接跳过，一帧都不多花。 */
+    public static volatile boolean ON = true;
+
+    private static boolean off() {
+        return !ON;
+    }
+
+    public static final int FAST = 160;
+    public static final int MID = 260;
+    public static final int SLOW = 420;
+
+    private static final Interpolator DECEL = new DecelerateInterpolator(1.6f);
+    private static final Interpolator SPRING = new OvershootInterpolator(2.4f);
+
+    private Anim() {
+    }
+
+    /** 页面内容进场：一层层往上浮 + 淡入，越靠下延迟越久，形成「刷出来」的感觉。 */
+    public static void pageIn(Activity a) {
+        if (off()) return;
+        if (a == null) return;
+        View root = a.findViewById(android.R.id.content);
+        if (!(root instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) root;
+        if (g.getChildCount() == 0) return;
+        pageIn(g.getChildAt(0), 60);
+    }
+
+    /** 对某个容器里的直接子 View 做错峰进场（最多 8 个，再多就看不出节奏了）。 */
+    public static void pageIn(View container, long stagger) {
+        if (off()) return;
+        if (!(container instanceof ViewGroup)) {
+            fadeUp(container, 0);
+            return;
+        }
+        ViewGroup g = (ViewGroup) container;
+        int n = Math.min(g.getChildCount(), 8);
+        for (int i = 0; i < n; i++) {
+            fadeUp(g.getChildAt(i), i * stagger);
+        }
+    }
+
+    /** 单个 View：透明 + 下移 14dp → 原位。 */
+    public static void fadeUp(final View v, long delay) {
+        if (off()) return;
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationY(Ui.dp(v.getContext(), 14));
+        v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(delay)
+                .setDuration(MID)
+                .setInterpolator(DECEL)
+                .start();
+    }
+
+    /** 列表项进场：从右下方轻轻推上来（比 fadeUp 更有方向感）。 */
+    public static void riseIn(final View v, long delay) {
+        if (off()) return;
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationY(Ui.dp(v.getContext(), 22));
+        v.setScaleX(0.98f);
+        v.setScaleY(0.98f);
+        v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(delay)
+                .setDuration(MID + 60)
+                .setInterpolator(DECEL)
+                .start();
+    }
+
+    /**
+     * 按下去缩一点、松手弹回来。所有可点的卡片/按钮都挂这个，
+     * 触感上是「实体按键」，也让用户明确知道点到了。
+     */
+    public static void press(final View v) {
+        if (off()) return;
+        press(v, 0.97f);
+    }
+
+    public static void press(final View v, final float scale) {
+        if (off()) return;
+        if (v == null) return;
+        final float[] down = {0f};
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        down[0] = System.currentTimeMillis();
+                        view.animate().cancel();
+                        view.animate().scaleX(scale).scaleY(scale)
+                                .setDuration(90).setInterpolator(DECEL).start();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        view.animate().cancel();
+                        view.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(260).setInterpolator(SPRING).start();
+                        break;
+                    default:
+                        break;
+                }
+                return false;   // 不拦截，点击事件照常给 OnClickListener
+            }
+        });
+    }
+
+    /** 导航图标点一下弹一下，给「切换了」的反馈。 */
+    public static void bounce(final View v) {
+        if (off()) return;
+        if (v == null) return;
+        v.animate().cancel();
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+        v.animate().scaleX(1.22f).scaleY(1.22f).setDuration(110)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(280)
+                                .setInterpolator(SPRING).start();
+                    }
+                }).start();
+    }
+
+    /** 呼吸：未读红点、root 状态点这类「需要注意但不该抢眼」的元素。 */
+    public static void pulse(final View v) {
+        if (off()) return;
+        if (v == null || v.getTag(R.id.tag_pulse) != null) return;
+        v.setTag(R.id.tag_pulse, Boolean.TRUE);
+        ObjectAnimator o = ObjectAnimator.ofFloat(v, "alpha", 1f, 0.35f, 1f);
+        o.setDuration(1600);
+        o.setRepeatCount(ValueAnimator.INFINITE);
+        o.setInterpolator(new android.view.animation.LinearInterpolator());
+        o.start();
+    }
+
+    /** 波纹：点哪扩散到哪，一个轻量的自绘圆（比 ripple drawable 更容易统一颜色）。 */
+    public static void ripple(final ViewGroup parent, float x, float y, int color) {
+        if (off()) return;
+        if (parent == null) return;
+        final RippleView r = new RippleView(parent.getContext(), color);
+        r.at(x, y);
+        ViewGroup.LayoutParams lp;
+        if (parent instanceof android.widget.FrameLayout) {
+            lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        } else {
+            lp = new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, parent.getHeight());
+        }
+        parent.addView(r, lp);
+        r.go(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    parent.removeView(r);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    public static void countUp(final android.widget.TextView tv, final long to, String prefix,
+                               String suffix, long dur) {
+        if (tv == null) return;
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(dur);
+        a.setInterpolator(DECEL);
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator an) {
+                float f = (float) an.getAnimatedValue();
+                tv.setText(prefix + Math.round(to * f) + suffix);
+            }
+        });
+        a.start();
+    }
+
+    /** 统一跳转：带上页面切换动效（老系统 / 关掉动画时自动忽略）。 */
+    public static void go(Activity from, Intent intent) {
+        if (off()) {
+            from.startActivity(intent);
+            from.overridePendingTransition(0, 0);
+            return;
+        }
+        if (from == null || intent == null) return;
+        from.startActivity(intent);
+        try {
+            from.overridePendingTransition(R.anim.page_in, R.anim.page_out);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 淡入淡出翻页：关注 / 消息这类「同级页面」用它，比左右滑更安静。 */
+    public static void fade(Activity from, Intent intent) {
+        if (from == null || intent == null) return;
+        from.startActivity(intent);
+        try {
+            from.overridePendingTransition(R.anim.fade_in, R.anim.fade_out);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 统一退出：反向动效。 */
+    public static void back(Activity a) {
+        if (off()) {
+            a.finish();
+            a.overridePendingTransition(0, 0);
+            return;
+        }
+        if (a == null) return;
+        a.finish();
+        try {
+            a.overridePendingTransition(R.anim.page_back_in, R.anim.page_back_out);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 卡片轻浮起（用于「当前选中」）。 */
+    public static void lift(View v) {
+        if (off()) return;
+        if (v == null) return;
+        v.animate().translationZ(Ui.dp(v.getContext(), 8)).setDuration(MID)
+                .setInterpolator(DECEL).start();
+    }
+
+    /** 一次性闪光扫过（更新完成、刷新成功时给条状元素用）。 */
+    public static void sweep(final View v) {
+        if (off()) return;
+        if (v == null) return;
+        v.setAlpha(0.35f);
+        v.animate().alpha(1f).setDuration(SLOW).setInterpolator(DECEL).start();
+    }
+
+    /** View 的「已播放进场动画」标记，避免复用时反复播。 */
+    private static final WeakHashMap<View, Boolean> PLAYED = new WeakHashMap<>();
+
+    public static boolean played(View v) {
+        return v != null && PLAYED.containsKey(v);
+    }
+
+    public static void markPlayed(View v) {
+        if (v != null) PLAYED.put(v, Boolean.TRUE);
+    }
+
+    public static void clearPlayed(View v) {
+        if (v != null) PLAYED.remove(v);
+    }
+
+    /** 淡出后移除自己（骨架屏退场用）。 */
+    public static void fadeOutGone(final View v, long delay) {
+        if (v == null) return;
+        v.animate().alpha(0f).setStartDelay(delay).setDuration(FAST)
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        v.setVisibility(View.GONE);
+                        v.setAlpha(1f);
+                    }
+                }).start();
+    }
+
+    /** 弹窗 / 卡片出场：小一号 + 透明 → 带一点过冲弹回原位。 */
+    public static void popIn(View v) {
+        if (off() || v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setScaleX(0.92f);
+        v.setScaleY(0.92f);
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(MID + 40).setInterpolator(SPRING).start();
+    }
+
+    /** 一条条刷出来的列表：给子 View 逐个错峰（最多 12 个）。 */
+    public static void stagger(ViewGroup g, long step) {
+        if (off() || g == null) return;
+        int n = Math.min(g.getChildCount(), 12);
+        for (int i = 0; i < n; i++) {
+            View ch = g.getChildAt(i);
+            if (ch == null) continue;
+            ch.setAlpha(0f);
+            ch.setTranslationY(Ui.dp(ch.getContext(), 16));
+            ch.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(i * step).setDuration(MID).setInterpolator(DECEL).start();
+        }
+    }
+
+    /** 呼吸版闪光：骨架屏 / 「正在读取」的占位块，轻轻明暗起伏，别用转圈。 */
+    public static void shimmer(final View v) {
+        if (off() || v == null) return;
+        if (v.getTag(R.id.tag_pulse) != null) return;
+        v.setTag(R.id.tag_pulse, Boolean.TRUE);
+        ObjectAnimator o = ObjectAnimator.ofFloat(v, "alpha", 0.55f, 1f);
+        o.setDuration(900);
+        o.setRepeatMode(ValueAnimator.REVERSE);
+        o.setRepeatCount(ValueAnimator.INFINITE);
+        o.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        o.start();
+    }
+
+    /** 停止 shimmer / pulse（元素被复用或数据到位时调用）。 */
+    public static void calm(View v) {
+        if (v == null) return;
+        v.setTag(R.id.tag_pulse, null);
+        v.animate().cancel();
+        v.setAlpha(1f);
+    }
+
+    /** 载入图标转圈（只在真的等待时用）。 */
+    public static void spin(final View v) {
+        if (off() || v == null) return;
+        ObjectAnimator o = ObjectAnimator.ofFloat(v, "rotation", 0f, 360f);
+        o.setDuration(1100);
+        o.setRepeatCount(ValueAnimator.INFINITE);
+        o.setInterpolator(new android.view.animation.LinearInterpolator());
+        o.start();
+        v.setTag(R.id.tag_spin, o);
+    }
+
+    public static void stopSpin(View v) {
+        if (v == null) return;
+        Object tag = v.getTag(R.id.tag_spin);
+        if (tag instanceof Animator) ((Animator) tag).cancel();
+        v.setTag(R.id.tag_spin, null);
+        v.setRotation(0f);
+    }
+
+    /** 从左 / 右滑入（论坛消息气泡用，自己发的在右、别人在左，方向感更强）。 */
+    public static void slideIn(final View v, boolean fromRight, long delay) {
+        if (off() || v == null) return;
+        v.setAlpha(0f);
+        v.setTranslationX(Ui.dp(v.getContext(), fromRight ? 26 : -26));
+        v.animate().alpha(1f).translationX(0f).setStartDelay(delay)
+                .setDuration(MID).setInterpolator(DECEL).start();
+    }
+}

@@ -1,0 +1,279 @@
+# 由 迅流下载 自动生成：上传源码 → 云端解包 → 自愈式编译 APK → 回传 APK 与日志
+# 自愈逻辑：每失败一次就读 build.log 判断缺什么（SDK 平台 / build-tools / JDK / Gradle / 依赖源），
+# 现场下载对应资源后重试；每一步都写进 build.log，回传到软件里能直接看。
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**/*.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 解包源码
+        run: |
+          set -e
+          rm -rf src
+          mkdir -p src
+          ZIP=$(find . -name '*.zip' -not -path './.git/*' | head -1)
+          echo "zip=$ZIP"
+          if [ -z "$ZIP" ]; then echo '::error::仓库里没有 zip 源码包'; exit 1; fi
+          unzip -q -o "$ZIP" -d src
+          COUNT=$(ls -A src | wc -l)
+          if [ "$COUNT" = "1" ] && [ -d "src/$(ls -A src)" ]; then
+            SUB="src/$(ls -A src)"
+            shopt -s dotglob
+            mv "$SUB"/* src/ || true
+            rmdir "$SUB" || true
+          fi
+          ls -la src | head -60
+          if [ ! -f src/settings.gradle ] && [ ! -f src/settings.gradle.kts ]; then
+            echo '::error::解包后没找到 settings.gradle，这个包可能不是 Gradle 工程'
+            find src -maxdepth 3 | head -100
+            exit 1
+          fi
+
+      - name: 准备 Android SDK（缺什么装什么）
+        id: sdk
+        run: |
+          set +e
+          LOG=/tmp/sdk.log
+          : > $LOG
+          SDK=""
+          for D in "$ANDROID_SDK_ROOT" "$ANDROID_HOME" /usr/local/lib/android/sdk /opt/android-sdk; do
+            if [ -n "$D" ] && [ -d "$D/platforms" ]; then SDK="$D"; break; fi
+          done
+          if [ -z "$SDK" ]; then
+            SDK="$HOME/android-sdk"
+            mkdir -p "$SDK/cmdline-tools"
+            echo "runner 没带可用 SDK，自动下载 commandline-tools …" | tee -a $LOG
+            curl -sSL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q -o /tmp/cmdline.zip -d "$SDK/cmdline-tools" >> $LOG 2>&1
+            [ -d "$SDK/cmdline-tools/cmdline-tools" ] && mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          fi
+          echo "ANDROID_SDK_ROOT=$SDK"
+          echo "sdk=$SDK" >> $GITHUB_OUTPUT
+
+          SM=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -1)
+          if [ -n "$SM" ]; then
+            yes | "$SM" --sdk_root="$SDK" --licenses >> $LOG 2>&1
+            "$SM" --sdk_root="$SDK" "platform-tools" "platforms;android-33" "build-tools;33.0.1" >> $LOG 2>&1
+            echo "SDK 基础包已装：platform-tools / android-33 / build-tools 33.0.1"
+          else
+            echo "没找到 sdkmanager，跳过，编译阶段按报错再补"
+          fi
+
+          # 工程里必须写死 sdk.dir，否则 SDK location not found
+          if [ -f src/local.properties ]; then
+            grep -q '^sdk.dir=' src/local.properties && sed -i "s|^sdk.dir=.*|sdk.dir=$SDK|" src/local.properties \
+              || echo "sdk.dir=$SDK" >> src/local.properties
+          else
+            echo "sdk.dir=$SDK" > src/local.properties
+          fi
+          cat src/local.properties
+          tail -20 $LOG
+
+      - name: 识别工程用哪个 Gradle / JDK
+        id: tool
+        run: |
+          AGP=$(grep -RhoE 'com\.android\.tools\.build:gradle:[0-9][0-9.]*' src --include=build.gradle --include=build.gradle.kts 2>/dev/null | head -1 | sed 's/.*://')
+          GV=""
+          W=src/gradle/wrapper/gradle-wrapper.properties
+          if [ -f "$W" ]; then
+            GV=$(grep -i distributionUrl "$W" | sed -e 's/.*gradle-//' -e 's/-.*//' | head -1)
+          fi
+          if [ -z "$GV" ]; then
+            case "$AGP" in
+              8.*) GV=8.7 ;;
+              *) GV=7.6.3 ;;
+            esac
+          fi
+          JDK=17
+          case "$GV" in 3.*|4.*|5.*|6.*|7.*) JDK=11 ;; esac
+          echo "AGP=$AGP 用 Gradle=$GV 用 JDK=$JDK"
+          echo "agp=$AGP" >> $GITHUB_OUTPUT
+          echo "gv=$GV" >> $GITHUB_OUTPUT
+          echo "jdk=$JDK" >> $GITHUB_OUTPUT
+
+      - name: 安装 JDK 11 与 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            17
+
+      - name: 编译 APK（失败即自检，缺什么下什么，再重试）
+        working-directory: src
+        env:
+          SDK_DIR: ${{ steps.sdk.outputs.sdk }}
+        run: |
+          set +e
+          LOG=../build.log
+          : > $LOG
+          JAVA11=/usr/lib/jvm/temurin-11-jdk-amd64
+          JAVA17=/usr/lib/jvm/temurin-17-jdk-amd64
+          [ -d "$JAVA11" ] || JAVA11=$JAVA_HOME
+          [ -d "$JAVA17" ] || JAVA17=$JAVA_HOME
+          SM=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -1)
+
+          say() { echo "$*" | tee -a $LOG; }
+
+          java -version 2>&1 | tee -a $LOG
+          say "--- 项目文件 ---"
+          ls -la | head -40 | tee -a $LOG
+          sed -n '1,40p' app/build.gradle 2>/dev/null | tee -a $LOG
+
+          has_apk() { find . -name '*.apk' | grep -q .; }
+
+          MIRROR=/tmp/mirror.gradle
+          write_mirror() {
+            [ -f "$MIRROR" ] && return 0
+            printf '%s\n' \
+            "allprojects {" \
+            "  buildscript { repositories { maven { url 'https://maven.aliyun.com/repository/public' }; maven { url 'https://maven.aliyun.com/repository/google' }; maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }; google(); mavenCentral() } }" \
+            "  repositories { maven { url 'https://maven.aliyun.com/repository/public' }; maven { url 'https://maven.aliyun.com/repository/google' }; google(); mavenCentral() }" \
+            "}" > $MIRROR
+            say "自检：已生成阿里云依赖镜像 init 脚本 $MIRROR"
+          }
+
+          sdk_install() {
+            if [ -z "$SM" ]; then say "没有 sdkmanager，无法补装 $1"; return 1; fi
+            say "自检：自动下载 SDK 组件 $1"
+            yes | "$SM" --sdk_root="$SDK_DIR" "platform-tools" >> $LOG 2>&1
+            "$SM" --sdk_root="$SDK_DIR" "$1" >> $LOG 2>&1
+            say "自检：SDK 组件 $1 处理完毕（exit=$?）"
+          }
+
+          # 读日志找病根，做对应修复；返回 0 表示"已补资源，值得再试一轮"
+          self_heal() {
+            FIXED=1
+            L=$LOG
+            if grep -qi "sdk location not found" $L; then
+              echo "sdk.dir=$SDK_DIR" > local.properties
+              say "自检：补写 local.properties → sdk.dir=$SDK_DIR"; FIXED=0
+            fi
+            P=$(grep -oE "Failed to find target with hash string 'android-[0-9A-Za-z.]+'" $L | head -1 | grep -oE "android-[0-9A-Za-z.]+")
+            if [ -n "$P" ]; then sdk_install "platforms;$P"; FIXED=0; fi
+            B=$(grep -oE "Failed to find Build Tools revision [0-9.]+" $L | head -1 | grep -oE "[0-9.]+$")
+            if [ -n "$B" ]; then sdk_install "build-tools;$B"; FIXED=0; fi
+            if grep -qiE "could not resolve|could not get resource|could not download|connection (reset|refused|timed out)|unable to resolve dependency" $L; then
+              write_mirror; FIXED=0
+            fi
+            if grep -qiE "license .*not accepted|not accepted the license" $L && [ -n "$SM" ]; then
+              yes | "$SM" --sdk_root="$SDK_DIR" --licenses >> $LOG 2>&1
+              say "自检：自动同意 SDK license"; FIXED=0
+            fi
+            if grep -qi "unsupported class file major version" $L; then
+              say "自检：JDK 与项目不匹配，下一轮换 JDK 再试"; FIXED=0
+            fi
+            if grep -qi "dependencyhandler.module" $L; then
+              say "自检：Gradle 太新，下一轮降级 Gradle 再试"; FIXED=0
+            fi
+            if [ "$FIXED" = "0" ]; then say "自检：已按报错补齐所需资源，准备重试"; fi
+            return $FIXED
+          }
+
+          try_one() {
+            G="$1"; JH="$2"; TAG="$3"
+            say ""
+            say "========== 尝试：$TAG（$G，JAVA_HOME=$JH）=========="
+            export JAVA_HOME="$JH"
+            export PATH="$JH/bin:$PATH"
+            export ANDROID_SDK_ROOT="$SDK_DIR"
+            export ANDROID_HOME="$SDK_DIR"
+            MOPT=""
+            [ -f "$MIRROR" ] && MOPT="--init-script $MIRROR"
+            "$G" $MOPT --version >> $LOG 2>&1
+            "$G" $MOPT assembleDebug --no-daemon --stacktrace >> $LOG 2>&1
+            if has_apk; then say "✓ $TAG assembleDebug 出包了"; return 0; fi
+            say "debug 没出包，改试 release"
+            "$G" $MOPT assembleRelease --no-daemon --stacktrace >> $LOG 2>&1
+            if has_apk; then say "✓ $TAG assembleRelease 出包了"; return 0; fi
+            return 1
+          }
+
+          OK=0
+          ROUND=1
+          while [ "$ROUND" -le 2 ] && [ "$OK" = "0" ]; do
+            say "---------- 第 $ROUND 轮 ----------"
+            if [ -f ./gradlew ]; then
+              chmod +x ./gradlew 2>/dev/null
+              try_one ./gradlew "$JAVA17" "项目自带 gradlew" && OK=1
+            fi
+            if [ "$OK" = "0" ]; then
+              for PAIR in "${{ steps.tool.outputs.gv }}:${{ steps.tool.outputs.jdk }}" "8.7:17" "7.6.3:11" "6.9.4:11"; do
+                V=${PAIR%%:*}
+                J=${PAIR##*:}
+                if [ "$J" = "11" ]; then JH=$JAVA11; else JH=$JAVA17; fi
+                D=/opt/gradle-$V
+                if [ ! -x "$D/bin/gradle" ]; then
+                  say "自动下载 gradle-$V（缺的资源，不是报错）"
+                  curl -sSL "https://services.gradle.org/distributions/gradle-$V-bin.zip" -o /tmp/g-$V.zip || continue
+                  unzip -q -o /tmp/g-$V.zip -d /opt || continue
+                fi
+                [ -x "$D/bin/gradle" ] || continue
+                try_one "$D/bin/gradle" "$JH" "gradle-$V" && { OK=1; break; }
+              done
+            fi
+            if [ "$OK" = "0" ]; then self_heal || true; fi
+            ROUND=$((ROUND + 1))
+          done
+
+          if [ "$OK" = "0" ]; then
+            say "::error::补齐资源重试两轮仍没出 APK，最后 120 行日志在下面"
+            tail -120 $LOG 2>/dev/null
+          fi
+          say "=== 编译结束，APK 数量：$(find . -name '*.apk' | wc -l) ==="
+          exit 0
+
+      - name: 收集 APK 与日志
+        if: always()
+        run: |
+          mkdir -p out
+          find src -name '*.apk' -exec cp {} out/ \; || true
+          cp build.log out/build.log 2>/dev/null || true
+          ls -l out
+          if ! ls out/*.apk >/dev/null 2>&1; then
+            echo '::error::这次没编出 APK，日志已放进产物 build.log'
+          fi
+
+      - name: 发布 Release（迅灵 · 官方更新通道）
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          APK=$(ls out/*.apk 2>/dev/null | head -1)
+          if [ -z "$APK" ]; then echo "这次没出包，跳过发布 Release"; exit 0; fi
+          VN=$(grep -oE 'versionName "[^"]+"' src/app/build.gradle 2>/dev/null | head -1 | sed -e 's/versionName "//' -e 's/"//')
+          [ -z "$VN" ] && VN=$(date +%Y.%m.%d)
+          VC=$(echo "$VN" | awk -F. '{printf "%d", $1*10000+$2*100+$3}')
+          TAG="v$VN"
+          APKNAME=$(basename "$APK")
+          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/$APKNAME"
+          printf '{"versionCode":%s,"versionName":"%s","url":"%s","note":"迅流下载 v%s 云端构建产物（github-actions 机器人发布）"}\n' "$VC" "$VN" "$URL" "$VN" > out/update.json
+          cat out/update.json
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "标签 $TAG 已存在，覆盖附件"
+            gh release upload "$TAG" "$APK" out/update.json --clobber
+          else
+            gh release create "$TAG" "$APK" out/update.json --title "迅流下载 v$VN" --notes "由 github-actions 机器人云端构建，APK 与 update.json 见附件"
+          fi
+          echo "Release 已发布：$TAG"
+
+      - name: 上传 APK 与日志
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apk-and-log
+          path: out/*
+          if-no-files-found: warn

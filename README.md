@@ -1,0 +1,115 @@
+# 迅流下载（XunLiu Downloader）
+
+一个把 GitHub 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。
+
+> 当前版本 **2.16.3（versionCode 148）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+
+---
+
+## 功能
+
+| 模块 | 说明 |
+| --- | --- |
+| GitHub 搜索 | 关键词 / 分类检索仓库，`owner/name`、星标、更新时间、简介一处看全 |
+| 版本与资产 | 取 `releases/latest`（只有预发布时回落到 `releases` 列表），列出 APK 资产、体积、发布时间 |
+| 加速下载 | 多镜像候选 + 首跳测速 + 分片/单线程自适应 + 断点续传；连续零进展自动换线（`zero_progress` / `idle` / `http_403` …） |
+| 安装 | 下载完直接调系统安装器，`applicationId` 与本机已装版本比对给出「可更新」 |
+| 商店首页 | 随机推荐 / 热门仓库，`换一批` + `加载更多`，失败保留上一批（stale-while-revalidate） |
+| 关注 / 消息 / 作者页 | 关注作者与仓库、更新提醒、站内讨论区 |
+| 机器人 | 站内 Copilot，按仓库上下文回答「这个能不能装 / 装哪个版本」 |
+| 界面 | 浅色冰蓝 + 深色两套主题、M3 Shared Axis 动效、按压缩放、骨架屏 |
+| 日志 | `Logx`（异步落盘）+ `Trace`（traceId/flowId）+ `Track` + 20 余个 `log/*` 观测器，事件表见 [LOG_EVENTS.md](LOG_EVENTS.md) |
+
+---
+
+## 下载
+
+到 [Releases](../../releases) 下最新一版的 `xunliu-<版本>-xl.apk`（共存版，可与原版同时安装）。
+
+> 所有 APK 用同一把签名密钥（SHA-256 `2a707b971ac3600f4572e5adcc7ee73df059085ce0b740700e84958053e85aea`），可直接覆盖升级。
+
+---
+
+## 构建
+
+```bash
+# 需要 JDK 17 + Android SDK（platform 33 / build-tools 33.0.2）
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+
+./gradlew assembleRelease          # 产物：app/build/outputs/apk/release/app-release.apk
+./gradlew compileReleaseJavaWithJavac   # 只编 Java，改逻辑时最快
+```
+
+依赖只有 `androidx.appcompat` 与 `androidx.recyclerview`，AGP 7.4.2 / Gradle 7.6，**不引入任何重型框架**（无 Compose、无 Lottie、无 ConstraintLayout）。
+
+---
+
+## 版本与发布流程（每个版本自动上传）
+
+```
+改代码 → 三处版本号（app/build.gradle / AppConfig.java / res/values/strings.xml 的 app_name）
+      → tools/publish.sh "更新说明"   # 提交 + 打 tag vX.Y.Z + 推送
+      → GitHub Actions 自动编译 + 签名校验 + 建 Release 上传 APK
+```
+
+- 工作流：[`.github/workflows/release.yml`](.github/workflows/release.yml)
+- 本地脚本：[`tools/publish.sh`](tools/publish.sh)
+
+`tag` 必须形如 `v2.16.3`（= `versionName`），工作流会把 APK 重命名成 `xunliu-2.16.3-xl.apk` 并附到 Release。
+
+---
+
+## 目录结构
+
+```
+.
+├── app/
+│   ├── build.gradle                 # 版本号 / 签名（可用环境变量注入）/ 依赖
+│   └── src/main/
+│       ├── java/com/xunliu/downloader/
+│       │   ├── MainActivity.java    # 商店首页：搜索 / 推荐 / 下拉刷新 / Tab
+│       │   ├── DownloadEngine.java  # 下载引擎：镜像候选、测速、分片、续传、换线
+│       │   ├── StoreAdapter.java    # 资源列表（单层 RelativeLayout，压平绘制层级）
+│       │   ├── GithubClient.java    # GitHub API（搜索 / releases / 用户）
+│       │   ├── log/                 # 日志与观测：Logx / Trace / Track / ClickChain / RenderWatch …
+│       │   └── …
+│       └── res/                     # 布局、主题、动画、图标
+├── keystore/xunliu.jks              # 共存版测试签名（见下方说明）
+├── LOG_EVENTS.md                    # 日志事件总表 + 每版口径说明
+└── tools/publish.sh                 # 一键发版
+```
+
+---
+
+## 日志体系（排查问题的入口）
+
+设置 → 系统日志里可以导出诊断包；事件名、字段含义、每版的「口径修正」都写在 [LOG_EVENTS.md](LOG_EVENTS.md)。几个约定：
+
+- 公共字段 `t/ms/v/vc/s/n/cat/lvl/ev/msg/th/pg/d` 只增不改，新信息一律放进 `d`；
+- 事件名只能来自 `log/LogEvents`，不允许字面量；
+- 同一个指标只有一份数据源，并能用恒等式自证（例：`total_ms = first_frame_ms + draw_ms`、`slow = h16_32 + h32_50 + h50`）。
+
+---
+
+## 签名说明
+
+`keystore/xunliu.jks`（alias `xunliu`，口令见 `app/build.gradle` 的环境变量回落值）是**共存版公开测试签名**，随源码一起分发，方便任何人自行编译出可直接覆盖升级的包。介意的话，构建时用环境变量换成你自己的：
+
+```bash
+XUNLIU_KEYSTORE=/abs/path/your.jks \
+XUNLIU_STORE_PASSWORD=*** XUNLIU_KEY_ALIAS=*** XUNLIU_KEY_PASSWORD=*** \
+./gradlew assembleRelease
+```
+
+---
+
+## 免责声明
+
+本项目只做「按 GitHub 公开 API 取信息 + 从作者发布的 Release 下载」，不托管、不分发任何第三方安装包；下载与安装由用户自行决定，风险自负。请遵守 GitHub 服务条款与所在地法律法规。
+
+---
+
+## 许可证
+
+见 [LICENSE](LICENSE)。

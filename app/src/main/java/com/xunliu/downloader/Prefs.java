@@ -1,0 +1,282 @@
+package com.xunliu.downloader;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import androidx.appcompat.app.AppCompatDelegate;
+
+/** 全局偏好：目前只有「白色 / 深色」主题。 */
+public final class Prefs {
+
+    private static final String FILE = "xunliu_prefs";
+    private static final String KEY_DARK = "dark";
+
+    private Prefs() {
+    }
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /** 默认白色主题。 */
+    /** 下载完成后是否自动把这条任务从列表移除（文件保留）。 */
+    public static boolean autoClearDone(Context c) {
+        return sp(c).getBoolean("auto_clear_done", true);
+    }
+
+    public static void setAutoClearDone(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_clear_done", on).apply();
+    }
+
+    /** 下完安装包是否自动弹系统安装器（默认开；后台时不弹，交给完成通知）。 */
+    public static boolean autoInstall(Context c) {
+        return sp(c).getBoolean("auto_install", true);
+    }
+
+    public static void setAutoInstall(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_install", on).apply();
+    }
+
+    public static boolean dark(Context c) {
+        return sp(c).getBoolean(KEY_DARK, false);
+    }
+
+    public static void apply(Context c) {
+        try {
+            applyInner(c);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applyInner(Context c) {
+        AppCompatDelegate.setDefaultNightMode(dark(c)
+                ? AppCompatDelegate.MODE_NIGHT_YES
+                : AppCompatDelegate.MODE_NIGHT_NO);
+    }
+
+    // ------------------------------------------------------------ 搜索历史
+
+    public static java.util.List<String> history(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String raw = sp(c).getString("search_history", "");
+        if (raw == null || raw.isEmpty()) return out;
+        for (String x : raw.split("\n")) {
+            if (!x.trim().isEmpty()) out.add(x.trim());
+        }
+        return out;
+    }
+
+    public static void addHistory(Context c, String q) {
+        if (q == null || q.trim().isEmpty()) return;
+        String k = q.trim();
+        java.util.List<String> list = history(c);
+        list.remove(k);
+        list.add(0, k);
+        while (list.size() > 10) list.remove(list.size() - 1);
+        StringBuilder sb = new StringBuilder();
+        for (String x : list) sb.append(x).append('\n');
+        sp(c).edit().putString("search_history", sb.toString()).apply();
+    }
+
+    public static void removeHistory(Context c, String q) {
+        if (q == null) return;
+        java.util.List<String> list = history(c);
+        list.remove(q.trim());
+        StringBuilder sb = new StringBuilder();
+        for (String x : list) sb.append(x).append('\n');
+        sp(c).edit().putString("search_history", sb.toString()).apply();
+    }
+
+    public static void clearHistory(Context c) {
+        sp(c).edit().remove("search_history").apply();
+    }
+
+    // ------------------------------------------------------------ 源码自动解包
+
+    /** 上传源码后是否自动解包 + 云端编译 APK（默认关，在设置里开）。 */
+    public static boolean autoUnpack(Context c) {
+        return sp(c).getBoolean("auto_unpack", false);
+    }
+
+    public static void setAutoUnpack(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_unpack", on).apply();
+    }
+
+    // ------------------------------------------------------------ 首页时间 / 天气
+
+    /** 天气城市，默认南宁。 */
+    public static String city(Context c) {
+        String v = sp(c).getString("weather_city", "");
+        return v == null || v.trim().isEmpty() ? "南宁" : v.trim();
+    }
+
+    public static void setCity(Context c, String city) {
+        sp(c).edit().putString("weather_city", city).apply();
+    }
+
+    /** 上次成功的天气文案，弱网时先显示旧的，不闪「加载中」。 */
+    public static String weatherCache(Context c) {
+        String v = sp(c).getString("weather_cache", "");
+        return v == null ? "" : v;
+    }
+
+    public static void setWeatherCache(Context c, String text) {
+        sp(c).edit().putString("weather_cache", text).apply();
+    }
+
+    // ------------------------------------------------------------ root 增强检测
+
+    /** 是否用 root 做更全面的已安装应用检查（默认开，授权失败也不会影响普通检查）。 */
+    public static boolean rootEnabled(Context c) {
+        return sp(c).getBoolean("root_enabled", true);
+    }
+
+    public static void setRootEnabled(Context c, boolean on) {
+        sp(c).edit().putBoolean("root_enabled", on).apply();
+    }
+
+    // ------------------------------------------------ 运行节奏 / 下载行为（v1.60）
+
+    /** 自动检查更新（关掉后只有手动点「检查」才联网）。 */
+    public static boolean autoCheck(Context c) {
+        return sp(c).getBoolean("auto_check", true);
+    }
+
+    public static void setAutoCheck(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_check", on).apply();
+    }
+
+    /** 关注到新版本 / 作者动态时发系统通知。 */
+    public static boolean notifyFollow(Context c) {
+        return sp(c).getBoolean("notify_follow", true);
+    }
+
+    public static void setNotifyFollow(Context c, boolean on) {
+        sp(c).edit().putBoolean("notify_follow", on).apply();
+    }
+
+    /** 只在 Wi-Fi 下开下载（移动网络时任务先挂起）。 */
+    public static boolean wifiOnly(Context c) {
+        return sp(c).getBoolean("wifi_only", false);
+    }
+
+    public static void setWifiOnly(Context c, boolean on) {
+        sp(c).edit().putBoolean("wifi_only", on).apply();
+    }
+
+    /** 下载完成时短震一下。 */
+    public static boolean vibrateDone(Context c) {
+        return sp(c).getBoolean("vibrate_done", true);
+    }
+
+    public static void setVibrateDone(Context c, boolean on) {
+        sp(c).edit().putBoolean("vibrate_done", on).apply();
+    }
+
+    /** 关注页把「可更新」的排到最前面。 */
+    public static boolean followFirstUpdate(Context c) {
+        return sp(c).getBoolean("follow_first_update", true);
+    }
+
+    public static void setFollowFirstUpdate(Context c, boolean on) {
+        sp(c).edit().putBoolean("follow_first_update", on).apply();
+    }
+
+    /** 关注页隐藏本机已经装着的资源。 */
+    public static boolean followHideInstalled(Context c) {
+        return sp(c).getBoolean("follow_hide_installed", false);
+    }
+
+    public static void setFollowHideInstalled(Context c, boolean on) {
+        sp(c).edit().putBoolean("follow_hide_installed", on).apply();
+    }
+
+    /** 界面动效（关掉后进场、按压、骨架这些都直接跳过，低端机和 120Hz 更稳）。 */
+    public static boolean animOn(Context c) {
+        return sp(c).getBoolean("anim_on", true);
+    }
+
+    public static void setAnimOn(Context c, boolean on) {
+        sp(c).edit().putBoolean("anim_on", on).apply();
+    }
+
+    /** 下载线程数：1~16，默认 4。大文件分段并发，代理站不稳时也更容易跑满。 */
+    public static int threads(Context c) {
+        return Math.max(1, Math.min(16, sp(c).getInt("dl_threads", 4)));
+    }
+
+    public static void setThreads(Context c, int n) {
+        sp(c).edit().putInt("dl_threads", Math.max(1, Math.min(16, n))).apply();
+    }
+
+    /** 内置 GitHub 加速器：走代理站拉 github 文件，失败自动切下一条 / 直连。 */
+    public static boolean accel(Context c) {
+        return sp(c).getBoolean("gh_accel", true);
+    }
+
+    public static void setAccel(Context c, boolean on) {
+        sp(c).edit().putBoolean("gh_accel", on).apply();
+    }
+
+    /** 诊断日志：详细记录（把操作步骤也落盘）。生产默认关闭，只留 WARN/ERROR。 */
+    public static boolean logDetail(Context c) {
+        return sp(c).getBoolean("log_detail", false);
+    }
+
+    public static void setLogDetail(Context c, boolean on) {
+        sp(c).edit().putBoolean("log_detail", on).apply();
+    }
+
+    /** 卡顿监测（帧耗时 / 疑似 ANR），默认开，开销很小。 */
+    public static boolean jankWatch(Context c) {
+        return sp(c).getBoolean("jank_watch", true);
+    }
+
+    public static void setJankWatch(Context c, boolean on) {
+        sp(c).edit().putBoolean("jank_watch", on).apply();
+    }
+
+    /**
+     * 单线程降级开关（排障用）：强制单连接、不带 Range 的普通 GET。
+     * 用来区分「403 是并发分片特有」还是「链接/网络本身就不让下」。
+     */
+    public static boolean dlSingle(Context c) {
+        return sp(c).getBoolean("dl_single", false);
+    }
+
+    public static void setDlSingle(Context c, boolean on) {
+        sp(c).edit().putBoolean("dl_single", on).apply();
+    }
+
+    /** 日志总开关：关掉后一条都不写（排查完想彻底静默时用）。 */
+    public static boolean logsOn(Context c) {
+        return sp(c).getBoolean("logs_on", true);
+    }
+
+    public static void setLogsOn(Context c, boolean on) {
+        sp(c).edit().putBoolean("logs_on", on).apply();
+    }
+
+    public static void setDark(Context c, boolean dark) {
+        sp(c).edit().putBoolean(KEY_DARK, dark).apply();
+        apply(c);
+    }
+
+    /** 当前登录账号（拿到 /user 后缓存，用于判断「自己发的」）。 */
+    public static String loginOf(Context c) {
+        return sp(c).getString("my_login", "");
+    }
+
+    public static void setLoginOf(Context c, String login) {
+        sp(c).edit().putString("my_login", login == null ? "" : login).apply();
+    }
+
+    /** 内置主题编号（见 Theme.NAMES）。 */
+    public static int theme(Context c) {
+        return sp(c).getInt("theme", 0);
+    }
+
+    public static void setTheme(Context c, int id) {
+        sp(c).edit().putInt("theme", id).apply();
+    }
+}

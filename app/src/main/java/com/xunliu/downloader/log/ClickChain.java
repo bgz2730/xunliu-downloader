@@ -1,0 +1,251 @@
+package com.xunliu.downloader.log;
+
+import android.os.SystemClock;
+
+import org.json.JSONObject;
+
+/**
+ * 一次点击的完整链路（2.16.0）：按下 → 首帧 → 画完 → 窗口可见 → 动画结束。
+ *
+ * 为什么在 ClickTrace 之上再包一层：`ui.click` 只回答「这次点击到首帧花了多久」，
+ * 但一次点击真正让用户感觉到的东西是**一串阶段**：按下 → 主线程处理 → 布局 → 首帧 → 画完 →
+ * 窗口真正可见 → 转场动画结束。慢在其中任何一段，感受完全不同，修法也完全不同：
+ *   - 首帧慢（first_frame 大）：主线程忙（数据、绑定、布局）。
+ *   - 首帧到画完慢（draw 大）：绘制重（GPU / 过度绘制）。
+ *   - 可见慢（window_visible 大）：窗口/Activity 启动、Surface 创建。
+ *   - 动画长（anim_end 大）：转场或列表动画本身。
+ *
+ * 一条链只服务一次点击（同一时刻只有一条活跃链），全部阶段共享同一个 clickId，
+ * 用 `click.trace.start` / `click.trace.stage` / `click.trace.end` 三个事件还原。
+ *
+ * 与老事件的关系：`ui.click` 照旧落盘（click_to_render_ms 不变），这里只是**并列**多记一条链路，
+ * 公共字段不动，全部信息在 `d` 里。
+ */
+public final class ClickChain {
+
+    private static final Object LOCK = new Object();
+    /** 当前活跃的那一条链（null = 没有点击在进行）。 */
+    private static Chain cur;
+    private static int seq = 0;
+
+    private ClickChain() {
+    }
+
+    private static final class Chain {
+        String id;              // c1 / c2 …（本次启动内自增）
+        String page;
+        String label;
+        long t0;                // 按下时刻（uptimeMillis）
+        long tFirst;            // 首帧
+        long tDraw;             // 画完
+        long tVisible;          // 窗口可见
+        long tAnim;             // 动画结束
+        long lastAt;            // 上一个阶段打点的时刻（算「这一阶段耗时」用）
+        // 以下三个来自 ClickTrace 实际收尾时算出的数（和 ui.click 同一份），优先于本类自己打点的时刻。
+        // 为什么必须以它为权威：ui.click 的 draw_ms 是「首帧 → 这一帧画完」（cost - first），
+        // 而本类打点只能看到「按下 → 某个时刻」，两者口径不同，混用就会出现 7 + 9 ≠ 10 这种自相矛盾。
+        long uiTotal = -1;      // ui.click 的 click_to_render_ms
+        long uiFirst = -1;      // ui.click 的 first_ms
+        long uiDraw = -1;       // ui.click 的 draw_ms
+        String slowest;         // 最慢的一段
+        long slowestMs;
+        Motion.Tracer tracer;   // 页面转场计时器（数帧用，收尾时落 anim.end page）
+        boolean closed;
+    }
+
+    /** 点击按下：开一条链，并落 `click.trace.start`。返回 clickId（给调用方串动画用）。 */
+    public static String begin(String page, String label) {
+        Chain c = new Chain();
+        c.id = "c" + (++seq);
+        c.page = page == null ? "" : page;
+        c.label = label == null ? "" : label;
+        c.t0 = SystemClock.uptimeMillis();
+        c.lastAt = c.t0;
+        // 页面转场的计时器：这次点击如果最后跳了页，onPageVisible 会把它落成 anim.end(page)。
+        // 没跳页就 cancel（不落日志），也不会白占。
+        try {
+            c.tracer = Motion.begin("page");
+        } catch (Throwable ignored) {
+        }
+        Chain old;
+        synchronized (LOCK) {
+            old = cur;
+            cur = c;
+        }
+        if (old != null && !old.closed) {
+            // 上一条还没收尾就来了新点击（连点压测）：按 superseded 收掉，不让它一直挂着
+            try {
+                Motion.cancel(old.tracer);
+            } catch (Throwable ignored) {
+            }
+            end(old, "superseded");
+        }
+        try {
+            JSONObject d = new JSONObject();
+            d.put("clickId", c.id);          // 这次点击的链路 id
+            d.put("page", c.page);           // 在哪个页面
+            d.put("label", c.label);         // 点了什么（已脱敏）
+            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_START, "点击开始 " + c.label, d);
+        } catch (Throwable ignored) {
+        }
+        return c.id;
+    }
+
+    /** 给当前活跃链打一个阶段点（没有活跃链就忽略，不会凭空造事件）。 */
+    public static void stage(String name) {
+        Chain c;
+        synchronized (LOCK) {
+            c = cur;
+        }
+        if (c == null || c.closed) return;
+        mark(c, name);
+    }
+
+    private static void mark(Chain c, String name) {
+        long now = SystemClock.uptimeMillis();
+        long since = Math.max(0, now - c.t0);            // 按下 → 这一刻（累计）
+        long cost = Math.max(0, now - c.lastAt);         // 上一阶段 → 这一刻（本阶段耗时）
+        c.lastAt = now;
+        if ("first_frame".equals(name) && c.tFirst == 0) c.tFirst = now;
+        if ("draw".equals(name) && c.tDraw == 0) c.tDraw = now;
+        if ("window_visible".equals(name) && c.tVisible == 0) c.tVisible = now;
+        if ("anim_end".equals(name) && c.tAnim == 0) c.tAnim = now;
+        // 「最慢的一段」按阶段耗时评，不按累计值 —— 否则永远是最后一个阶段最慢，没有意义
+        if (cost > c.slowestMs) {
+            c.slowestMs = cost;
+            c.slowest = name;
+        }
+        try {
+            JSONObject d = new JSONObject();
+            d.put("clickId", c.id);              // 同一条链
+            d.put("stage", name);                // 阶段名：inflate / data / first_frame / draw / window_visible / anim_end
+            d.put("ms", cost);                   // 本阶段耗时（上一阶段 → 这一刻）
+            d.put("since_click_ms", since);      // 按下 → 这一刻（累计，方便和 end 的 total_ms 对表）
+            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_STAGE,
+                    "阶段 " + name + " · " + cost + "ms（累计 " + since + "ms）", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 用 ui.click 那份数字校准链路（ClickTrace.emit 里调，必须先于 finish）。
+     *
+     * 统一口径后：total_ms 就是 ui.click 的 click_to_render_ms，
+     * draw_ms 就是 ui.click 的 draw_ms，且恒有 total_ms = first_frame_ms + draw_ms。
+     *
+     * @param totalMs 按下 → 这一帧画完（= ui.click 的 click_to_render_ms）
+     * @param firstMs 按下 → 第 1 帧（没等到帧给 -1）
+     * @param drawMs  第 1 帧 → 画完（没等到帧给 -1）
+     */
+    public static void frames(long totalMs, long firstMs, long drawMs) {
+        Chain c;
+        synchronized (LOCK) {
+            c = cur;
+        }
+        if (c == null || c.closed) return;
+        if (totalMs >= 0) c.uiTotal = totalMs;
+        c.uiFirst = firstMs;
+        c.uiDraw = drawMs;
+    }
+
+    /** 新页面显示出来了：打 window_visible 阶段并收尾（页面跳转这一类的终点）。 */
+    public static void onPageVisible(String page, int frames) {
+        Chain c;
+        synchronized (LOCK) {
+            c = cur;
+        }
+        if (c == null || c.closed) return;
+        mark(c, "window_visible");
+        // 页面转场到这里结束：落一条 anim.end（anim:page / ms / frames / dropped_frames）
+        try {
+            Motion.end(c.tracer);
+        } catch (Throwable ignored) {
+        }
+        try {
+            JSONObject d = new JSONObject();
+            d.put("clickId", c.id);                                  // 同一条链
+            d.put("page", page == null ? "" : page);                 // 落到哪个页面
+            d.put("from_click_ms", Math.max(0, SystemClock.uptimeMillis() - c.t0)); // 从点击到页面可见
+            d.put("frames", frames);                                 // 期间等到的帧数
+            Logx.event(Logx.UX, LogEvents.WINDOW_VISIBLE,
+                    "窗口可见 " + page + " · " + d.opt("from_click_ms") + "ms", d);
+        } catch (Throwable ignored) {
+        }
+        end(c, "page");
+    }
+
+    /** 动画结束（Tab / Sheet / 页面）：记 anim_end 阶段，并把动画耗时挂到这次点击上。 */
+    public static void onAnimEnd(String type, long animMs, int dropped) {
+        Chain c;
+        synchronized (LOCK) {
+            c = cur;
+        }
+        if (c == null || c.closed) return;
+        mark(c, "anim_end");
+        // 页面转场也在这里收尾；Tab/Sheet 动画不收尾（用户可能还要继续操作）
+        if ("page".equals(type)) end(c, "anim");
+    }
+
+    /** 主动收尾（ClickTrace 收尾时调，保证 click.trace.end 一定会落）。 */
+    public static void finish(String how) {
+        Chain c;
+        synchronized (LOCK) {
+            c = cur;
+        }
+        if (c == null) return;
+        try {
+            Motion.cancel(c.tracer);   // 没跳页：取消转场计时，不留假 anim.end
+        } catch (Throwable ignored) {
+        }
+        end(c, how);
+    }
+
+    private static void end(Chain c, String how) {
+        if (c == null) return;
+        synchronized (LOCK) {
+            if (c.closed) return;
+            c.closed = true;
+            if (cur == c) cur = null;
+        }
+        try {
+            long now = SystemClock.uptimeMillis();
+            long total = c.uiTotal >= 0 ? c.uiTotal : Math.max(0, now - c.t0);
+            // 口径统一（2.16.1）：
+            //   total_ms      = 按下 → 这一帧画完（与 ui.click 的 click_to_render_ms 同一个数）
+            //   first_frame_ms= 按下 → 第 1 帧（与 ui.click 的 first_ms 同一个数）
+            //   draw_ms       = 第 1 帧 → 画完（与 ui.click 的 draw_ms 同一个数）
+            //   恒等式：first_frame_ms + draw_ms == total_ms
+            long first = c.uiFirst >= 0 ? c.uiFirst : (c.tFirst > 0 ? c.tFirst - c.t0 : -1);
+            long draw;
+            if (c.uiDraw >= 0) {
+                draw = c.uiDraw;
+            } else if (c.tDraw > 0 && c.tFirst > 0) {
+                draw = Math.max(0, (c.tDraw - c.t0) - (c.tFirst - c.t0));   // 兜底也按「阶段耗时」算
+            } else {
+                draw = -1;
+            }
+            long budget = DisplayWatch.budgetMs();
+            JSONObject d = new JSONObject();
+            d.put("clickId", c.id);                                    // 同一条链
+            d.put("page", c.page);                                     // 在哪个页面点的
+            d.put("label", c.label);                                   // 点了什么
+            d.put("total_ms", total);                                  // 按下 → 画完（= ui.click 的 click_to_render_ms）
+            if (first >= 0) d.put("first_frame_ms", first);             // 按下 → 第 1 帧
+            if (draw >= 0) d.put("draw_ms", draw);                      // 第 1 帧 → 画完
+            d.put("draw_src", c.uiDraw >= 0 ? "ui.click" : "stage");    // draw_ms 来自哪（方便自查口径）
+            if (c.tVisible > 0) d.put("visible_ms", c.tVisible - c.t0);  // 按下 → 窗口可见
+            if (c.tAnim > 0) d.put("anim_ms", c.tAnim - c.t0);          // 按下 → 动画结束
+            d.put("budget_ms", budget);                                 // 一帧预算（1000/refresh_hz）
+            d.put("slow", total > budget * 2);                          // 超过 2 帧预算就算慢（和 jank.window 同一把尺）
+            d.put("slowest_stage", c.slowest == null ? "" : c.slowest); // 最慢的阶段
+            d.put("slowest_ms", c.slowestMs);                           // 最慢那段的耗时（阶段耗时，不是累计）
+            d.put("exit", how);                                         // 收尾原因：frame / page / anim / superseded / timeout
+            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_END,
+                    "点击链路 " + c.label + " · " + total + "ms"
+                            + (first >= 0 && draw >= 0 ? "（首帧 " + first + " + 绘制 " + draw + "）" : "")
+                            + " · 最慢 " + d.opt("slowest_stage") + " " + c.slowestMs + "ms"
+                            + (total > budget * 2 ? " · 慢（>" + (budget * 2) + "ms）" : ""), d);
+        } catch (Throwable ignored) {
+        }
+    }
+}

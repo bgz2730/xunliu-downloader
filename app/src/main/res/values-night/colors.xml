@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ===== 深色主题 ===== -->
+    <color name="accent">#FF4EA8FF</color>
+    <color name="accent_deep">#FF2E86E8</color>
+    <color name="text_primary">#FFFFFFFF</color>
+    <color name="text_secondary">#D9FFFFFF</color>
+    <color name="text_tertiary">#99FFFFFF</color>
+    <color name="text_soft">#80FFFFFF</color>
+    <color name="text_hint">#66FFFFFF</color>
+    <color name="link">#FFBFE6FF</color>
+    <color name="divider">#33FFFFFF</color>
+    <color name="danger">#FFFF7B72</color>
+    <color name="done_green">#FFB6F5C8</color>
+    <color name="ic_launcher_background">#8B7BEF</color>
+
+    <color name="window_bg">#FF0B0B14</color>
+    <color name="glass_1">#66FFFFFF</color>
+    <color name="glass_2">#3CFFFFFF</color>
+    <color name="glass_3">#1EFFFFFF</color>
+    <color name="glass_rim">#60FFFFFF</color>
+    <color name="sub_1">#3EFFFFFF</color>
+    <color name="sub_2">#1AFFFFFF</color>
+    <color name="sub_rim">#4AFFFFFF</color>
+    <color name="nav_rim">#5AFFFFFF</color>
+
+    <color name="aur_scrim">#3A000000</color>
+    <color name="aur_streak">#2EFFFFFF</color>
+    <array name="aur_base">
+        <item>#FF5F4FD8</item>
+        <item>#FF7B6BE8</item>
+        <item>#FF8E85EF</item>
+        <item>#FF9FBDEB</item>
+        <item>#FF7FD3C2</item>
+        <item>#FF6FC8B4</item>
+    </array>
+    <array name="aur_blobs">
+        <item>#B06949DF</item>
+        <item>#A04F7DEA</item>
+        <item>#62FFFFFF</item>
+        <item>#5C6A4EE8</item>
+        <item>#9C37CFA9</item>
+        <item>#7FA8E9D5</item>
+        <item>#446C8CF5</item>
+    </array>
+</resources>

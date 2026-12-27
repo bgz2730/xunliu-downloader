@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 静态极光底：纯 Drawable 铺满整块屏幕，不依赖自绘 View 的测量结果，
+     任何机型/窗口模式下都不会出现只铺一半的黑边问题，也没有动画开销 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="255"
+                android:startColor="#FFF2F1FF"
+                android:centerColor="#FFEAF4FF"
+                android:endColor="#FFF1FBF4" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.18"
+                android:centerY="0.08"
+                android:gradientRadius="420dp"
+                android:startColor="#4AC9B6FF"
+                android:endColor="#00C9B6FF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.92"
+                android:centerY="0.22"
+                android:gradientRadius="380dp"
+                android:startColor="#3AA8F7C6"
+                android:endColor="#00A8F7C6" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.88"
+                android:gradientRadius="420dp"
+                android:startColor="#33A9C8FF"
+                android:endColor="#00A9C8FF" />
+        </shape>
+    </item>
+</layer-list>

@@ -206,6 +206,27 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ver.setBackground(Ui.chip(this, 14f));
         }
         refreshHomeSub();
+        View topRefresh = findViewById(R.id.topRefresh);
+        if (topRefresh != null) {
+            topRefresh.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Track.click("MainActivity", "顶栏刷新");
+                    refreshHomeSub();
+                    loadRecommend(true);
+                }
+            });
+        }
+        View checkPill = findViewById(R.id.checkPill);
+        if (checkPill != null) {
+            checkPill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Track.click("MainActivity", "检查更新胶囊");
+                    SelfUpdate.manual(MainActivity.this, null);
+                }
+            });
+        }
 
         engine = DownloadEngine.get(this);
         engine.setListener(this);
@@ -266,12 +287,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 loadRecommend(true);
             }
         });
-        content.post(new Runnable() {
-            @Override
-            public void run() {
-                buildQuickEntries();     // 4 个快捷入口插在分类 chips 下面
-            }
-        });
+        buildQuickEntries();
+        attachSearchFab();
         enterAnimation();
     }
 
@@ -297,25 +314,20 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         } catch (Throwable ignored) {
         }
-        sub.setText("已关注 " + n + " · 可更新 " + upd + " · v" + AppConfig.VERSION_NAME);
+        sub.setText("已关注 " + n + " · 可更新 " + upd
+                + "\n版本 v" + AppConfig.VERSION_NAME + " (" + AppConfig.VERSION_CODE + ")");
         sub.setTextColor(Ui.col(this, R.color.ink_sub));
         sub.setTextSize(12.5f);
+        sub.setLineSpacing(dp(3), 1f);
     }
 
-    /** 快捷入口（4 个）：下载任务 / 关注更新 / 上传源码 / 日志诊断。 */
+    /** 快捷入口（4 个）：填进首页 XML 里的 quickBox 玻璃卡。 */
     private void buildQuickEntries() {
-        if (!(content instanceof android.view.ViewGroup)) return;
-        android.view.ViewGroup box = (android.view.ViewGroup) content;
-        View anchor = findViewById(R.id.catScroll);
-        int idx = anchor == null ? box.getChildCount() : box.indexOfChild(anchor) + 1;
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = dp(12);
-        row.setLayoutParams(rlp);
-        String[] icons = {"↓", "★", "↑", "!"};
+        LinearLayout row = findViewById(R.id.quickBox);
+        if (row == null || row.getChildCount() > 0) return;
+        String[] icons = {"↓", "♥", "↑", "≡"};
         String[] labels = {"下载任务", "关注更新", "上传源码", "日志诊断"};
-        Runnable[] acts = new Runnable[]{
+        final Runnable[] acts = new Runnable[]{
                 new Runnable() { public void run() { openDownloads(); } },
                 new Runnable() { public void run() { openPanel(HomePanel.TAB_FOLLOW); } },
                 new Runnable() { public void run() {
@@ -328,24 +340,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setBackground(Ui.chip(this, 18f));
-            tile.setPadding(dp(6), dp(10), dp(6), dp(10));
+            tile.setPadding(dp(4), dp(6), dp(4), dp(6));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (i > 0) tlp.leftMargin = dp(8);
             tile.setLayoutParams(tlp);
             Anim.press(tile, 0.96f);
             TextView ic = new TextView(this);
             ic.setText(icons[i]);
-            ic.setTextSize(16f);
-            ic.setTextColor(Ui.col(this, R.color.accent));
+            ic.setTextSize(15f);
+            ic.setTextColor(Ui.col(this, R.color.ink));
             ic.setGravity(Gravity.CENTER);
-            ic.getPaint().setFakeBoldText(true);
-            tile.addView(ic);
+            ic.setBackground(Ui.chip(this, 14f));
+            int side = dp(38);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
+            tile.addView(ic, ilp);
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
-            lb.setTextSize(10.5f);
-            lb.setTextColor(Ui.textSecondary(this));
-            lb.setPadding(0, dp(3), 0, 0);
+            lb.setTextSize(11f);
+            lb.setTextColor(0xFF1F3A4F);
+            lb.setPadding(0, dp(7), 0, 0);
             tile.addView(lb);
             tile.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -356,8 +368,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             });
             row.addView(tile);
         }
-        box.addView(row, idx);
-        attachSearchFab();
     }
 
     /** 右侧独立 54dp 圆形搜索按钮（悬浮在导航胶囊右边）。 */
@@ -393,7 +403,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /** 首屏进场：插画 / 标题 / 胶囊 / 入口卡依次浮上来，比「啪一下全出来」精致很多。 */
     private void enterAnimation() {
         View[] seq = new View[]{
-                findViewById(R.id.heroArt),
+                findViewById(R.id.homeTop),
                 findViewById(R.id.title),
                 findViewById(R.id.subtitle),
                 findViewById(R.id.verChip),

@@ -65,6 +65,9 @@ public class MsgActivity extends AppCompatActivity {
                 });
 
         list = findViewById(R.id.list);
+        // 目标稿：整个列表是一张玻璃卡，行与行之间靠留白和分割线，不再「一行一张卡」
+        list.setBackgroundResource(R.drawable.bg_glass_card);
+        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
         empty = findViewById(R.id.empty);
         summary = findViewById(R.id.summary);
         chipRow = findViewById(R.id.msgChips);
@@ -282,12 +285,12 @@ public class MsgActivity extends AppCompatActivity {
     private View authorCard(final Msgs.M m) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(this, 14f));
+        card.setBackgroundColor(0x00000000);
         int pad = Ui.dp(this, 13);
         card.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 12));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = Ui.dp(this, 10);
+        clp.bottomMargin = 0;
         card.setLayoutParams(clp);
 
         LinearLayout head = new LinearLayout(this);
@@ -491,7 +494,7 @@ public class MsgActivity extends AppCompatActivity {
     private View row(final Msgs.M m, SimpleDateFormat fmt) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(this, 14f));   // Aurora Clean：白卡 + 细边
+        card.setBackgroundColor(0x00000000);   // Aurora Clean：白卡 + 细边
         int pad = Ui.dp(this, 13);
         card.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(

@@ -26,40 +26,59 @@
             android:paddingEnd="18dp"
             android:paddingBottom="140dp">
 
-            <ImageView
-                android:id="@+id/heroArt"
+            <LinearLayout
+                android:id="@+id/homeTop"
                 android:layout_width="match_parent"
-                android:layout_height="104dp"
-                android:layout_marginTop="2dp"
-                android:background="@drawable/bg_round_14"
-                android:clipToOutline="true"
-                android:contentDescription="装饰图"
-                android:scaleType="centerCrop"
-                android:src="@drawable/art_hero" />
+                android:layout_height="40dp"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:letterSpacing="0.01"
+                    android:text="迅流下载"
+                    android:textColor="#FF173248"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/topRefresh"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_glass_circle"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="#FF1D3A52"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
                 android:gravity="start"
                 android:includeFontPadding="false"
                 android:letterSpacing="-0.01"
-                android:text="GitHub 商店"
-                android:textColor="@color/text_primary"
-                android:textSize="21sp"
+                android:layout_marginTop="6dp"
+                android:text="商店就绪"
+                android:textColor="@color/ink"
+                android:textSize="33sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
                 android:gravity="start"
-                android:letterSpacing="0.02"
-                android:text="玩机资源 · root / LSPosed · 版本摘要 · 站内直下"
-                android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
+                android:letterSpacing="0.01"
+                android:lineSpacingExtra="3dp"
+                android:text="已关注 0 · 可更新 0\n版本 v2.18.1"
+                android:textColor="@color/ink_sub"
+                android:textSize="12.5sp" />
 
             <TextView
                 android:id="@+id/verChip"
@@ -75,6 +94,20 @@
                 android:text=""
                 android:textColor="@color/accent"
                 android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/checkPill"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_primary"
+                android:gravity="center"
+                android:paddingStart="22dp"
+                android:paddingEnd="22dp"
+                android:text="检查更新"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -223,6 +256,36 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="8dp"
+                android:text="快捷入口"
+                android:textColor="@color/ink_group"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/quickBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_glass_card"
+                android:orientation="horizontal"
+                android:padding="10dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="8dp"
+                android:text="随机推荐"
+                android:textColor="@color/ink_group"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -237,9 +300,10 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:letterSpacing="0.1"
-                    android:text="玩机资源"
+                    android:text=""
                     android:textColor="@color/text_tertiary"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/botEntry"
@@ -291,8 +355,14 @@
                 android:id="@+id/repoList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@drawable/bg_glass_card"
+                android:clipToPadding="false"
                 android:nestedScrollingEnabled="false"
-                android:overScrollMode="never" />
+                android:overScrollMode="never"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="4dp" />
 
             <TextView
                 android:id="@+id/btnMore"
@@ -331,7 +401,7 @@
         android:clipChildren="false"
         android:clipToPadding="false"
         android:layout_width="match_parent"
-        android:layout_height="68dp"
+        android:layout_height="62dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"

@@ -95,7 +95,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_repo, parent, false);
         // 固定不变的背景只设一次，绑定阶段就不必每次新建 Drawable（滑动少一次分配）
         // 单层不透明圆角：列表里不需要玻璃那种三层半透明叠加（GPU 逐像素混合很贵）
-        v.setBackground(Ui.auroraCard(ctx, 14f));
+        v.setBackgroundColor(0x00000000);   // 行本身透明，玻璃底由外层 RecyclerView 提供
         v.findViewById(R.id.action).setBackground(Ui.subtle(ctx, 10f));
         v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, 10f));
         // 头像位先垫一层浅色圆底：ImageView 不设背景时是完全透明的，

@@ -39,7 +39,6 @@ public class GithubProfileActivity extends AppCompatActivity {
         Backdrop.install(this);
         Anim.pageIn(this);   // 页面进场：内容逐层浮上来
         Ui.bars(this, Prefs.dark(this));
-        CrashGuard.install(this);
 
         GithubApi.init(this);
 

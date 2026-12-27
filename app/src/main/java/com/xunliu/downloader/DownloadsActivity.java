@@ -60,7 +60,6 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         setContentView(R.layout.activity_downloads);
         Backdrop.install(this);
         Ui.bars(this, Prefs.dark(this));
-        CrashGuard.install(this);
         engine = DownloadEngine.get(this);
 
         final View bar = findViewById(R.id.bar);

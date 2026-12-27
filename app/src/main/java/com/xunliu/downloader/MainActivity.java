@@ -65,7 +65,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private final android.os.Handler watchLoop = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable watchTick;
     private boolean watchLoopOn = false;
-    private static boolean rootToasted = false;
     private EditText searchInput;
     private TextView storeLabel;
     private TextView storeHint;
@@ -144,7 +143,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         super.onCreate(savedInstanceState);
         Prefs.apply(this);
         Anim.ON = Prefs.animOn(this);
-        CrashGuard.install(this);
 
         // Android 15+ 强制 edge-to-edge，这里显式接管系统栏，避免内容被状态栏/导航栏压住
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -2431,18 +2429,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ResumeTrace.dataDone();                // 第一段收工：列表已标记刷新（真正布局在下一帧）
         // 回到首页就顺手看一眼关注的资源有没有发新版（10 分钟内不重复请求）
         Perms.ensure(this);
-        Root.autoCheck(this, new Runnable() {
-            @Override
-            public void run() {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        paintMsgDot();
-                        ensureRootToast();
-                    }
-                });
-            }
-        });
         Follows.learn(this);
         // 「关注 / 消息」是活的：前台每 15 秒看一次到点没有，到点就静默跑一轮
         if (UpdateWatch.due(this)) {
@@ -2458,7 +2444,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
             });
         }
-        ensureRootToast();
         startWatchLoop();
         paintMsgDot();
         ResumeTrace.kickDone();                // 第二段收工：关注/消息/轮询这些请求都发出去了
@@ -2521,18 +2506,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             Anim.bounce(tv);
         } else if (changed) {
             Anim.bounce(tv);
-        }
-    }
-
-    /** root 状态提示，每次启动只说一次。 */
-    private void ensureRootToast() {
-        if (rootToasted) return;
-        rootToasted = true;
-        try {
-            Tip.show(this, Root.state(this) == Root.GRANTED
-                    ? "root 已授权 · 用系统最高权限检查已安装应用"
-                    : "root 未授权 · 用普通权限检查已安装应用");
-        } catch (Throwable ignored) {
         }
     }
 
@@ -2874,7 +2847,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     //
     // 结构：主设置页 = 6 组「小标题 + 一张卡（多行 + 细分割线）」。
     //   · 主页面只留高频开关和明确子页入口；
-    //   · 低频/诊断/危险操作（清空记录、继续全部、root、应用识别、单线程、源码解包）收进子页或「高级模式」；
+    //   · 低频/诊断/危险操作（清空记录、继续全部、单线程、源码解包）收进子页或「高级模式」；
     //   · 所有开关仍然读写原来那套 Prefs 方法，SharedPreferences key 一个没改。
     // 视觉：不再「一项一个大胶囊」，开关统一在右侧 Switch，可跳转项右侧是 ›，选择器右侧显示当前值。
 
@@ -3354,12 +3327,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 5 日志与诊断
         LinearLayout g5 = settingsGroup(body, "日志与诊断");
-        settingsLink(g5, "闪退日志", null, null, new Runnable() {
-            @Override
-            public void run() {
-                showCrashLogs();
-            }
-        });
         settingsLink(g5, "系统日志", null, null, new Runnable() {
             @Override
             public void run() {
@@ -3719,7 +3686,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         d.show();
     }
 
-    /** 高级模式与排障子页：Root / 应用识别 / 单线程 / 源码解包这些低频项都搬进来。 */
+    /** 高级模式与排障子页：单线程 / 源码解包这些低频项都搬进来。 */
     private void showAdvancedPage() {
         final Dialog page = pageDialog("高级模式 · 排障");
         LinearLayout card = page.findViewById(R.id.card);
@@ -3750,78 +3717,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (!advancedOn()) return;
 
         LinearLayout g2 = settingsGroup(holder, "诊断与排障");
-        final SetRow rootRow = settingsStatus(g2, "Root 权限",
-                Root.text(this) + (Root.manager(this).isEmpty() ? "" : " · " + Root.manager(this)),
-                "重新检测");
-        settingsChevron(rootRow);
-        rootRow.root.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showRootDialog();
-            }
-        });
-        Anim.press(rootRow.root, 0.99f);
 
-        settingsToggle(g2, "Root 增强检测", "授权后多读内核参数、分区、SELinux 等；不开也能用",
-                Prefs.rootEnabled(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                        Prefs.setRootEnabled(MainActivity.this, on);
-                        Detect.invalidate();
-                    }
-                }, true);
-
-        final SetRow pkgRow = settingsStatus(g2, "应用列表识别",
-                "用来把「本机已装版本」和 GitHub 最新版本比", "统计中…");
-        pkgRow.root.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                try {
-                    startActivity(new android.content.Intent(
-                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + getPackageName())));
-                } catch (Throwable e) {
-                    Tip.show(MainActivity.this, "打开系统设置失败，手动进「应用 → 本软件」");
-                }
-            }
-        });
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int all = 0, third = 0;
-                try {
-                    for (Detect.App a : Detect.apps(MainActivity.this)) {
-                        all++;
-                        if (!a.system) third++;
-                    }
-                } catch (Throwable ignored) {
-                }
-                final int fa = all, ft = third;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing()) return;
-                        if (pkgRow.value != null) {
-                            pkgRow.value.setText(fa == 0 ? "没读到（点一下去授权）" : fa + " 个");
-                        }
-                        if (pkgRow.sub != null) {
-                            pkgRow.sub.setText(fa == 0
-                                    ? "没读到任何应用：点这一行去系统设置允许「所有应用」"
-                                    : "已读到 " + fa + " 个（第三方 " + ft + "）；比 GitHub 旧时资源卡标「可更新」");
-                        }
-                    }
-                });
-            }
-        }).start();
-
-        settingsToggle(g2, "单线程下载（排障）", "只开一条连接、不按段下载，用来分清 403 是分片特有还是链接不让下",
+        settingsToggle(g2, "单线程下载（排障）", "只开一条连接下载，用来排查 403 是不是分段引起",
                 Prefs.dlSingle(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
                         Prefs.setDlSingle(MainActivity.this, on);
                     }
                 }, true);
-        settingsToggle(g2, "源码自动解包 · 云端编译", "默认关：上传源码只管上传，不再偷偷跑编译",
+        settingsToggle(g2, "源码自动解包 · 云端编译", "默认关：上传源码只上传，不自动编译",
                 Prefs.autoUnpack(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
@@ -4050,115 +3954,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /** Root 检测：只读不写，授权后能多读一些设备参数（从主设置页挪到高级模式）。 */
-    private void showRootDialog() {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("检测 root 权限")
-                .setMessage("点「去检测」后系统会弹 root 授权框；同意即拿到最高权限（uid=0）。\n"
-                        + "授权后设备信息页会多出：Magisk / KernelSU 版本与模块、Zygisk / LSPosed、\n"
-                        + "内核参数、分区表、挂载参数、android_id、序列号、SELinux 等。\n\n"
-                        + "只读取、不修改任何系统设置；不给也能正常用，普通权限已能查到绝大多数参数。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("去检测", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dlg, int w) {
-                        Tip.show(MainActivity.this, "正在请求 root…");
-                        Root.request(MainActivity.this, new Runnable() {
-                            @Override
-                            public void run() {
-                                Detect.invalidate();
-                                Tip.show(MainActivity.this,
-                                        Root.state(MainActivity.this) == Root.GRANTED
-                                                ? "已拿到最高权限（uid=0）"
-                                                : "未拿到 root，继续用普通权限", true);
-                            }
-                        });
-                    }
-                })
-                .show();
-    }
-
-    /**
-     * 闪退日志自查：把 crash-*.txt 和下载页兜底日志找出来直接显示，
-     * 用户不用连电脑也能看到是哪一行崩的，方便把原因发回来。
-     */
-    private void showCrashLogs() {
-        StringBuilder sb = new StringBuilder();
-        java.io.File dir = getExternalFilesDir(null);
-        if (dir == null) dir = getFilesDir();
-        java.io.File[] fs = dir == null ? null : dir.listFiles();
-        java.util.List<java.io.File> logs = new java.util.ArrayList<>();
-        if (fs != null) {
-            for (java.io.File f : fs) {
-                String n = f.getName();
-                if (n.startsWith("crash-") || n.startsWith("downloads-page-error")) logs.add(f);
-            }
-        }
-        java.util.Collections.sort(logs, new java.util.Comparator<java.io.File>() {
-            @Override
-            public int compare(java.io.File a, java.io.File b) {
-                return Long.compare(b.lastModified(), a.lastModified());
-            }
-        });
-        if (logs.isEmpty()) {
-            sb.append("没有崩溃记录。\n\n如果还是闪退，请把系统设置里的「应用信息 → 存储 → 清除缓存」前先打开本页看一次，"
-                    + "或者描述一下点哪一步闪退、当时有没有正在下载。");
-        } else {
-            sb.append("共 ").append(logs.size()).append(" 条记录，显示最近 2 条：\n");
-            int n = Math.min(2, logs.size());
-            for (int i = 0; i < n; i++) {
-                java.io.File f = logs.get(i);
-                sb.append("\n────────\n").append(f.getName()).append("\n");
-                try {
-                    java.io.BufferedReader r = new java.io.BufferedReader(
-                            new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
-                    String line;
-                    int lines = 0;
-                    while ((line = r.readLine()) != null && lines < 40) {
-                        sb.append(line).append("\n");
-                        lines++;
-                    }
-                    r.close();
-                } catch (Exception e) {
-                    sb.append("读不出来：").append(e).append("\n");
-                }
-            }
-            sb.append("\n────────\n把上面内容发我就能定位到具体哪一行。");
-        }
-        TextView body = new TextView(this);
-        body.setText(sb.toString());
-        body.setTextSize(11f);
-        body.setLineSpacing(Ui.dp(this, 3), 1f);
-        body.setTextColor(Ui.textSecondary(this));
-        int pad = Ui.dp(this, 16);
-        body.setPadding(pad, pad, pad, pad);
-        body.setTextIsSelectable(true);
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(body);
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("闪退日志")
-                .setView(sv)
-                .setPositiveButton("知道了", null)
-                .setNeutralButton("清掉记录", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dd, int w) {
-                        java.io.File dir2 = getExternalFilesDir(null);
-                        java.io.File[] fs2 = dir2 == null ? null : dir2.listFiles();
-                        if (fs2 != null) {
-                            for (java.io.File f : fs2) {
-                                String n = f.getName();
-                                if (n.startsWith("crash-") || n.startsWith("downloads-page-error")) f.delete();
-                            }
-                        }
-                    }
-                })
-                .show();
-    }
-
     /** 本版更新内容：可上下滑动查看历史版本改了什么、修了什么。 */
     private void showChangelog() {
         // 和讨论区、作者主页同款小窗：底部浮起圆角卡、内部滚动，不再弹系统白框
-        MenuSheet.text(this, "更新内容 · 当前 v" + AppConfig.VERSION_NAME, Changelog.all());
+        // 2.19.6：只看本版，历史版本去 GitHub Releases 翻，避免一屏几万字
+        MenuSheet.text(this, "更新内容 · 当前 v" + AppConfig.VERSION_NAME,
+                Changelog.latest() + "────────────\n历史版本（改动细节）见 GitHub Releases：\n"
+                        + "github.com/" + AppConfig.SELF_REPO + "/releases");
     }
 
     // ------------------------------------------------------------ 杂项

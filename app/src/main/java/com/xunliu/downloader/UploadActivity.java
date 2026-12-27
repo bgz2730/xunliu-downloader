@@ -64,7 +64,6 @@ public class UploadActivity extends AppCompatActivity {
         setContentView(R.layout.activity_upload);
         Backdrop.install(this);
         Ui.bars(this, Prefs.dark(this));
-        CrashGuard.install(this);
         GithubApi.init(this);
 
         final View bar = findViewById(R.id.bar);

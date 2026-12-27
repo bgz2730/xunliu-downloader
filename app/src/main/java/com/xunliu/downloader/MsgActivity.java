@@ -45,7 +45,6 @@ public class MsgActivity extends AppCompatActivity {
         Backdrop.install(this);
         Anim.pageIn(this);   // 页面进场：内容逐层浮上来
         Ui.bars(this, Prefs.dark(this));
-        CrashGuard.install(this);
 
         final View bar = findViewById(R.id.bar);
         final View rootView = findViewById(R.id.root);

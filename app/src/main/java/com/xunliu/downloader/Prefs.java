@@ -127,6 +127,10 @@ public final class Prefs {
     // ------------------------------------------------------------ root 增强检测
 
     /** 是否用 root 做更全面的已安装应用检查（默认开，授权失败也不会影响普通检查）。 */
+    /**
+     * 2.19.6 起 root 能力已整体移除，但 key 保留不改（老用户的 SP 里仍有这个字段）。
+     * 保留读写方法只为兼容，界面上不再任何地方读取它。
+     */
     public static boolean rootEnabled(Context c) {
         return sp(c).getBoolean("root_enabled", true);
     }

@@ -39,12 +39,10 @@ public final class SysInfo {
     public static final class Row {
         public final String k;
         public final String v;
-        public final boolean rootOnly;
 
-        Row(String k, String v, boolean rootOnly) {
+        Row(String k, String v) {
             this.k = k;
             this.v = v == null ? "" : v;
-            this.rootOnly = rootOnly;
         }
     }
 
@@ -57,16 +55,12 @@ public final class SysInfo {
         }
 
         void add(String k, String v) {
-            rows.add(new Row(k, trim(v), false));
-        }
-
-        void addRoot(String k, String v) {
-            rows.add(new Row(k, trim(v), true));
+            rows.add(new Row(k, trim(v)));
         }
     }
 
     public interface Cb {
-        void onDone(List<Group> groups, boolean root);
+        void onDone(List<Group> groups);
     }
 
     private static final Map<String, String> PROPS = new HashMap<>();
@@ -79,10 +73,9 @@ public final class SysInfo {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                boolean root = Root.state(app) == Root.GRANTED;
                 List<Group> groups = new ArrayList<>();
                 try {
-                    loadProps(root);
+                    loadProps();
                     groups.add(systemGroup(app));
                     groups.add(cpuGroup(app));
                     groups.add(memoryGroup(app));
@@ -90,18 +83,16 @@ public final class SysInfo {
                     groups.add(screenGroup(app));
                     groups.add(batteryGroup(app));
                     groups.add(networkGroup(app));
-                    groups.add(rootGroup(app, root));
-                    groups.add(securityGroup(app, root));
+                    groups.add(securityGroup(app));
                     groups.add(sensorGroup(app));
                     groups.add(appGroup(app));
                 } catch (Throwable ignored) {
                 }
                 final List<Group> out = groups;
-                final boolean r = root;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
-                        if (cb != null) cb.onDone(out, r);
+                        if (cb != null) cb.onDone(out);
                     }
                 });
             }
@@ -110,11 +101,10 @@ public final class SysInfo {
 
     // ------------------------------------------------------------------ 采集
 
-    /** getprop 不需要 root 也能读（个别 ROM 会藏敏感项，root 后再读一次）。 */
-    private static void loadProps(boolean root) {
+    /** getprop 普通权限即可读；个别 ROM 会藏一部分键，读到什么算什么。 */
+    private static void loadProps() {
         PROPS.clear();
-        parseProps(root ? Root.batch("getprop") : Root.plain("getprop"));
-        if (PROPS.isEmpty() && root) parseProps(Root.batch("getprop"));
+        parseProps(Shell.plain("getprop"));   // 普通权限能读多少算多少，读不到就留空
     }
 
     private static void parseProps(String dump) {
@@ -156,7 +146,7 @@ public final class SysInfo {
         g.add("CPU ABI", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0
                 ? Build.SUPPORTED_ABIS[0] + (Build.SUPPORTED_64_BIT_ABIS != null
                 && Build.SUPPORTED_64_BIT_ABIS.length > 0 ? "（64 位）" : "（32 位）") : "?");
-        g.add("SELinux", Root.plain("getenforce").trim());
+        g.add("SELinux", Shell.plain("getenforce").trim());
         g.add("指纹", Build.FINGERPRINT);
         g.add("运行时长", uptime());
         return g;
@@ -164,7 +154,7 @@ public final class SysInfo {
 
     private static Group cpuGroup(Context c) {
         Group g = new Group("处理器");
-        String cpuInfo = Root.plain("cat /proc/cpuinfo");
+        String cpuInfo = Shell.plain("cat /proc/cpuinfo");
         g.add("核心数", String.valueOf(Runtime.getRuntime().availableProcessors()));
         String hw = pick(cpuInfo, "Hardware");
         if (hw.isEmpty()) hw = pick(cpuInfo, "model name");
@@ -172,7 +162,7 @@ public final class SysInfo {
         g.add("型号", hw);
         g.add("最高频率", cpuFreq());
         g.add("当前频率", curFreq());
-        String load = Root.plain("cat /proc/loadavg").trim();
+        String load = Shell.plain("cat /proc/loadavg").trim();
         g.add("负载 (1/5/15 分钟)", load.isEmpty() ? "?" : load);
         String temps = thermal();
         g.add("温度", temps.isEmpty() ? "读取不到（需要 root）" : temps);
@@ -200,7 +190,7 @@ public final class SysInfo {
         g.add("低内存阈值", gb(low));
         g.add("内存状态", lowMem ? "偏紧" : "正常");
         g.add("内存占用", pct(total - avail, total));
-        String mi = Root.plain("cat /proc/meminfo");
+        String mi = Shell.plain("cat /proc/meminfo");
         String swap = pick(mi, "SwapTotal");
         if (!swap.isEmpty()) g.add("Swap", swap);
         String zram = pick(mi, "ZramTotal");
@@ -225,7 +215,7 @@ public final class SysInfo {
 
     private static Group storageGroup(Context c) {
         Group g = new Group("分区");
-        String df = Root.plain("df -k /data /system /vendor /cache /storage/emulated 2>/dev/null");
+        String df = Shell.plain("df -k /data /system /vendor /cache /storage/emulated 2>/dev/null");
         for (String line : df.split("\n")) {
             String l = line.trim();
             if (l.isEmpty() || l.startsWith("Filesystem")) continue;
@@ -297,7 +287,7 @@ public final class SysInfo {
             }
         } catch (Throwable ignored) {
         }
-        String ds = Root.plain("dumpsys battery | grep -E 'Charge counter|capacity|level' | head -4");
+        String ds = Shell.plain("dumpsys battery | grep -E 'Charge counter|capacity|level' | head -4");
         if (!ds.trim().isEmpty()) {
             g.add("电池详细", ds.trim().replace("\n", " · "));
         }
@@ -324,57 +314,14 @@ public final class SysInfo {
         return g;
     }
 
-    private static Group rootGroup(Context c, boolean root) {
-        Group g = new Group("Root 与框架");
-        g.add("root 状态", Root.text(c));
-        String mgr = Root.manager(c);
-        if (!mgr.isEmpty()) g.add("实现 / 管理器", mgr);
-        g.add("增强检测", Prefs.rootEnabled(c) ? "已开启" : "已关闭");
-        if (root) {
-            String magisk = Root.batch("magisk -V 2>/dev/null; magisk -v 2>/dev/null").trim();
-            if (!magisk.isEmpty()) g.addRoot("Magisk 版本", magisk.replace("\n", " · "));
-            String mods = Root.batch("ls /data/adb/modules 2>/dev/null");
-            int n = 0;
-            StringBuilder names = new StringBuilder();
-            for (String m : mods.split("\n")) {
-                String t = m.trim();
-                if (t.isEmpty()) continue;
-                n++;
-                if (names.length() < 90) names.append(names.length() > 0 ? "、" : "").append(t);
-            }
-            g.addRoot("Magisk 模块", n == 0 ? "没有装模块" : (n + " 个 · " + names));
-            g.addRoot("Zygisk", Root.batch("getprop | grep -i zygisk | head -3").trim().isEmpty()
-                    ? "未启用 / 未检测到" : "已启用");
-            String lsp = Root.batch("ls /data/adb/lspd 2>/dev/null; pm list packages | grep -i lsposed").trim();
-            g.addRoot("LSPosed", lsp.isEmpty() ? "未安装" : "已安装");
-            g.addRoot("SELinux", Root.batch("getenforce").trim());
-            g.addRoot("内核", Root.batch("uname -a").trim());
-            g.addRoot("内核参数", Root.batch("cat /proc/cmdline").trim());
-            g.addRoot("android_id", Root.batch("settings get secure android_id").trim());
-            g.addRoot("序列号", Root.batch("getprop ro.serialno").trim());
-            g.addRoot("分区表", Root.batch("ls /dev/block/by-name 2>/dev/null | head -24")
-                    .trim().replace("\n", " · "));
-            g.addRoot("/data/app 隐藏安装", Root.batch(
-                    "ls /data/app 2>/dev/null | wc -l").trim() + " 个目录");
-            g.addRoot("挂载", Root.batch("mount | grep -E ' /(data|system|vendor) ' | head -3")
-                    .trim().replace("\n", " | "));
-        } else {
-            g.add("提示", "未授权 root：只显示公开参数，点右上「检测 root」可解锁完整信息");
-        }
-        return g;
-    }
-
-    private static Group securityGroup(Context c, boolean root) {
+    private static Group securityGroup(Context c) {
         Group g = new Group("安全");
-        g.add("SELinux", empty(Root.plain("getenforce").trim()) ? "?" : Root.plain("getenforce").trim());
+        g.add("SELinux", empty(Shell.plain("getenforce").trim()) ? "?" : Shell.plain("getenforce").trim());
         g.add("调试模式", prop("ro.debuggable", "0").equals("1") ? "开启（adb 可调试）" : "关闭");
         g.add("系统完整性", prop("ro.boot.verifiedbootstate", "green").equals("green") ? "通过" : "已解锁 / 校验失败");
         g.add("Bootloader", prop("ro.boot.flash.locked", "1").equals("1") ? "已上锁" : "已解锁");
         g.add("安全补丁", prop("ro.build.version.security_patch", Build.VERSION.SECURITY_PATCH));
         g.add("DRM", drmLevel(c));
-        if (root) {
-            g.addRoot("iptables 规则", Root.batch("iptables -L -n 2>/dev/null | wc -l").trim() + " 行");
-        }
         return g;
     }
 
@@ -432,7 +379,7 @@ public final class SysInfo {
         for (Group g : groups) {
             sb.append("\n【").append(g.title).append("】\n");
             for (Row r : g.rows) {
-                sb.append(r.k).append("：").append(r.v).append(r.rootOnly ? "   (root)" : "").append('\n');
+                sb.append(r.k).append("：").append(r.v).append('\n');
             }
         }
         return sb.toString();
@@ -502,7 +449,7 @@ public final class SysInfo {
     }
 
     private static String cpuFreq() {
-        String out = Root.plain("cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null; "
+        String out = Shell.plain("cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null; "
                 + "cat /sys/devices/system/cpu/cpu4/cpufreq/cpuinfo_max_freq 2>/dev/null; "
                 + "cat /sys/devices/system/cpu/cpu7/cpufreq/cpuinfo_max_freq 2>/dev/null");
         long max = 0;
@@ -518,7 +465,7 @@ public final class SysInfo {
     }
 
     private static String curFreq() {
-        String out = Root.plain("cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null");
+        String out = Shell.plain("cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null");
         long sum = 0;
         int n = 0;
         for (String s : out.split("\n")) {
@@ -533,11 +480,11 @@ public final class SysInfo {
     }
 
     private static String thermal() {
-        String out = Root.plain("for z in /sys/class/thermal/thermal_zone*; do "
+        String out = Shell.plain("for z in /sys/class/thermal/thermal_zone*; do "
                 + "t=$(cat $z/temp 2>/dev/null); n=$(cat $z/type 2>/dev/null); "
                 + "[ -n \"$t\" ] && echo \"$n:$t\"; done");
         if (out.trim().isEmpty()) {
-            out = Root.batch("for z in /sys/class/thermal/thermal_zone*; do "
+            out = Shell.plain("for z in /sys/class/thermal/thermal_zone*; do "
                     + "t=$(cat $z/temp 2>/dev/null); n=$(cat $z/type 2>/dev/null); "
                     + "[ -n \"$t\" ] && echo \"$n:$t\"; done");
         }
@@ -557,7 +504,7 @@ public final class SysInfo {
     }
 
     private static String uptime() {
-        String up = Root.plain("cat /proc/uptime").trim();
+        String up = Shell.plain("cat /proc/uptime").trim();
         if (up.isEmpty()) return "?";
         double sec = 0;
         try {

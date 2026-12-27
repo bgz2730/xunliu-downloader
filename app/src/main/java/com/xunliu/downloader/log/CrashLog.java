@@ -6,8 +6,8 @@ import android.content.Context;
  * 崩溃自动捕获：装成默认 UncaughtExceptionHandler，写一条 cat=crash 的 JSON（含完整堆栈、
  * 内存、ABI、最近 40 条操作面包屑），同步落盘后交回上一个 handler，系统流程不受影响。
  *
- * 只在 Application 里装一次。原来 CrashGuard 仍在各页面装（写 crash-*.txt 给人看），
- * 两者是链式的：CrashGuard → CrashLog → 系统默认，都写，互不影响。
+ * 2.19.6 起只保留这一条链路（Application 装一次 → 系统默认），不再往外部目录写 crash-*.txt，
+ * 也不再在设置里提供「闪退日志」入口。
  */
 public final class CrashLog implements Thread.UncaughtExceptionHandler {
 

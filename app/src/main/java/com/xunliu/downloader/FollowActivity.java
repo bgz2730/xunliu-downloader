@@ -42,7 +42,6 @@ public class FollowActivity extends AppCompatActivity {
         Backdrop.install(this);
         Anim.pageIn(this);   // 页面进场：内容逐层浮上来
         Ui.bars(this, Prefs.dark(this));
-        CrashGuard.install(this);
 
         final View bar = findViewById(R.id.bar);
         final View rootView = findViewById(R.id.root);
@@ -696,18 +695,16 @@ public class FollowActivity extends AppCompatActivity {
         }
     }
 
-    /** 长按：取消关注 / 手动指定已安装应用 / root 深度检查。 */
+    /** 长按：手动指定已安装应用 / 取消关注。 */
     private void menu(final Follows.Item it) {
         MenuSheet.show(this, it.name,
-                new String[]{"手动指定本机已安装的应用", "root 深度检查（更全面）", "取消关注"},
-                new String[]{"应用名和仓库名对不上时用这个", "读出被桌面隐藏的应用", "从关注列表移除"},
+                new String[]{"手动指定本机已安装的应用", "取消关注"},
+                new String[]{"应用名和仓库名对不上时用这个", "从关注列表移除"},
                 new MenuSheet.Pick() {
                     @Override
                     public void onPick(int which) {
                         if (which == 0) {
                             pickApp(it);
-                        } else if (which == 1) {
-                            rootScan();
                         } else {
                             Follows.remove(FollowActivity.this, it.full);
                             build();
@@ -725,12 +722,6 @@ public class FollowActivity extends AppCompatActivity {
                     .setMessage("要么确实没装，要么应用名和仓库名对不上。\n\n"
                             + "可以点「手动指定」从本机应用里挑一个，之后都按这个包名精确比较版本。")
                     .setNegativeButton("先去下载", null)
-                    .setNeutralButton("root 检查", new android.content.DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(android.content.DialogInterface d, int w) {
-                            rootScan();
-                        }
-                    })
                     .setPositiveButton("手动指定", new android.content.DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(android.content.DialogInterface d, int w) {
@@ -791,29 +782,6 @@ public class FollowActivity extends AppCompatActivity {
                 build();
             }
         });
-    }
-
-    private void rootScan() {
-        MenuSheet.confirm(this, "root 深度检查",
-                "系统会弹一个 root 授权框，同意后只用它把 /data/app 里被隐藏的安装列出来，"
-                        + "用来认那些桌面看不到的应用。\n\n不给 root 也能正常用：普通权限已经能查到绝大多数已安装应用。",
-                "去授权", new Runnable() {
-                    @Override
-                    public void run() {
-                        Tip.show(FollowActivity.this, "正在请求 root 权限…");
-                        Root.request(FollowActivity.this, new Runnable() {
-                            @Override
-                            public void run() {
-                                Tip.show(FollowActivity.this,
-                                        Root.state(FollowActivity.this) == Root.GRANTED
-                                                ? ("已获得 root，多读到 " + RootScan.extras().size() + " 个包")
-                                                : "未获得 root 权限，继续用普通权限检查", true);
-                                Detect.invalidate();
-                                build();
-                            }
-                        });
-                    }
-                }, "不用", null);
     }
 
     /** 圆形头像：网络图按 centerCrop 填满再圆裁剪；缩放后仍清晰（filterBitmap）。 */

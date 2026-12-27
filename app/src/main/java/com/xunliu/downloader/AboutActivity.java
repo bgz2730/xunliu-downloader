@@ -55,8 +55,7 @@ public class AboutActivity extends AppCompatActivity {
         checkBtn = findViewById(R.id.checkBtn);
 
         // 卡片统一用轻玻璃（目标稿：#CCFFFFFF + 26dp 圆角 + 1dp 白色高光边）
-        for (int id : new int[]{R.id.deviceCard, R.id.linksCard, R.id.updateCard,
-                R.id.featureCard, R.id.infoCard}) {
+        for (int id : new int[]{R.id.deviceCard, R.id.linksCard, R.id.updateCard}) {
             View v = findViewById(id);
             if (v != null) v.setBackground(Ui.auroraCard(this, 26f));
         }
@@ -85,22 +84,6 @@ public class AboutActivity extends AppCompatActivity {
 
         ((TextView) findViewById(R.id.versionLine)).setText(
                 "v" + AppConfig.VERSION_NAME + " (" + AppConfig.VERSION_CODE + ")");
-
-        ((TextView) findViewById(R.id.infoText)).setText(
-                "版本：" + AppConfig.VERSION_NAME + "（versionCode " + AppConfig.VERSION_CODE + "）\n"
-                        + "构建日期：" + AppConfig.BUILD_DATE + "\n"
-                        + "适应系统：Android 7.0 及以上（targetSdk " + Build.VERSION.SDK_INT + " 设备已适配）\n"
-                        + "下载目录：" + engine.downloadDir().getAbsolutePath() + "\n"
-                        + "加速线路：" + Mirrors.mirrorCount() + " 条国内镜像 + 直连兜底，启动后台实测 128KB 吞吐排序，缓存 30 分钟\n"
-                        + "当前线路：" + Mirrors.topNames() + "\n"
-                        + "助手名称：" + Brand.BOT_FULL + "（原「GitHub 机器人 / Copilot」统一改名）\n"
-                        + "界面：" + "流动极光 · " + Theme.name(this) + "（自绘极光背景 + 分层玻璃卡片，6 套内置主题）\n"
-                        + "更新通道：" + (UpdateChecker.repo(this).isEmpty() ? "未配置官方仓库"
-                        : "GitHub 官方 Releases · " + UpdateChecker.repo(this))
-                        + "\n备用地址：" + (UpdateChecker.url(this).isEmpty() ? "未配置" : UpdateChecker.url(this))
-                        + "\n（长按上方「系统更新」卡片可改）");
-        // 应用列表读到了多少个（2.16.6）：这一行直接回答「为什么有的应用不显示本机版本」
-        appendAppListLine((TextView) findViewById(R.id.infoText));
 
         findViewById(R.id.back).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -187,7 +170,7 @@ public class AboutActivity extends AppCompatActivity {
                         openUrl("https://github.com/" + repo + "/issues/new?labels=enhancement");
                     }
                 });
-        aboutRow(card, "设备信息 · 全量", "内核、分区、SELinux、应用列表都在里面", null, true,
+        aboutRow(card, "设备信息 · 全量", "内核、分区、SELinux 等本机参数", null, true,
                 new Runnable() {
                     @Override
                     public void run() {
@@ -275,37 +258,6 @@ public class AboutActivity extends AppCompatActivity {
         } catch (Throwable t) {
             toast("打不开链接：" + url);
         }
-    }
-
-    /** 后台数一遍应用列表，回来补一行「已读到 N 个应用」；读不到就是权限没生效。 */
-    private void appendAppListLine(final TextView tv) {
-        if (tv == null) return;
-        final String base = tv.getText().toString();
-        final android.content.Context app = getApplicationContext();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int all = 0, third = 0;
-                try {
-                    for (Detect.App a : Detect.apps(app)) {
-                        all++;
-                        if (!a.system) third++;
-                    }
-                } catch (Throwable ignored) {
-                }
-                final int fa = all, ft = third;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing()) return;
-                        tv.setText(base + "\n应用列表：" + (fa == 0
-                                ? "读不到（系统设置 → 应用 → 本软件 → 权限，允许「所有应用」后重进）"
-                                : "已读到 " + fa + " 个（第三方 " + ft
-                                + "），用来判断本机版本是否低于 GitHub 发布版本"));
-                    }
-                });
-            }
-        }).start();
     }
 
     private void applyInsets() {

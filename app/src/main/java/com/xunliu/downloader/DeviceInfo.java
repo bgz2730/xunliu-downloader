@@ -30,8 +30,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 设备信息面板：系统 / 处理器 / 内存存储 / 分区 / 屏幕 / 电池 / 网络 / root 框架 / 安全 / 传感器，
- * 一次采集分组展示；root 授权后自动补齐只有最高权限才能读的项（右上角会标 root）。
+ * 设备信息面板：系统 / 处理器 / 内存存储 / 屏幕 / 电池 / 网络 / 安全 / 传感器，
+ * 一次采集分组展示；全部用普通权限读取（2.19.6 起不再申请 root）。
  * 长按任意位置可复制整份报告。
  */
 public final class DeviceInfo {
@@ -72,34 +72,6 @@ public final class DeviceInfo {
         sub.setPadding(0, Ui.dp(a, 3), 0, 0);
         titleBox.addView(sub);
 
-        final TextView rootChip = new TextView(a);
-        rootChip.setTextSize(10f);
-        rootChip.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
-        rootChip.setText(Root.shortText(a));
-        rootChip.setTextColor(0xFFFFFFFF);
-        rootChip.setBackground(Root.state(a) == Root.GRANTED
-                ? Ui.gradient(a, 999f, 0xFF57D9A3, 0xFF16A06B)
-                : Ui.gradient(a, 999f, 0xFFB6C4DA, 0xFF8B9AAF));
-        rootChip.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (Root.state(a) == Root.GRANTED) {
-                    Tip.show(a, "已经拿到最高权限（uid=0）· " + Root.manager(a));
-                    return;
-                }
-                Tip.show(a, "正在请求 root 授权…");
-                Root.request(a, new Runnable() {
-                    @Override
-                    public void run() {
-                        Tip.show(a, Root.state(a) == Root.GRANTED
-                                ? "已授权，正在重新采集完整参数" : "未授权，仅显示公开参数", true);
-                        d.dismiss();
-                        show(a);
-                    }
-                });
-            }
-        });
-        head.addView(rootChip);
 
         // 正文
         final ScrollView sc = new ScrollView(a);
@@ -113,7 +85,7 @@ public final class DeviceInfo {
         sc.addView(body, new ScrollView.LayoutParams(-1, -2));
 
         final TextView loading = new TextView(a);
-        loading.setText("读取中…（root 授权时约 2 秒）");
+        loading.setText("读取中…");
         loading.setTextSize(11.5f);
         loading.setTextColor(Ui.textTertiary(a));
         loading.setGravity(Gravity.CENTER);
@@ -148,13 +120,7 @@ public final class DeviceInfo {
             @Override
             public void onClick(View v) {
                 d.dismiss();
-                Root.reset(a);
-                Root.autoCheck(a, new Runnable() {
-                    @Override
-                    public void run() {
-                        show(a);
-                    }
-                });
+                show(a);
             }
         });
 
@@ -197,12 +163,10 @@ public final class DeviceInfo {
 
         SysInfo.collect(a, new SysInfo.Cb() {
             @Override
-            public void onDone(final List<SysInfo.Group> groups, final boolean root) {
+            public void onDone(final List<SysInfo.Group> groups) {
                 if (a.isFinishing()) return;
                 body.removeAllViews();
-                sub.setText(SysInfo.countRows(groups) + " 项参数 · "
-                        + (root ? "已用 root 读取完整信息" : "普通权限 + 可直接读的系统参数")
-                        + " · 长按可复制");
+                sub.setText(SysInfo.countRows(groups) + " 项参数 · 普通权限可读的系统参数 · 长按可复制");
                 all[0] = new StringBuilder(SysInfo.export(groups));
 
                 LinearLayout card = new LinearLayout(a);
@@ -237,19 +201,6 @@ public final class DeviceInfo {
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
                 plp.topMargin = Ui.dp(a, 8);
                 body.addView(pubRow, plp);
-                if (!root) {
-                    TextView hint = new TextView(a);
-                    hint.setText("想要更完整？点右上角「未 root」可申请最高权限：\n"
-                            + "授权后能读到 Magisk / 模块 / Zygisk / 分区表 / 内核参数 / 序列号等。");
-                    hint.setTextSize(10f);
-                    hint.setTextColor(Ui.textTertiary(a));
-                    hint.setLineSpacing(Ui.dp(a, 3), 1f);
-                    hint.setPadding(Ui.dp(a, 10), Ui.dp(a, 9), Ui.dp(a, 10), Ui.dp(a, 9));
-                    hint.setBackground(Ui.chip(a, 12f));
-                    LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-                    hlp.topMargin = Ui.dp(a, 8);
-                    body.addView(hint, hlp);
-                }
             }
         });
 
@@ -291,7 +242,7 @@ public final class DeviceInfo {
         TextView val = new TextView(c);
         val.setText(r.v);
         val.setTextSize(11.5f);
-        val.setTextColor(r.rootOnly ? Ui.col(c, R.color.accent) : Ui.textPrimary(c));
+        val.setTextColor(Ui.textPrimary(c));
         val.setTypeface(Typeface.MONOSPACE);
         val.setTextIsSelectable(true);
         val.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));

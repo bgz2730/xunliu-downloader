@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     关于页（目标稿结构）：
-    居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡 → 能力与信息。
+    居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡。
+    2.19.6：移除「这个软件能干什么」「软件信息」两块，只留设备卡、链接卡、系统更新卡；
     设备卡与链接卡的行在 AboutActivity 里按真实数据生成，这里只留容器。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -78,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:text="v2.19.5 (168)"
+                android:text="v2.19.6 (169)"
                 android:textColor="@color/ink_note"
                 android:textSize="13.5sp" />
 
@@ -167,61 +168,6 @@
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/featureCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_glass_card"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="这个软件能干什么"
-                    android:textColor="@color/ink_card"
-                    android:textSize="16.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:lineSpacingExtra="8dp"
-                    android:text="· 多线程下载：一个文件切 2/4/8/16 段并发拉取，速度可调\n· 断点续传：暂停、杀进程、断网都能接着下\n· 快速线路：下载前并行抢最快的国内镜像，结果缓存 10 分钟\n· 玩机商店：Magisk、KernelSU、LSPosed 等资源一站取最新包\n· 版本摘要：点开任意项目，先看这版更新了什么\n· 站内直下：搜到什么就在这里下什么，不跳浏览器"
-                    android:textColor="@color/ink_note"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/infoCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_glass_card"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="软件信息"
-                    android:textColor="@color/ink_card"
-                    android:textSize="16.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/infoText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:lineSpacingExtra="6dp"
-                    android:text=""
-                    android:textColor="@color/ink_note"
-                    android:textSize="12.5sp" />
             </LinearLayout>
 
         </LinearLayout>

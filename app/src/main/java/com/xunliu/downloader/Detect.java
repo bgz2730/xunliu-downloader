@@ -131,21 +131,6 @@ public final class Detect {
             }
         } catch (Throwable ignored) {
         }
-        // root 深度检查多扫出来的包（桌面隐藏的那种）也并进来
-        try {
-            for (App x : (RootScan.usable(c) ? RootScan.extras()
-                    : new ArrayList<App>())) {
-                boolean dup = false;
-                for (App y : out) {
-                    if (y.pkg.equals(x.pkg)) {
-                        dup = true;
-                        break;
-                    }
-                }
-                if (!dup) out.add(x);
-            }
-        } catch (Throwable ignored) {
-        }
         cache = out;
         cacheAt = System.currentTimeMillis();
         return out;

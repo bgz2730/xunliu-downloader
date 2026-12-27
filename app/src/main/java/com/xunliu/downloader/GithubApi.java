@@ -78,8 +78,11 @@ public final class GithubApi {
             String token = token(AppHolder.ctx());
             c = (HttpURLConnection) new URL(path.startsWith("http") ? path : API + path).openConnection();
             c.setRequestMethod(method);
-            c.setConnectTimeout(12000);
-            c.setReadTimeout(25000);
+            // 2.16.7：25 秒读超时太长 —— 0652 日志里一个关注仓库在 api.github.com 上
+            // 卡了 27.1 秒才 net.fail(timeout)，整轮关注检查被这一条拖住。
+            // 接口都是几十 KB 的 JSON，连上之后 8 秒还吐不完就是这条线路不通，早点失败早点换通道。
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(12000);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("Accept", "application/vnd.github+json");
             c.setRequestProperty("User-Agent", "XunLiu-Android/" + AppConfig.VERSION_NAME);

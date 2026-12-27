@@ -112,13 +112,23 @@ public final class SelfUpdate {
         run(act, false, null);
     }
 
-    /** 手动检查：无视节流和跳过，一定联网；返回结果给调用方决定怎么显示。 */
+    /** 手动检查的最短间隔：800ms（0652 日志里 3 秒点了 4 次，弹了 4 次 toast）。 */
+    private static final long MANUAL_GAP_MS = 800;
+    private static long manualAt = 0;
+
+    /** 手动检查：无视节流和跳过，一定联网；连点按 800ms 合并，不会弹一串 toast。 */
     public static void manual(final Activity act, final Done done) {
         if (act == null || act.isFinishing()) return;
         if (checking) {
             if (done != null) done.onDone(null, "正在检查，稍等");
             return;
         }
+        long now = System.currentTimeMillis();
+        if (now - manualAt < MANUAL_GAP_MS) {
+            if (done != null) done.onDone(null, "刚查过，稍等一秒");
+            return;
+        }
+        manualAt = now;
         run(act, true, done);
     }
 

@@ -56,7 +56,8 @@ public final class PerfWatch {
     /** 相对预算的 5 桶：≤1× / ≤2× / ≤3× / ≤6× / >6× budget，高刷屏靠这套才分得清「正常」和「掉一帧」。 */
 
     private static final long STALL_MS = 700;
-    private static final long WINDOW_MS = 5000;
+    /** 汇总窗口（2.16.7）：5 秒 → 10 秒，和 render.thread 对齐，少一半噪声。 */
+    private static final long WINDOW_MS = 10000;
 
     /**
      * 「全绿」快照的最小间隔（毫秒）：窗口里没有慢帧、没有冻结、最差帧也没到 33ms 时，
@@ -471,7 +472,12 @@ public final class PerfWatch {
             // 冻帧（frozen_frames>0）、
             // 或者最差帧 ≥33ms、或者窗口是残缺窗（跨后台）才落盘；全绿的窗口每 30 秒留一条快照。
             // 以前是每 5 秒无条件一条，静置一小时能刷出 700 条 slow:0 的全绿日志。
-            boolean interesting = slow > 0 || bgGap > 0 || frozenFrames > 0 || worst >= 33 || partial;
+            // 2.16.7：门槛再收紧 —— 只看「真的异常」。
+            // 为什么：120Hz 上「慢帧」= 超过 16ms，正常操作每 5 秒总有 5~10 帧（0.9%~1.8%），
+            // slow>0 几乎恒成立，等于门槛不存在（0652 日志 4 分钟落了 25 条 histogram）。
+            // 现在要求：慢帧 ≥2% 且 ≥4 帧，或最差帧 ≥50ms（卡死级），或真有冻帧，或窗口跨后台。
+            boolean interesting = frozenFrames > 0 || worst >= 50 || partial
+                    || (slow >= 4 && slow * 100L >= frames * 2L);
             // 只决定「这条 histogram 落不落盘」，不影响下面的 fps.drop / jank.window 判定
             final boolean logHist = interesting || (nowMs - greenAt >= GREEN_GAP_MS);
             if (logHist && !interesting) greenAt = nowMs;
@@ -543,7 +549,7 @@ public final class PerfWatch {
                 d.put("ratio", Math.round(ratio * 100));     // slow 占比（百分比整数，老字段）
                 d.put("slow_pct", Math.round(ratio * 1000) / 10f);  // 同上但保留一位小数（percent）
                 d.put("worst_ms", worst);                    // 只算前台帧，后台冻出来的洞不会污染这一项
-                d.put("avg_ms", Math.round(WINDOW_MS * 1.0 / Math.max(1, frames)));
+                d.put("avg_ms", Math.round(WINDOW_MS * 1.0 / Math.max(1, frames)));  // 平均帧间隔（按窗口时长算）
                 d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10f);  // 判定依据：屏幕刷新率
                 d.put("budget_ms", budget);                  // 一帧预算 = 1000/refresh_hz
                 d.put("slow_ms", slowLine);                  // 慢帧门槛 = 2×预算（不再固定 32）
@@ -557,7 +563,7 @@ public final class PerfWatch {
                     d.put("frozen", bgGap);                  // 旧字段名（= bg_gap_segments），2.17 删
                 }
                 if (frozenFrames > 0) d.put("frozen_frames", frozenFrames);   // 前台 ≥700ms 的帧数
-                Logx.perf(LogEvents.JANK_WINDOW, "5 秒内 " + frames + " 帧（" + d.opt("refresh_hz") + "Hz，预算 "
+                Logx.perf(LogEvents.JANK_WINDOW, (WINDOW_MS / 1000) + " 秒内 " + frames + " 帧（" + d.opt("refresh_hz") + "Hz，预算 "
                         + budget + "ms），" + slow + " 帧超 " + slowLine + "ms，最慢 " + worst
                         + "ms，p95 " + p95 + "ms", d);
             } catch (Throwable ignored) {

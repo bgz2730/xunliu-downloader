@@ -86,6 +86,30 @@ public final class LastRun {
         flush();
     }
 
+    /**
+     * 前后台切换（2.16.7）：**立刻**把 fg 写进标记并落盘，不等 15 秒节流。
+     *
+     * <p>为什么必须立刻：0617 那份日志里，用户 22:18:27 正常 page.exit 切后台（还打了 mem.trim），
+     * 进程随后被 MIUI 清掉；下次启动却报 ERROR「上次进程在前台时异常结束」。原因是 fg 只在
+     * beat() 每 15 秒落盘时更新 —— 切后台那一秒被杀，文件里留的还是上一次的前台 true。
+     * 于是「后台被回收」这种用户无感的事被写成了「前台闪退」，正是最招人烦的误报。
+     */
+    public static synchronized void setFg(boolean fg) {
+        JSONObject o = cur;
+        if (o == null) return;
+        try {
+            if (o.optBoolean("fg", true) == fg) return;   // 没变就不写盘
+            o.put("fg", fg);
+            o.put("beat", System.currentTimeMillis());
+        } catch (Throwable ignored) {
+        }
+        savedAt = 0;
+        try {
+            flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 捕获到 Java 崩溃：标记成 crash（这样下次启动不会再重复报 crash.prev）。线程：崩溃线程。 */
     public static void markCrash() {
         JSONObject o = cur;

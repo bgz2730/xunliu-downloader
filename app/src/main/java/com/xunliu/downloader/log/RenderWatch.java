@@ -51,6 +51,13 @@ public final class RenderWatch {
     private static long maxGpuUs = 0;     // 最慢那一帧的 GPU 耗时
     private static long lastVsync = -1;   // 上一帧的 INTENDED_VSYNC（去重用）
     private static long lastDownAt = 0;   // 最近一次 ACTION_DOWN 的时刻（算 down_to_draw）
+    /**
+     * 前台毫秒累计（2.16.7）：fps 的分母必须是「真正在前台的时间」。
+     * 0652 日志里 span 32s/50s/39s 的窗口报出 18.1/17.1/29.6fps —— 那是切后台期间没有帧回调、
+     * 但 span 还在走造成的假低帧率，看着像「卡成 PPT」，其实前台一秒就画完了。
+     */
+    private static long fgMs = 0;
+    private static long fgAt = 0;         // 本次转前台那一刻（0 = 当前在后台）
     private static long lastDispatchMs = 0;
 
     private RenderWatch() {
@@ -71,6 +78,19 @@ public final class RenderWatch {
                 }
             }, new Handler(Looper.getMainLooper()));
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 前后台切换（2.16.7，App 的生命周期回调里调）：累计真正在前台的毫秒，fps 用它当分母。 */
+    public static void setForeground(boolean fg) {
+        long now = SystemClock.uptimeMillis();
+        if (fg) {
+            if (fgAt == 0) fgAt = now;
+        } else {
+            if (fgAt > 0) {
+                fgMs += Math.max(0, now - fgAt);
+                fgAt = 0;
+            }
         }
     }
 
@@ -156,7 +176,16 @@ public final class RenderWatch {
         long worst = maxTotalUs / 1000L;
         long worstMain = maxMainUs / 1000L;
         long worstGpu = maxGpuUs < 0 ? -1 : maxGpuUs / 1000L;
-        double fps = span <= 0 ? 0 : round1(frames * 1000.0 / span);
+        // 前台毫秒（窗口内）：在窗口结算时把「当前这段前台时间」也结算进去
+        long fgInWin = fgMs;
+        if (fgAt > 0) fgInWin += Math.max(0, now - fgAt);
+        // 跨后台的窗（span 远大于 WINDOW_MS）不做结论：帧数只代表前台那几秒
+        boolean partial = span > WINDOW_MS * 3 / 2;
+        // fps 的分母用前台毫秒；前台时间拿不到（老系统不给生命周期回调）就退回 span
+        long denom = fgInWin >= 200 ? fgInWin : span;
+        double fps = denom <= 0 ? 0 : round1(frames * 1000.0 / denom);
+        fgMs = 0;
+        if (fgAt > 0) fgAt = now;
         winStart = now;
         n = 0;
         dup = 0;
@@ -190,12 +219,23 @@ public final class RenderWatch {
             d.put("dup_skipped", dupN);
             d.put("dup", dupN);             // 旧字段名（= dup_skipped），2.17 删
             d.put("span_ms", span);         // 窗口实际跨度（用来核对 frames 合不合理）
-            d.put("fps", fps);              // frames / span，直接和 refresh_hz 比
+            d.put("fg_ms", denom);          // 窗口内真正在前台的毫秒（fps 的分母）
+            d.put("fps", fps);              // frames / 前台毫秒，直接和 refresh_hz 比
+            // 2.16.7：跨后台的窗口会标 partial —— 这时 fps 只代表前台那几秒，别当成整窗结论
+            if (partial) d.put("partial", 1);
             d.put("budget_ms", DisplayWatch.budgetMs());  // 一帧预算
             d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10.0);
             // who：看**最慢那一帧**是谁的（看平均值会得出「主线程 0ms」这种没意义的结论）
+            // 2.16.7：加 "wait" 一档 —— 0652 日志里出现过 who:gpu 而 GPU 只有 3ms、等 vsync 34ms 的条目，
+            // 「等 VSYNC / 等交换缓冲」不是 GPU 在算，单独给一档才不会把人往 GPU 优化上带。
+            long waitJudge = Math.max(0, worst - worstMain - (worstGpu > 0 ? worstGpu : 0));
             String who = "main";
-            if (worstGpu >= 0 && worstGpu > worstMain) who = "gpu";
+            long top = worstMain;
+            if (worstGpu > top) {
+                who = "gpu";
+                top = worstGpu;
+            }
+            if (waitJudge > top) who = "wait";
             d.put("who", who);
             Logx.perf(Logx.INFO, LogEvents.RENDER_THREAD,
                     "平均 主 " + mainAvg + "/绘制 " + drawAvg + "/GPU " + gpuAvg + "ms · 峰值 "

@@ -299,6 +299,9 @@ public final class LogExplain {
         if (k.equals("frozen_frames")) return "真正的冻帧数：前台单帧间隔 ≥700ms 的帧数（会计入 h50，和 frame.stall 同一门槛）";
         if (k.equals("max_total_ms")) return "最慢那一帧的总时长（vsync → 这一帧呈现完成），等于历史字段 max_ms";
         if (k.equals("max_wait_ms")) return "最慢那一帧里「等 VSYNC / 等交换缓冲」占的毫秒数 = 总时长 - 主线程 - GPU；max_ms 就是这三段之和";
+        if (k.equals("fg_ms")) return "窗口内真正在前台的毫秒数：fps 的分母。切后台不累计，所以不会把「后台没帧」算成低帧率";
+        if (k.equals("partial")) return "1 = 这个窗口跨了后台/息屏（span 远大于窗口时长），只代表前台那几秒，别当整窗结论";
+        if (k.equals("who")) return "最慢那一帧主要耗在谁身上：main 主线程 / gpu GPU 执行 / wait 等 VSYNC 与交换缓冲";
         if (k.equals("dup_skipped")) return "被去重丢掉的重复帧回调数；窗口和子 Surface 各回调一次时它就约等于唯一帧数，0 表示这台 ROM 一帧只回调一次";
         if (k.equals("max_total")) return "候选池累计上限：换一批 + 加载更多一共最多养这么多条";
         if (k.equals("batch_cap")) return "每批目标条数：一次请求想要几条（不是上限）";

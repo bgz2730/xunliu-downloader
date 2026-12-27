@@ -11,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.xunliu.downloader.log.RenderWatch;
+
 import com.xunliu.downloader.log.CrashLog;
 import com.xunliu.downloader.log.AnrWatch;
 import com.xunliu.downloader.log.LastRun;
@@ -122,6 +124,8 @@ public class App extends Application {
                 BG_AT = 0;
                 ResumeTrace.background(bg);
                 PerfWatch.setForeground(true);
+                RenderWatch.setForeground(true);
+                LastRun.setFg(true);      // 2.16.7：前台标记立刻落盘，别等 15 秒心跳
             }
 
             @Override
@@ -191,6 +195,10 @@ public class App extends Application {
                     BG_AT = android.os.SystemClock.uptimeMillis();   // 记下进后台的时刻
                     // 退到后台：停止一切「主线程无响应」判定（系统冻结会造假 ANR）
                     PerfWatch.setForeground(false);
+                    RenderWatch.setForeground(false);
+                    // 2.16.7：fg=false 立刻落盘 —— 切后台后被系统清掉，下次启动要能认出「后台回收」，
+                    // 而不是报「前台异常结束」（0617 那次就是这条误报）
+                    LastRun.setFg(false);
                 }
             }
 

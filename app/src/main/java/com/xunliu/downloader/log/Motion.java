@@ -283,9 +283,12 @@ public final class Motion {
             d.put("budget_ms", budget);                   // 一帧预算（整数毫秒，判慢帧门槛用）
             d.put("period_ms", Math.round(period * 10.0) / 10.0);           // 真实帧周期（120Hz = 8.3ms，算 expect_frames 用）
             d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10.0);  // 屏幕刷新率
-            // 级别按严重程度给（2.16.1）：以前一律 WARN，120Hz 上掉 1 帧是常态（120Hz 满帧 26-29），
-            // 一屏 WARN 会把真告警埋掉。掉 ≥2 帧、或掉帧率 >5% 才算 WARN，其余 INFO（照样落盘）。
-            boolean bad = dropped >= 2 || dropped * 100L > expect * 5L;
+            // 级别按**掉帧率**判（2.16.7）：以前是「掉 ≥2 帧 或 掉帧率 >5%」就 WARN —— 120Hz 上
+            // 230ms 的 Tab 动画本该 28 帧，正常抖动会出 24–26 帧（掉 2–4，7%~14%），
+            // 于是每次切 Tab 都刷一条 WARN（0652 那份日志 36 条 anim.end 里 16 条 WARN，全是这种）。
+            // 现在只有「掉帧率 ≥15%」或「掉 ≥6 帧」才 WARN（27/38=29%、24/40=40% 这类才是真的卡），
+            // 其余一律 INFO 照样落盘 —— 数据不丢，只是不再报警。
+            boolean bad = dropped >= 6 || (expect > 0 && dropped * 100L >= expect * 15L);
             Logx.perf(bad ? Logx.WARN : Logx.INFO, LogEvents.ANIM_END,
                     "动画 " + t.type + " · " + ms + "ms · " + t.frames
                             + "/" + expect + " 帧" + (dropped > 0 ? "（掉 " + dropped + "）" : ""), d);

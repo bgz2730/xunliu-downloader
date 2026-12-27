@@ -1543,3 +1543,51 @@ blind / probed    目标线路是否在测速覆盖范围内
 - `UpdateChecker` 官方通道改走 `GithubClient.api`（`api.github.com` 与 `api.kkgithub.com` 竞速 + 5 分钟缓存 + 限流保护 + Token 优先），
   不再自己直连 —— 表面上只是「换了个取数的地方」，实际决定了国内能不能查到更新。
 - `UpdateChecker.isNewer` 变成公共方法，`AboutActivity` 与 `SelfUpdate` 共用一套比较口径（以前各算一份，容易漂）。
+
+---
+
+## 二之二十二、2.16.7：照 1652 日志修的三处误报与两处口径
+
+### 1. `anim.end` 改成按掉帧率判级
+
+| | |
+| --- | --- |
+| 以前 | `dropped >= 2` 或 `>5%` 就 WARN |
+| 现在 | **掉帧率 ≥15%** 或 **掉 ≥6 帧** 才 WARN，其余 INFO（照样落盘） |
+
+理由：120Hz 上 230ms 的 Tab 动画本该 28 帧，正常抖动会出 24–26（掉 2–4，7%~14%）——以前每次切 Tab 都报警；
+1652 日志 36 条 `anim.end` 里 16 条 WARN 全是这种。真卡的是 27/38（掉 11）、24/40（掉 14）、24/40（掉 16），依旧 WARN。
+
+### 2. `frame.histogram` 门槛与窗口
+
+- 窗口 **5000ms → 10000ms**（和 `render.thread` 对齐）；
+- 「值得落盘」的条件从 `slow>0` 改成：`慢帧 ≥2% 且 ≥4 帧`，或 `最差帧 ≥50ms`，或 `frozen_frames>0`，或 `partial`。
+  原因：120Hz 上「慢帧」是 >16ms，每 5 秒总会有 5–10 帧（0.9%~1.8%），旧条件等于没门槛 —— 260 行日志里 25 条 histogram。
+- 全绿窗口仍是 60 秒一条快照；`jank.window` 的 msg 也改成按 `WINDOW_MS` 输出「10 秒内」，不再写死「5 秒内」。
+
+### 3. `crash.prev` 不再把「后台被回收」当崩溃
+
+`LastRun.setFg()` 由 `App` 的 onStart/onStop **立刻**调用并落盘（原来是等 15 秒心跳顺带写）。
+于是：
+
+- 切后台后被系统清掉 → `last_fg:false` → WARN「上次进程在后台被回收」；
+- 前台真的死掉 → `last_fg:true` → ERROR「上次进程在前台时异常结束」。
+
+1652 那份里那次 ERROR 就是误报：前一次进程 22:18:27 有 `page.exit` + `mem.trim`，是正常切后台。
+
+### 4. `render.thread`：`fps` 的分母与 `who` 的第三档
+
+| 字段 | 含义 |
+| --- | --- |
+| `fg_ms`（新） | 窗口内真正在前台的毫秒数，`fps = frames / fg_ms` 的分母 |
+| `partial`（新） | 1 = 窗口跨了后台/息屏（span ≫ 窗口时长），fps 只代表前台那几秒 |
+| `who` | `main` 主线程 / `gpu` GPU 执行 / **`wait`（新）等 VSYNC 与交换缓冲** |
+
+以前 `fps` 用 `span_ms` 当分母，切后台期间没有帧回调但 span 还在走，
+于是出现 `span 32s / 579 帧 → 18.1fps` 这种假低帧率；现在 32 秒窗口里前台那 10 秒会报真实帧率，并标 `partial:1`。
+`who` 以前只有 main/gpu 两档，`max_gpu_ms:3` + `max_wait_ms:34` 的条目会被写成 `who:gpu`，误导成「GPU 慢」。
+
+### 5. 接口超时与手动检查节流
+
+- `GithubApi` 接口请求：connect 12s→**8s**，read 25s→**12s**。1652 里一个关注仓库在 `api.github.com` 上卡 27.1 秒才 `net.fail`，整轮被拖住。
+- `SelfUpdate.manual()`：**800ms 合并**（3 秒点 4 次不再弹 4 次 toast，`update.check` 也只留一条）。

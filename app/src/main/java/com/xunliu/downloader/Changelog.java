@@ -8,7 +8,27 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.16.5（本版）\n"
+"v2.16.6（本版）\n"
+                    + "· 本版加「系统更新」：软件绑定自己的仓库，GitHub 发了比本机新的版本就弹窗，点一下就下、下完直接装。\n"
+                    + "· 更新检查绑仓库（不再需要手动填）：AppConfig.SELF_REPO = bgz2730/xunliu-downloader，出厂即绑。\n"
+                    + "    · 以前 UpdateChecker.repo() 读的是一个空偏好，于是「更新通道：未配置」，必须长按更新卡片手填才有用。\n"
+                    + "    · 现在 repo() 先读本机覆盖值，为空就回落到 SELF_REPO —— 装完就能收到更新，也仍然支持长按改成本机专用。\n"
+                    + "· 检查更新的网络层换成现成链路：官方通道不再自己 new HttpURLConnection 直连 api.github.com（国内常年超时），\n"
+                    + "  改走 GithubClient.api —— api.github.com 与 api.kkgithub.com 竞速、5 分钟接口缓存、限流保护、有 Token 就只走官方。\n"
+                    + "· 自动检查 + 自动弹窗（SelfUpdate）：启动后 2.5 秒检查一次（等首帧之后，不抢启动带宽），之后最少 6 小时一次；\n"
+                    + "  失败 30 分钟后再试，不消耗额度。发现新版弹浅色玻璃卡：本机 → 最新、更新内容（限 12 行）、立即更新 / 稍后 / 跳过此版本。\n"
+                    + "  「跳过」记的是版本号，同一版本不再自动弹，手动检查仍会弹。\n"
+                    + "· 下载直接复用下载引擎：镜像测速、断点续传、进度通知、下完自动弹系统安装器都是现成的；\n"
+                    + "  资产优先挑给本机用的 -xl.apk，没有才用第一个 apk。\n"
+                    + "· 应用列表权限可见化：QUERY_ALL_PACKAGES 早就声明了，但「到底读没读到」以前只能靠猜。\n"
+                    + "  设置里新增一行「应用列表识别 · 已读到 N 个（第三方 M 个）」，读不到就明说去系统设置允许「所有应用」；点一下直接跳到本软件的权限页。\n"
+                    + "  软件介绍页同步多一行同样的状态。\n"
+                    + "· 设置里新增「检查更新」（立即查）与「自动检查本软件更新」（开关，重新开启会顺手清掉「跳过」）。\n"
+                    + "· 日志：新增 update.check（ms/manual/repo/local/local_vc/remote/newer/err）与 update.action（show/later/skip/download/...），\n"
+                    + "  回答「为什么没弹更新提示」不用再猜。\n"
+                    + "· GitHub Release 继续同时上传 APK 与该 tag 的源码包（tools/publish.sh 自动完成）。\n",
+
+"v2.16.5\n"
                     + "· 这版不加功能，只修「同一个词在两处含义不同」和「日志比变化还频」。公共字段没动。\n"
                     + "· 问题1 frame.histogram 的 frozen 语义冲突（frozen:27 配 h50:0 看着像自相矛盾）。原因：frozen 装的其实是「被排除的跨后台间隔段数」，这些段根本不进任何分桶。改法：拆成两组 —— bg_gap_segments / bg_gap_ms（跨后台段数与毫秒，不进分桶）+ frozen_frames（前台单帧 ≥700ms 的冻帧数，会计入 h50，与 frame.stall 同门槛）；msg 同步写成「冻帧(≥700ms) N · 另排除 M 段跨后台间隔(Xms)」；旧名 frozen/frozen_ms 保留一版别名，2.17 删。\n"
                     + "· 问题2 render.thread 的 dup 与 max_ms。\n"

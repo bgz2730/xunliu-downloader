@@ -258,6 +258,27 @@ public final class LogEvents {
     public static final String REDACT_CHECK = "redact.check";
 
     /**
+     * 本软件检查「自己有没有新版本」（2.16.6）。
+     *
+     * 触发：自动检查（启动后到点）或用户在设置里点「检查更新」。
+     * 记录：{@code ms}（这次检查耗时）、{@code manual}（1=手动/0=自动）、{@code repo}（绑定的仓库）、
+     *      {@code local}/{@code local_vc}（本机版本名与 versionCode）、{@code remote}（远端 tag）、
+     *      {@code newer}（1=远端更新）、{@code err}（失败短名，空=成功）。
+     * 级别：INFO（跟着「详细记录」开关）。用来回答「为什么没弹更新提示」。
+     */
+    public static final String UPDATE_CHECK = "update.check";
+
+    /**
+     * 更新弹窗上用户做了什么（2.16.6）。
+     *
+     * 触发：弹窗展示 / 点稍后 / 点跳过此版本 / 点立即更新（起下载）/ 没有 APK 资产 / 起下载失败。
+     * 记录：{@code action}（show/later/skip/download/no_asset/add_failed/error）、
+     *      {@code remote}（针对哪个版本）、{@code local}、{@code task}（起下载时的任务 id）。
+     * 级别：INFO（跟着「详细记录」开关）。
+     */
+    public static final String UPDATE_ACTION = "update.action";
+
+    /**
      * 首页「随机推荐」这一批到底取到几条（2.16.3）。
      * 触发：一批推荐上屏之后（含补量完成）。
      * 记录：{@code got}（本批原始返回条数）、{@code shown}（真正摆到屏幕上的条数）、

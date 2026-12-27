@@ -1498,3 +1498,48 @@ blind / probed    目标线路是否在测速覆盖范围内
 
 `ui.placeholder` **没有加**：2.16.3 之后没再复现，加一条只在骨架显隐时触发的事件与这版「降噪」方向相反。
 真再出现时再加，字段计划是 `page / action(show|hide|swap) / color / reason`。
+
+---
+
+## 二之二十一、2.16.6：软件自己的更新（`update.check` / `update.action`）
+
+这版新增两条事件，只回答一个老问题：**「为什么没弹更新提示」**。
+
+### `update.check`（INFO，跟着「详细记录」开关）
+
+触发：自动检查到点（启动后 2.5 秒，之后最少 6 小时一次）或用户点「检查更新」。
+
+| 字段 | 含义 |
+| --- | --- |
+| `ms` | 这次检查花了多少毫秒（含备用接口竞速、翻译） |
+| `manual` | 1 = 用户点的；0 = 自动 |
+| `repo` | 绑定的仓库（默认 `bgz2730/xunliu-downloader`） |
+| `local` / `local_vc` | 本机版本名与 versionCode |
+| `remote` | 远端 tag（拿不到就是空串） |
+| `newer` | 1 = 远端比本机新 |
+| `err` | 失败短名（≤80 字），空 = 成功 |
+
+排查口径：
+- 一直不弹、`newer:0` → 仓库里 latest 就是这个版本，或者本地已经是最新；
+- 一直不弹、`err` 非空 → 直连与 `api.kkgithub.com` 都没通（限流/断网），30 分钟后自动再试；
+- 弹了但很快就消失、`manual:0` + 同一 `remote` 只出现一次 → 用户点过「跳过这个版本」（`xunliu_self_update` 里的 `skip`）。
+
+### `update.action`（INFO）
+
+触发：弹窗展示、点稍后、点跳过、点立即更新（起下载）、没有 APK 资产、起下载失败。
+
+| 字段 | 含义 |
+| --- | --- |
+| `action` | `show` / `later` / `skip` / `download` / `no_asset` / `add_failed` / `error` |
+| `remote` | 弹窗针对的版本 |
+| `local` | 本机版本 |
+| `task` | 起下载时的任务 id（接 `dl.*` 那套看进度） |
+
+`action:download` 之后的进度、换线路、失败重试全部落在既有的 `dl.add` / `dl.progress` / `dl.hop` / `dl.fail` 上，
+不需要另设一套下载日志。
+
+### 顺带
+
+- `UpdateChecker` 官方通道改走 `GithubClient.api`（`api.github.com` 与 `api.kkgithub.com` 竞速 + 5 分钟缓存 + 限流保护 + Token 优先），
+  不再自己直连 —— 表面上只是「换了个取数的地方」，实际决定了国内能不能查到更新。
+- `UpdateChecker.isNewer` 变成公共方法，`AboutActivity` 与 `SelfUpdate` 共用一套比较口径（以前各算一份，容易漂）。

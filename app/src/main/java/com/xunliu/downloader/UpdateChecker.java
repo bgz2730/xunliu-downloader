@@ -61,9 +61,14 @@ public final class UpdateChecker {
     }
 
     /** 官方通道仓库，形如 owner/repo；为空则只走 update.json。 */
+    /**
+     * 绑定的官方仓库：本机存过的优先，没有就回落到 {@link AppConfig#SELF_REPO}。
+     * 于是「出厂即绑定自己的仓库」，用户不需要在设置里填任何东西就能收到更新。
+     */
     public static String repo(Context c) {
         String s = c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("repo", "");
-        return s == null ? "" : s.trim();
+        s = s == null ? "" : s.trim();
+        return s.isEmpty() ? AppConfig.SELF_REPO : s;
     }
 
     public static void setRepo(Context c, String repo) {
@@ -71,39 +76,67 @@ public final class UpdateChecker {
                 .putString("repo", repo == null ? "" : repo.trim()).apply();
     }
 
+    /**
+     * 查一次：官方通道（GitHub Releases）优先，自建 update.json 兜底。
+     *
+     * <p><b>2.16.6 的改动</b>：官方通道不再自己 new HttpURLConnection，
+     * 改走 {@link GithubClient#api} —— 那条链路已经带了「api.github.com + api.kkgithub.com 竞速」、
+     * 12 小时接口缓存、限流保护和 Token。国内直连 api.github.com 常年超时，
+     * 以前「检查更新一直转圈」就是这个原因；现在备用接口一起发车，谁先回合法 JSON 就用谁。
+     */
     public static void check(final Context ctx, final Callback cb) {
         final String addr = url(ctx);
         final String repo = repo(ctx);
-        if (addr.isEmpty() && repo.isEmpty()) {
+        final Context app = ctx.getApplicationContext();
+        if (!repo.isEmpty()) {
+            GithubClient.api("/repos/" + repo + "/releases/latest",
+                    new GithubClient.Callback<String>() {
+                        @Override
+                        public void onResult(String body, String error) {
+                            if (body != null) {
+                                try {
+                                    final Info info = parseOfficial(app, repo, body);
+                                    MAIN.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            cb.onResult(info, null);
+                                        }
+                                    });
+                                    return;
+                                } catch (Exception e) {
+                                    error = "官方通道：" + msg(e);
+                                }
+                            }
+                            fallback(app, addr, error, cb);
+                        }
+                    });
+            return;
+        }
+        fallback(app, addr, "还没配置更新通道", cb);
+    }
+
+    /** 官方接口没起来（限流 / 断网 / 仓库没 Release）时的兜底：自建 update.json。 */
+    private static void fallback(final Context app, final String addr, final String why, final Callback cb) {
+        if (addr == null || addr.trim().isEmpty()) {
             MAIN.post(new Runnable() {
                 @Override
                 public void run() {
-                    cb.onResult(null, "还没配置更新通道（长按更新卡片填仓库 owner/repo 或 update.json 地址）");
+                    cb.onResult(null, why == null ? "没配置更新通道" : why);
                 }
             });
             return;
         }
-        final Context app = ctx.getApplicationContext();
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 Info info = null;
-                String error = null;
-                if (!repo.isEmpty()) {
-                    try {
-                        info = fromOfficialRelease(app, repo);
-                    } catch (Exception e) {
-                        error = "官方通道：" + msg(e);
-                    }
-                }
-                if (info == null && !addr.isEmpty()) {
-                    try {
-                        info = fromJson(fetch(addr, null));
-                        info.channel = "自建 update.json";
-                        error = null;
-                    } catch (Exception e) {
-                        if (error == null) error = msg(e);
-                    }
+                String error = why;
+                try {
+                    info = fromJson(fetch(addr, null));
+                    info.channel = "自建 update.json";
+                    error = null;
+                } catch (Exception e) {
+                    if (error == null || error.isEmpty()) error = msg(e);
                 }
                 final Info fi = info;
                 final String fe = error;
@@ -117,12 +150,9 @@ public final class UpdateChecker {
         });
     }
 
-    /** 官方通道：读 latest release，优先用里面的 update.json，其次用 tag + apk 资产。 */
-    private static Info fromOfficialRelease(Context c, String repo) throws Exception {
-        String token = c.getSharedPreferences("xunliu_gh", Context.MODE_PRIVATE)
-                .getString("token", "");
-        JSONObject rel = new JSONObject(fetch(API + "/repos/" + repo + "/releases/latest",
-                token == null || token.trim().isEmpty() ? null : token.trim()));
+    /** 官方通道：解析 latest release，优先用里面的 update.json，其次用 tag + apk 资产。 */
+    private static Info parseOfficial(Context c, String repo, String json) throws Exception {
+        JSONObject rel = new JSONObject(json);
         String tag = rel.optString("tag_name").replaceFirst("^[vV]", "");
         String body = rel.optString("body");
         JSONArray assets = rel.optJSONArray("assets");
@@ -133,7 +163,8 @@ public final class UpdateChecker {
                 JSONObject a = assets.getJSONObject(i);
                 String n = a.optString("name").toLowerCase();
                 String d = a.optString("browser_download_url");
-                if (n.endsWith(".apk") && apkUrl.isEmpty()) apkUrl = d;
+                // 2.16.6：优先挑给本机架构用的包（xunliu-X.Y.Z-xl.apk），没有才用第一个 apk
+                if (n.endsWith(".apk") && (apkUrl.isEmpty() || n.contains("-xl"))) apkUrl = d;
                 if (n.equals("update.json")) jsonUrl = d;
             }
         }
@@ -188,6 +219,21 @@ public final class UpdateChecker {
         } catch (Exception e) {
             return 0;
         }
+    }
+
+    /**
+     * 远端有没有比本机新。两个口径：
+     * ① 官方通道用 tag 版本号（v2.16.6）逐段比 —— 比 versionCode 更贴近人看到的版本；
+     * ② 自建 update.json 用 versionCode 比。
+     * 两边都拿不到有效值时返回 false（宁可不提醒，也不误报）。
+     */
+    public static boolean isNewer(Info info) {
+        if (info == null) return false;
+        boolean official = info.channel != null && info.channel.contains("官方");
+        if (official && info.versionName != null && !info.versionName.isEmpty()) {
+            return Ver.cmp(info.versionName, AppConfig.VERSION_NAME) > 0;
+        }
+        return info.versionCode > AppConfig.VERSION_CODE;
     }
 
     private static String msg(Exception e) {

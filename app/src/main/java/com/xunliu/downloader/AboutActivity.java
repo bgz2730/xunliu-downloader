@@ -80,6 +80,8 @@ public class AboutActivity extends AppCompatActivity {
                         : "GitHub 官方 Releases · " + UpdateChecker.repo(this))
                         + "\n备用地址：" + (UpdateChecker.url(this).isEmpty() ? "未配置" : UpdateChecker.url(this))
                         + "\n（长按上方「系统更新」卡片可改）");
+        // 应用列表读到了多少个（2.16.6）：这一行直接回答「为什么有的应用不显示本机版本」
+        appendAppListLine((TextView) findViewById(R.id.infoText));
 
         findViewById(R.id.back).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -113,6 +115,37 @@ public class AboutActivity extends AppCompatActivity {
         applyInsets();
     }
 
+    /** 后台数一遍应用列表，回来补一行「已读到 N 个应用」；读不到就是权限没生效。 */
+    private void appendAppListLine(final TextView tv) {
+        if (tv == null) return;
+        final String base = tv.getText().toString();
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int all = 0, third = 0;
+                try {
+                    for (Detect.App a : Detect.apps(app)) {
+                        all++;
+                        if (!a.system) third++;
+                    }
+                } catch (Throwable ignored) {
+                }
+                final int fa = all, ft = third;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        tv.setText(base + "\n应用列表：" + (fa == 0
+                                ? "读不到（系统设置 → 应用 → 本软件 → 权限，允许「所有应用」后重进）"
+                                : "已读到 " + fa + " 个（第三方 " + ft
+                                + "），用来判断本机版本是否低于 GitHub 发布版本"));
+                    }
+                });
+            }
+        }).start();
+    }
+
     private void applyInsets() {
         View rootView = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(rootView, new OnApplyWindowInsetsListener() {
@@ -142,7 +175,7 @@ public class AboutActivity extends AppCompatActivity {
                     updateStatus.setText("检查失败，稍后再试");
                     return;
                 }
-                if (!isNewer(info)) {
+                if (!UpdateChecker.isNewer(info)) {
                     pending = null;
                     updateStatus.setText("已是最新版本（v" + AppConfig.VERSION_NAME + "）");
                     updateBtn.setVisibility(View.GONE);
@@ -159,29 +192,9 @@ public class AboutActivity extends AppCompatActivity {
         });
     }
 
-    /** 官方 Release 用 tag 版本号，自建 json 用 versionCode，两种口径分开比。 */
-    private boolean isNewer(UpdateChecker.Info info) {
-        if (info == null) return false;
-        boolean official = info.channel != null && info.channel.contains("官方");
-        if (official && info.versionName != null && !info.versionName.isEmpty()) {
-            int remote = semver(info.versionName);
-            if (remote > 0) return remote > semver(AppConfig.VERSION_NAME);
-        }
-        return info.versionCode > AppConfig.VERSION_CODE;
-    }
-
-    private int semver(String v) {
-        if (v == null) return 0;
-        String[] p = v.replaceFirst("^[vV]", "").split("\\.");
-        try {
-            int a = p.length > 0 ? Integer.parseInt(p[0].trim()) : 0;
-            int b = p.length > 1 ? Integer.parseInt(p[1].trim()) : 0;
-            int c = p.length > 2 ? Integer.parseInt(p[2].trim()) : 0;
-            return a * 10000 + b * 100 + c;
-        } catch (Exception e) {
-            return 0;
-        }
-    }
+    // 版本比较统一走 UpdateChecker.isNewer（2.16.6）：
+    // 官方通道按 tag 的语义化版本比，自建 update.json 按 versionCode 比，
+    // 这里原本有一份同样的实现，弹窗和「软件介绍」各算一套容易漂，已合并。
 
     private void startUpdate() {
         if (pending == null || pending.url == null || pending.url.trim().isEmpty()) {

@@ -2080,6 +2080,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
+    /** 自身更新检查（2.16.6）：延迟到首帧之后跑，不抢启动带宽，也不和首屏渲染抢主线程。 */
+    private final android.os.Handler selfUpdateHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable selfUpdateCheck = new Runnable() {
+        @Override
+        public void run() {
+            SelfUpdate.auto(MainActivity.this);
+        }
+    };
+
     @Override
     protected void onResume() {
         // 切回前台计时起点（2.5.0）：第一行就开始算，后面三个阶段各打一个点，
@@ -2092,6 +2102,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         autoHandler.postDelayed(autoSwap, AUTO_MS);
         clockHandler.removeCallbacks(clockTick);
         clockHandler.post(clockTick);
+        // 软件自己的更新（2.16.6）：到点才联网（6 小时一次），比本机新就弹浅色卡片。
+        // 放在「未登录提前返回」之前 —— 没登录也该收到更新提示。
+        selfUpdateHandler.removeCallbacks(selfUpdateCheck);
+        selfUpdateHandler.postDelayed(selfUpdateCheck, 2500);
         if (engine == null) {                  // 未登录时 onCreate 提前结束，这里不能再碰引擎
             ResumeTrace.kickDone();            // 没有数据也没有请求，直接进「等首帧」
             ResumeTrace.firstFrame();
@@ -2972,6 +2986,113 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new android.widget.LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = Ui.dp(this, 8);
         box.addView(cacheRow, at, clp);
+        at++;
+
+        // 软件自身的更新（2.16.6）：一行立即查、一行管自动检查的开关。
+        // 更新检查绑的是 AppConfig.SELF_REPO（bgz2730/xunliu-downloader），出厂即绑好。
+        final TextView updateRow = new TextView(this);
+        updateRow.setTextSize(13.5f);
+        updateRow.setLineSpacing(Ui.dp(this, 3), 1f);
+        updateRow.setTextColor(Ui.textPrimary(this));
+        updateRow.setBackground(Ui.subtle(this, 14f));
+        updateRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        updateRow.setText("检查更新 · v" + AppConfig.VERSION_NAME
+                + "\n点一下立刻查 GitHub 最新 Release（" + AppConfig.SELF_REPO + "）");
+        updateRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Tip.show(MainActivity.this, "正在检查更新…");
+                SelfUpdate.manual(MainActivity.this, null);
+            }
+        });
+        android.widget.LinearLayout.LayoutParams ulp =
+                new android.widget.LinearLayout.LayoutParams(-1, -2);
+        ulp.topMargin = Ui.dp(this, 8);
+        box.addView(updateRow, at, ulp);
+        at++;
+
+        final TextView autoRow = new TextView(this);
+        autoRow.setTextSize(13.5f);
+        autoRow.setLineSpacing(Ui.dp(this, 3), 1f);
+        autoRow.setBackground(Ui.subtle(this, 14f));
+        autoRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        final Runnable paintAuto = new Runnable() {
+            @Override
+            public void run() {
+                boolean on = SelfUpdate.autoOn(MainActivity.this);
+                String skip = SelfUpdate.skipped(MainActivity.this);
+                autoRow.setTextColor(on ? Ui.textPrimary(MainActivity.this)
+                        : Ui.textSecondary(MainActivity.this));
+                autoRow.setText("自动检查本软件更新 · " + (on ? "已开启" : "已关闭")
+                        + "\n每 6 小时最多联网一次，有新版弹窗；点一下切换"
+                        + (android.text.TextUtils.isEmpty(skip) ? ""
+                        : "\n已跳过：" + skip + "（换一批版本后又会提醒）"));
+            }
+        };
+        paintAuto.run();
+        autoRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !SelfUpdate.autoOn(MainActivity.this);
+                SelfUpdate.setAutoOn(MainActivity.this, next);
+                if (next) SelfUpdate.setSkipped(MainActivity.this, "");   // 重新开启顺手清掉「跳过」
+                paintAuto.run();
+                Tip.show(MainActivity.this, "自动检查更新已" + (next ? "开启" : "关闭"));
+            }
+        });
+        android.widget.LinearLayout.LayoutParams alp2 =
+                new android.widget.LinearLayout.LayoutParams(-1, -2);
+        alp2.topMargin = Ui.dp(this, 8);
+        box.addView(autoRow, at, alp2);
+        at++;
+
+        // 应用列表识别（2.16.6）：权限是否真的生效，只能靠「读到几个」来证明 —— 这里摆出来。
+        final TextView pkgRow = new TextView(this);
+        pkgRow.setTextSize(13.5f);
+        pkgRow.setLineSpacing(Ui.dp(this, 3), 1f);
+        pkgRow.setTextColor(Ui.textPrimary(this));
+        pkgRow.setBackground(Ui.subtle(this, 14f));
+        pkgRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        pkgRow.setText("应用列表识别 · 后台统计中…\n用来把「本机已装版本」和 GitHub 最新版本比");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int all = 0, third = 0;
+                try {
+                    for (Detect.App a : Detect.apps(MainActivity.this)) {
+                        all++;
+                        if (!a.system) third++;
+                    }
+                } catch (Throwable ignored) {
+                }
+                final int fa = all, ft = third;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        pkgRow.setText(fa == 0
+                                ? "应用列表识别 · 没读到任何应用（QUERY_ALL_PACKAGES 被系统忽略）\n点一下去系统设置允许「所有应用」，再回来重开本页"
+                                : "应用列表识别 · 已读到 " + fa + " 个（第三方 " + ft + "）\n本机版本比 GitHub 发布版本旧时，资源卡上会标「可更新」");
+                    }
+                });
+            }
+        }).start();
+        pkgRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (Throwable e) {
+                    Tip.show(MainActivity.this, "打开系统设置失败，手动进「应用 → 本软件」");
+                }
+            }
+        });
+        android.widget.LinearLayout.LayoutParams plp =
+                new android.widget.LinearLayout.LayoutParams(-1, -2);
+        plp.topMargin = Ui.dp(this, 8);
+        box.addView(pkgRow, at, plp);
     }
 
     private boolean readToggle(int k) {

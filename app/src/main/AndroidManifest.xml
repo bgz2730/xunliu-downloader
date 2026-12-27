@@ -30,6 +30,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- 2.16.9：自更新要把 APK 交给系统安装器（ACTION_VIEW + apk 的 MIME），
+             API 30+ 的包可见性下得先声明，否则查不到能接安装的应用。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
     </queries>
 
     <application

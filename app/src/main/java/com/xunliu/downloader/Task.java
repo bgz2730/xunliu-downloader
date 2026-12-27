@@ -38,6 +38,12 @@ public class Task {
      * 也不允许任何代理地址收到认证头 —— 见 DownloadEngine.open()。
      */
     public boolean needAuth = false;
+    /**
+     * 这条任务下完不要自动弹安装（2.16.9：自更新用）。
+     * 自更新的包要先校验大小/sha256/包名/versionCode/签名，再自己拉安装；
+     * 让引擎抢先 autoInstall，等于跳过校验直接装。只存内存，不进 json（重启后无意义）。
+     */
+    public boolean skipAutoInstall = false;
     public long chunkSize = 0;
     public long[] chunkDone;
 

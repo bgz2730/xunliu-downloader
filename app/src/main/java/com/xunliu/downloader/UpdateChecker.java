@@ -34,6 +34,11 @@ public final class UpdateChecker {
         public String url = "";
         public String note = "";
         public String channel = "";   // 本次走的是哪条通道
+        public String htmlUrl = "";   // Release 页面地址（没有 APK 资产时引导用户去这里）
+        public long size = 0;         // APK 资产字节数（0 = 不知道，校验时跳过大小比对）
+        public String apkName = "";   // 选中的 APK 资产文件名
+        /** true = versionCode 来自 Release 正文的 "versionCode: N"（比 tag 折算法可信）。 */
+        public boolean codeFromBody = false;
     }
 
     public interface Callback {
@@ -156,16 +161,33 @@ public final class UpdateChecker {
         String tag = rel.optString("tag_name").replaceFirst("^[vV]", "");
         String body = rel.optString("body");
         JSONArray assets = rel.optJSONArray("assets");
+        int apkRank = 0;
+        String html = rel.optString("html_url");
         String apkUrl = "";
+        String apkName = "";
+        long apkSize = 0;
         String jsonUrl = "";
         if (assets != null) {
             for (int i = 0; i < assets.length(); i++) {
                 JSONObject a = assets.getJSONObject(i);
-                String n = a.optString("name").toLowerCase();
+                String n = a.optString("name");
+                String low = n.toLowerCase(java.util.Locale.US);
                 String d = a.optString("browser_download_url");
-                // 2.16.6：优先挑给本机架构用的包（xunliu-X.Y.Z-xl.apk），没有才用第一个 apk
-                if (n.endsWith(".apk") && (apkUrl.isEmpty() || n.contains("-xl"))) apkUrl = d;
-                if (n.equals("update.json")) jsonUrl = d;
+                // 选包规则（2.16.9）：含 xunliu 且以 .apk 结尾优先；其中带 -xl 的再优先（给本机架构用）；
+                // 都没有才退回第一个 .apk。绝不把源码包（-source.zip）之类的当安装包。
+                if (low.endsWith(".apk")) {
+                    boolean named = low.contains("xunliu");
+                    boolean xl = low.contains("-xl");
+                    int rank = (named ? 2 : 1) + (xl ? 2 : 0);   // 越大越好：xunliu-xl=4, xunliu=2, 其它=1
+                    boolean better = apkUrl.isEmpty() || rank > apkRank;
+                    if (better) {
+                        apkRank = rank;
+                        apkUrl = d;
+                        apkName = n;
+                        apkSize = a.optLong("size", 0);
+                    }
+                }
+                if (low.equals("update.json")) jsonUrl = d;
             }
         }
         Info info;
@@ -177,6 +199,16 @@ public final class UpdateChecker {
             info.versionCode = codeOf(tag);
             info.url = apkUrl;
         }
+        // 约定：Release 正文里写一行 "versionCode: 153"（大小写、空格、等号都认），优先用它；
+        // 没写就退回 tag 的 SemVer 折算值（2.16.9 → 21609）。versionCode 才是安装系统认的序号。
+        int vcInBody = versionCodeIn(body);
+        if (vcInBody > 0) {
+            info.versionCode = vcInBody;
+            info.codeFromBody = true;
+        }
+        info.htmlUrl = html;
+        info.apkName = apkName;
+        if (apkSize > 0) info.size = apkSize;
         if (info.url == null || info.url.trim().isEmpty()) info.url = apkUrl;
         if (info.note == null || info.note.trim().isEmpty()) info.note = body;
         if (info.versionName == null || info.versionName.isEmpty()) info.versionName = tag;
@@ -191,6 +223,18 @@ public final class UpdateChecker {
         } catch (Exception ignored) {
         }
         return info;
+    }
+
+    /** 从 Release 正文里找 "versionCode: 123"（也认 version_code / VC / 全角冒号）。找不到返回 0。 */
+    private static int versionCodeIn(String body) {
+        if (body == null || body.isEmpty()) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?i)version[_ ]?code\\s*[:=：]\\s*(\\d{1,9})").matcher(body);
+        try {
+            if (m.find()) return Integer.parseInt(m.group(1));
+        } catch (Throwable ignored) {
+        }
+        return 0;
     }
 
     private static Info fromJson(String body) throws Exception {
@@ -229,8 +273,15 @@ public final class UpdateChecker {
      */
     public static boolean isNewer(Info info) {
         if (info == null) return false;
-        boolean official = info.channel != null && info.channel.contains("官方");
-        if (official && info.versionName != null && !info.versionName.isEmpty()) {
+        // 2.16.9：优先 versionCode —— 安装系统只认它，而且 tag 可能被作者改成 v2.16.9-beta 之类。
+        // 远端 versionCode 必须是个「像样」的值（>0 且不是 tag 折算出来的 21609 那种误读），否则退回 SemVer。
+        if (info.versionCode > 0 && info.versionCode != AppConfig.VERSION_CODE
+                && info.versionCode >= 1000 && info.versionCode < 100000) {
+            // 折算值和真实 versionCode 都落在这个区间，所以只在「明确写了 versionCode」时才走这里：
+            // 标记方式是解析成功（codeFromBody）—— 见 Info.versionCodeSource
+            if (info.codeFromBody) return info.versionCode > AppConfig.VERSION_CODE;
+        }
+        if (info.versionName != null && !info.versionName.isEmpty()) {
             return Ver.cmp(info.versionName, AppConfig.VERSION_NAME) > 0;
         }
         return info.versionCode > AppConfig.VERSION_CODE;

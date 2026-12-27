@@ -8,7 +8,25 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.16.8（本版）\n"
+"v2.16.9（本版）\n"
+                    + "· 应用自更新补齐为一整套：只认 GitHub Releases（bgz2730/xunliu-downloader），不需要自建服务器。\n"
+                    + "· 检查：GET /repos/…/releases/latest 走现有 GithubClient（api.github.com 与 kkgithub 竞速、缓存、限流闸门、\n"
+                    + "  Token 只发官方域名），这条请求单独用 6s/8s 短超时；解析 tag/name/body/assets/html_url。\n"
+                    + "  版本比较优先 versionCode（Release 正文写一行 versionCode: 154 即可，认全角冒号/下划线/等号），\n"
+                    + "  没写才退回 tag 的 SemVer；只有远端严格大于本机才算可更新。\n"
+                    + "· 节流与记忆：自动检查 12 小时一次（失败 30 分钟后再试）；启动/回前台各试一次；\n"
+                    + "  记 lastCheckMs / lastPromptedVersion / skippedVersion，同一版本不重复弹。\n"
+                    + "· 弹窗：本机→最新、versionCode、APK 大小、更新说明（12 行截断）；\n"
+                    + "  按钮：立即更新 / 跳过此版本 / 去 GitHub 查看（没 APK 资产时变成「去 Release 页下载」）。\n"
+                    + "· 下载：复用下载引擎（镜像测速/断点/换线/通知），这条任务带 skipAutoInstall，\n"
+                    + "  不让引擎「下完就自动装」抢先——必须先校验。\n"
+                    + "· 校验五项：文件大小、可选 sha256（正文写 sha256: <64位>，没写跳过）、APK 包名一致、\n"
+                    + "  APK versionCode 严格大于本机、签名与本机已装版本一致；任一不过 → 删文件 + 报错，不拉安装。\n"
+                    + "· 安装：先查「安装未知应用」权限，缺则引导到系统设置；有权限走 FileProvider + ACTION_VIEW。\n"
+                    + "· 日志补齐 update.*：check.start / check.end / found / none / fail / prompt / skip /\n"
+                    + "  download.start / download.progress（每 10%）/ download.ok / download.fail / verify / install。\n",
+
+"v2.16.8\n"
                     + "· 同一份日志包（13 个会话，2.16.0→2.16.6）横向重读后，只剩三处判级不对：内容正常，级别却是 WARN。\n"
                     + "· 问题1 page.resume 把「后台待得久」当成「切回慢」：判慢条件里带 bg_ms >= 3000，\n"
                     + "  于是「后台待了 114 秒、切回来只走 26ms」也打 WARN（2.16.6 会话里 3 条全属此类）。\n"

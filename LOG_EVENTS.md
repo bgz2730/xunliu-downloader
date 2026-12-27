@@ -1604,3 +1604,52 @@ blind / probed    目标线路是否在测速覆盖范围内
 
 `page.resume` 的 `bg_ms` 与 `hint`（"从后台回来：total 很小但 bg_ms 很大 = 慢在后台，不在切回这一段"）仍然保留，
 只是不再参与判级；`redact.check` 的 msg 在通过时改为「脱敏自检 5/5（全部命中）」，不通过时写「N/5（有 PII 没被替换）」。
+
+## 二之二十四、2.16.9：自更新一套 `update.*`（字段只增不改）
+
+自更新从原来的 `update.check` + `update.action` 两条粗粒度事件，拆成一条链路一整套。
+**公共字段 `t/ms/v/vc/s/n/cat/lvl/ev/msg/th/pg/d` 一个没动**，新信息全部落在 `d` 里；
+`update.check` / `update.action` 两个常量仍保留（老日志、老脚本照旧能查），只是本版起不再写入。
+
+一次完整链路大致是：`update.check.start` → `update.check.end` → `update.found|none|fail`
+→（有新版）`update.prompt` → 用户点「立即更新」`update.download.start` → `update.download.progress`×N
+→ `update.download.ok` → `update.verify` → `update.install`；点「跳过」则是 `update.skip`。
+
+### 1. 检查
+
+| 事件 | msg | d 字段 |
+| --- | --- | --- |
+| `update.check.start` | 开始检查更新 | `manual`（1=手动）、`repo`（绑定仓库）、`local`（本机版本名）、`local_vc` |
+| `update.check.end` | 检查更新结束 | `ms`（耗时）、`manual`、`repo`、`local`、`local_vc`、`remote`（远端 tag）、`remote_vc`、`vc_src`（`body`/`tag`）、`newer`（1=远端严格更新）、`result`（`found`/`none`/`fail`）、`err`（短原因，静默不弹窗） |
+| `update.found` | 发现新版本 vX | `repo`、`remote`、`remote_vc`、`local_vc`、`asset`（选中的 APK 资产名）、`size`（资产字节）、`has_apk`（0=这个 Release 没带 APK）、`ms` |
+| `update.none` | 已是最新版本 | `repo`、`remote`、`remote_vc`、`local`、`local_vc`、`manual`（0=12 小时心跳）、`ms` |
+| `update.fail` | 检查更新失败（静默） | `repo`、`ms`、`manual`、`err` |
+
+`vc_src` 是这版新增的关键字段：`body` = Release 正文里写了 `versionCode: 154`，用的是它；
+`tag` = 正文没写，用 tag 折算（`2.16.9` → `21609`）。
+
+### 2. 弹窗与跳过
+
+| 事件 | msg | d 字段 |
+| --- | --- | --- |
+| `update.prompt` | 展示更新弹窗 | `remote`、`local`、`local_vc`、`remote_vc`、`size`、`skipped_before`（1=这个版本被跳过过，手动检查才会再弹） |
+| `update.skip` | 跳过此版本 | `version`（被跳过的版本）、`how`（`button`） |
+
+### 3. 下载 / 校验 / 安装
+
+| 事件 | msg | d 字段 |
+| --- | --- | --- |
+| `update.download.start` | 开始下载更新包 | `task`（下载任务 id）、`asset`、`size`（资产声明字节）、`url`（实际地址，走镜像时是代理域名）、`repo`、`remote` |
+| `update.download.progress` | 更新包下载进度 | `task`、`pct`、`done`（已下字节）、`size`（总字节）、`speed`（B/s，0=正在换线/停滞）；**每 10% 一条** |
+| `update.download.ok` | 更新包下载完成 | `task`、`file`（落盘路径）、`bytes`、`ms`（点「立即更新」到完成）、`remote` |
+| `update.download.fail` | 更新包下载失败 | `task`（`no_asset`/`add_failed` 时为空）、`why`、`ms`、`remote`、`retryable`（0=只能去 Release 页手动下） |
+| `update.verify` | 更新包校验通过 / 失败 | `file`、`size`（实际字节）、`expect`（资产声明字节，0=未声明）、`size_ok`、`hash`（实算 sha256）、`hash_expect`（正文约定）、`hash_ok`、`pkg`、`pkg_ok`、`vc`（APK 里）、`local_vc`、`vc_ok`、`sig_ok`（与本机已装版本同签名）、`ok`（五项全过） |
+| `update.install` | 拉起系统安装 / 缺少安装权限，引导设置 / 打开了 Release 页 | `how`（`open`/`need_perm`/`release_page`/`error`）、`remote`、`err`、`can`（当前是否有「安装未知应用」权限） |
+
+### 4. 口径说明
+
+- `update.download.*` 与引擎自己的 `dl.*` 是两条线：`dl.*` 看**下载机制**（换线、断点、停顿），
+  `update.download.*` 看**这次更新**（哪个资产、几个百分点、最后落到哪个文件）。两者共存，不互相替代。
+- 校验失败会先删文件再报错，`update.verify.ok:0` 配 `update.download.fail` 不出现（下载本身是成功的，失败在校验）。
+- `update.verify` 的 `hash_ok` 在「正文没写 sha256」时恒为 `1`，但 `hash` 与 `hash_expect` 都是空串 —— 一看就知道没校验过，不是校验通过。
+- 自动检查失败（超时/限流/离线）只落 `update.fail`，**不弹任何界面**，30 分钟后再试。

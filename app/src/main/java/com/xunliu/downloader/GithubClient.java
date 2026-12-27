@@ -643,8 +643,11 @@ public final class GithubClient {
     /** 真正发请求的那一层（不记日志，避免重试线路时把日志写重）。 */
     private static String fetchRaw(String url, String token) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(12000);
+        // 自更新的「查最新 Release」单列一组短超时（2.16.9）：这条请求失败是静默的，
+        // 卡 20 秒没有意义；6s/8s 内拿不到就当这次没查成，30 分钟后再试。
+        boolean quick = url.contains("/releases/latest");
+        c.setConnectTimeout(quick ? 6000 : 8000);
+        c.setReadTimeout(quick ? 8000 : 12000);
         c.setInstanceFollowRedirects(true);
         c.setUseCaches(false);
         c.setRequestProperty("Accept", "application/vnd.github+json");

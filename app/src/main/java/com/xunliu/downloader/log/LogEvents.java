@@ -268,6 +268,34 @@ public final class LogEvents {
      */
     public static final String UPDATE_CHECK = "update.check";
 
+    // ------------------------------------------------ 自更新（2.16.9 细分为一套）
+    /** 开始查一次更新（本地时间戳、manual、绑定仓库）。 */
+    public static final String UPDATE_CHECK_START = "update.check.start";
+    /** 查完：耗时、远端/本地版本、versionCode、结果（found/none/fail）。 */
+    public static final String UPDATE_CHECK_END = "update.check.end";
+    /** 远端确实更新（带 tag、versionCode、APK 资产名/大小/来源）。 */
+    public static final String UPDATE_FOUND = "update.found";
+    /** 已是最新（本地 ≥ 远端）。 */
+    public static final String UPDATE_NONE = "update.none";
+    /** 检查失败（静默）：原因短名、耗时。 */
+    public static final String UPDATE_FAIL = "update.fail";
+    /** 弹窗展示（远端版本、是否自动、是否曾被跳过）。 */
+    public static final String UPDATE_PROMPT = "update.prompt";
+    /** 用户跳过此版本（记录 skippedVersion）。 */
+    public static final String UPDATE_SKIP = "update.skip";
+    /** 开始下载更新包（任务 id、资产名、大小、html_url 兜底与否）。 */
+    public static final String UPDATE_DOWNLOAD_START = "update.download.start";
+    /** 更新包下载进度（每 10% 一条，避免刷屏）。 */
+    public static final String UPDATE_DOWNLOAD_PROGRESS = "update.download.progress";
+    /** 更新包下载完成（文件路径、字节、耗时）。 */
+    public static final String UPDATE_DOWNLOAD_OK = "update.download.ok";
+    /** 更新包下载失败（原因、可否重试）。 */
+    public static final String UPDATE_DOWNLOAD_FAIL = "update.download.fail";
+    /** 安装包校验（大小 / sha256 / 包名 / versionCode 四项结果）。 */
+    public static final String UPDATE_VERIFY = "update.verify";
+    /** 拉起安装（以及权限缺失时的引导）。 */
+    public static final String UPDATE_INSTALL = "update.install";
+
     /**
      * 更新弹窗上用户做了什么（2.16.6）。
      *

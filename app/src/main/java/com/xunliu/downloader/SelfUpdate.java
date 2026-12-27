@@ -3,8 +3,14 @@ package com.xunliu.downloader;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -21,18 +27,24 @@ import org.json.JSONObject;
 import com.xunliu.downloader.log.LogEvents;
 import com.xunliu.downloader.log.Logx;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * 本软件自身的「系统更新」：仓库写死在 {@link AppConfig#SELF_REPO}，
- * GitHub 发了比本机新的 Release 就弹窗 —— 手动点「检查更新」和自动检查走同一条路。
+ * 只认 GitHub Releases，不需要任何自建服务器。
  *
- * <p><b>为什么单独一个类</b>：{@link UpdateChecker} 只负责「查」，界面、节流、跳过版本、
- * 下载安装全在这里，改更新体验不用碰网络层。
+ * <p><b>链路</b>：{@link UpdateChecker} 查（走 {@link GithubClient}，带缓存/限流/镜像竞速）
+ * → 本类管节流、弹窗、跳过版本 → {@link DownloadEngine} 下（镜像测速/断点/换线/通知）
+ * → 本类校验（大小/sha256/包名/versionCode/签名）→ {@link Installer} 拉安装。
  *
- * <p><b>节流</b>：自动检查最密 6 小时一次（无网络/失败不消耗额度，30 分钟后再试）。
- * 用户点「跳过这个版本」后，同一个版本不再自动弹窗（手动检查仍然会弹）。
- *
- * <p><b>走什么下载</b>：直接复用 {@link DownloadEngine} —— 进度条、镜像测速、断点续传、
- * 完成通知、装完自动弹系统安装器都是现成的，不需要另写一套下载器。
+ * <p><b>节流</b>：自动检查 12 小时一次（失败 30 分钟后再试）；「跳过此版本」只压自动弹窗，
+ * 手动点「检查更新」仍然会弹。
  */
 public final class SelfUpdate {
 
@@ -42,15 +54,25 @@ public final class SelfUpdate {
     }
 
     private static final String PREF = "xunliu_self_update";
-    /** 自动检查的最小间隔：6 小时。 */
-    private static final long AUTO_GAP_MS = 6 * 3600_000L;
-    /** 查失败后多久再试：30 分钟（避免每 6 小时一次全砸在断网点上）。 */
+    /** 自动检查的最小间隔：12 小时（2.16.9 由 6 小时放宽，日志里 6 小时一次纯属白查）。 */
+    private static final long AUTO_GAP_MS = 12 * 3600_000L;
+    /** 查失败后多久再试：30 分钟（避免每 12 小时一次全砸在断网点上）。 */
     private static final long FAIL_GAP_MS = 30 * 60_000L;
+    /** 手动检查的最短间隔：800ms（连点合并，不弹一串 toast）。 */
+    private static final long MANUAL_GAP_MS = 800;
+    /** 下载进度日志的步长：每 10% 一条，5MB 的包也就 10 来条。 */
+    private static final int PROGRESS_STEP = 10;
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     /** 正在查 / 正在弹窗，防重入（连点设置项不会弹两个窗）。 */
     private static boolean checking = false;
     private static boolean showing = false;
+    private static long manualAt = 0;
+
+    /** 正在盯的那条更新下载任务（同一个包不会盯两条）。 */
+    private static String watchTaskId = "";
+    private static Runnable watchRun = null;
 
     private SelfUpdate() {
     }
@@ -79,8 +101,14 @@ public final class SelfUpdate {
         sp(c).edit().putString("skip", versionName == null ? "" : versionName.trim()).apply();
     }
 
-    private static long lastCheck(Context c) {
+    /** 上次检查的时间戳（成功/失败都记，给 due() 判节流）。 */
+    public static long lastCheckMs(Context c) {
         return sp(c).getLong("last", 0);
+    }
+
+    /** 上次自动弹过窗的版本；同一版本不重复弹（跳过版本另有 skip）。 */
+    public static String lastPromptedVersion(Context c) {
+        return sp(c).getString("prompted", "");
     }
 
     private static long retryAt(Context c) {
@@ -100,7 +128,7 @@ public final class SelfUpdate {
         if (!autoOn(c)) return false;
         long now = System.currentTimeMillis();
         if (now < retryAt(c)) return false;
-        return now - lastCheck(c) >= AUTO_GAP_MS;
+        return now - lastCheckMs(c) >= AUTO_GAP_MS;
     }
 
     // ------------------------------------------------------------ 两个入口
@@ -111,10 +139,6 @@ public final class SelfUpdate {
         if (!due(act) || checking || showing) return;
         run(act, false, null);
     }
-
-    /** 手动检查的最短间隔：800ms（0652 日志里 3 秒点了 4 次，弹了 4 次 toast）。 */
-    private static final long MANUAL_GAP_MS = 800;
-    private static long manualAt = 0;
 
     /** 手动检查：无视节流和跳过，一定联网；连点按 800ms 合并，不会弹一串 toast。 */
     public static void manual(final Activity act, final Done done) {
@@ -135,14 +159,24 @@ public final class SelfUpdate {
     private static void run(final Activity act, final boolean manual, final Done done) {
         checking = true;
         final Context app = act.getApplicationContext();
+        final String repo = UpdateChecker.repo(app);
         final long t0 = System.currentTimeMillis();
+        logCheckStart(app, repo, manual);
         UpdateChecker.check(app, new UpdateChecker.Callback() {
             @Override
             public void onResult(final UpdateChecker.Info info, final String error) {
                 checking = false;
                 boolean newer = UpdateChecker.isNewer(info);
                 stamp(app, error == null && info != null);
-                logCheck(app, t0, info, error, newer, manual);
+                long ms = System.currentTimeMillis() - t0;
+                logCheckEnd(app, repo, ms, info, error, newer, manual);
+                if (error != null) {
+                    logFail(app, repo, ms, error, manual);
+                } else if (newer) {
+                    logFound(app, repo, info, ms);
+                } else {
+                    logNone(app, repo, info, ms, manual);
+                }
                 if (act.isFinishing()) return;
                 if (error != null) {
                     if (manual) {
@@ -167,7 +201,7 @@ public final class SelfUpdate {
 
     // ------------------------------------------------------------ 弹窗
 
-    /** 发现新版本。冰蓝玻璃卡：标题 + 当前→最新 + 更新内容（可滚） + 立即更新/稍后/跳过此版本。 */
+    /** 发现新版本。冰蓝玻璃卡：标题 + 当前→最新 + 大小 + 更新内容 + 立即更新/跳过此版本/去 GitHub 查看。 */
     public static void show(final Activity act, final UpdateChecker.Info info) {
         if (act == null || act.isFinishing() || showing) return;
         showing = true;
@@ -192,8 +226,13 @@ public final class SelfUpdate {
         sub.setTextSize(11.5f);
         sub.setTextColor(Ui.textTertiary(act));
         sub.setPadding(0, Ui.dp(act, 6), 0, 0);
-        sub.setText("本机 v" + AppConfig.VERSION_NAME + "（" + AppConfig.VERSION_CODE + "） → 最新 "
-                + Ver.pretty(info.versionName) + " · " + (TextUtils.isEmpty(info.channel) ? "GitHub" : info.channel));
+        StringBuilder sb = new StringBuilder();
+        sb.append("本机 v").append(AppConfig.VERSION_NAME).append("（").append(AppConfig.VERSION_CODE).append("）");
+        sb.append(" → 最新 ").append(Ver.pretty(info.versionName));
+        if (info.codeFromBody && info.versionCode > 0) sb.append("（").append(info.versionCode).append("）");
+        if (info.size > 0) sb.append(" · ").append(sizeStr(info.size));
+        sb.append(" · ").append(TextUtils.isEmpty(info.channel) ? "GitHub" : info.channel);
+        sub.setText(sb.toString());
         card.addView(sub);
 
         String note = info.note == null ? "" : info.note.trim();
@@ -206,7 +245,7 @@ public final class SelfUpdate {
             body.setTextColor(Ui.textSecondary(act));
             body.setLineSpacing(Ui.dp(act, 4), 1.06f);
             body.setMaxLines(12);
-            body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            body.setEllipsize(TextUtils.TruncateAt.END);
             body.setPadding(Ui.dp(act, 14), Ui.dp(act, 12), Ui.dp(act, 14), Ui.dp(act, 12));
             body.setBackground(Ui.subtle(act, 16f));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
@@ -215,7 +254,7 @@ public final class SelfUpdate {
         }
 
         final TextView go = new TextView(act);
-        go.setText("立即更新");
+        go.setText(info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新");
         go.setTextSize(13.5f);
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
@@ -231,40 +270,39 @@ public final class SelfUpdate {
         row.setPadding(0, Ui.dp(act, 10), 0, 0);
         card.addView(row);
 
-        TextView later = new TextView(act);
-        later.setText("稍后提醒");
-        later.setTextSize(12f);
-        later.setGravity(Gravity.CENTER);
-        later.setTextColor(Ui.textSecondary(act));
-        later.setBackground(Ui.subtle(act, 14f));
-        later.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = Ui.dp(act, 10);
-        row.addView(later, lp1);
-
         TextView skip = new TextView(act);
-        skip.setText("跳过 " + Ver.pretty(info.versionName));
+        skip.setText("跳过此版本");
         skip.setTextSize(12f);
         skip.setGravity(Gravity.CENTER);
         skip.setTextColor(Ui.textSecondary(act));
         skip.setBackground(Ui.subtle(act, 14f));
         skip.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        row.addView(skip, new LinearLayout.LayoutParams(0,
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = Ui.dp(act, 10);
+        row.addView(skip, lp1);
+
+        TextView gh = new TextView(act);
+        gh.setText("去 GitHub 查看");
+        gh.setTextSize(12f);
+        gh.setGravity(Gravity.CENTER);
+        gh.setTextColor(Ui.textSecondary(act));
+        gh.setBackground(Ui.subtle(act, 14f));
+        gh.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
+        row.addView(gh, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // 点「立即更新」但没 APK 资产时，直接把出口转成 Release 页
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
-                startDownload(act, info);
-            }
-        });
-        later.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-                actLog(act, "later", info, "");
+                if (info.url == null || info.url.isEmpty()) {
+                    logDownloadFail(act, info, "", "no_asset", 0);
+                    openRelease(act, info);
+                } else {
+                    startDownload(act, info);
+                }
             }
         });
         skip.setOnClickListener(new View.OnClickListener() {
@@ -272,14 +310,21 @@ public final class SelfUpdate {
             public void onClick(View v) {
                 d.dismiss();
                 setSkipped(act, info.versionName);
-                actLog(act, "skip", info, "");
+                logSkip(act, info, "button");
                 Tip.show(act, "已跳过 " + Ver.pretty(info.versionName) + "，下个版本再提醒");
             }
         });
-
-        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+        gh.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onDismiss(android.content.DialogInterface dialog) {
+            public void onClick(View v) {
+                d.dismiss();
+                openRelease(act, info);
+            }
+        });
+
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
                 showing = false;
             }
         });
@@ -298,76 +343,452 @@ public final class SelfUpdate {
         }
         try {
             d.show();
-            actLog(act, "show", info, "");
+            sp(act).edit().putString("prompted",
+                    info.versionName == null ? "" : info.versionName).apply();
+            logPrompt(act, info);
         } catch (Throwable e) {
             showing = false;
         }
     }
 
-    /**
-     * 立即更新：交给下载引擎（0127 版起 ghProxy 自动走镜像+测速+断点续传），
-     * 下完由 {@link DownloadEngine} 的通知 + 自动安装接管，不用在这里再写一套。
-     */
-    private static void startDownload(Activity act, UpdateChecker.Info info) {
+    /** 打开 Release 页（没有 APK 资产、或用户想自己看说明时的兜底出口）。 */
+    private static void openRelease(Activity act, UpdateChecker.Info info) {
+        String html = info == null || info.htmlUrl == null ? "" : info.htmlUrl.trim();
+        if (html.isEmpty()) html = "https://github.com/" + UpdateChecker.repo(act) + "/releases";
+        try {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(html));
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(it);
+            logInstall(act, info, "release_page", "");
+        } catch (Throwable e) {
+            Tip.show(act, "打不开浏览器：" + shortMsg(e.getMessage()));
+            logInstall(act, info, "release_page_fail", shortMsg(e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------------ 下载 → 校验 → 安装
+
+    /** 立即更新：交给下载引擎（镜像测速/断点/换线/通知现成），下完自己校验再拉安装。 */
+    private static void startDownload(final Activity act, final UpdateChecker.Info info) {
         String url = info.url == null ? "" : info.url.trim();
         if (url.isEmpty()) {
-            Tip.show(act, "这个版本没带 APK 资产，去 Release 页手动下");
-            actLog(act, "no_asset", info, "");
+            logDownloadFail(act, info, "", "no_asset", 0);
+            openRelease(act, info);
             return;
         }
+        final Context app = act.getApplicationContext();
+        final long t0 = System.currentTimeMillis();
         try {
             DownloadEngine engine = DownloadEngine.get(act);
             Task t = engine.addTask(url, UpdateChecker.repo(act));
             if (t == null) {
+                logDownloadFail(app, info, "", "add_failed", 0);
                 Tip.show(act, "加不了下载任务");
-                actLog(act, "add_failed", info, "");
                 return;
             }
-            actLog(act, "download", info, t.id);
-            Tip.show(act, "已开始下载 " + Ver.pretty(info.versionName) + "，完成后会弹安装");
+            // 自己校验/安装：别让引擎「下完就自动弹安装」抢先（那样没校验就装了）
+            t.skipAutoInstall = true;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("task", t.id);                                        // 下载任务 id
+                d.put("asset", info.apkName == null ? "" : info.apkName);     // 选中的 APK 资产名
+                d.put("size", info.size);                                    // 资产声明大小（字节，0=未知）
+                d.put("url", url);                                           // 实际下载地址（走镜像时是代理地址，脱敏后仍可看域名）
+                d.put("repo", UpdateChecker.repo(app));                      // 绑定仓库
+                d.put("remote", info.versionName == null ? "" : info.versionName);   // 远端版本名
+                Logx.event(Logx.UX, LogEvents.UPDATE_DOWNLOAD_START, "开始下载更新包", d);
+            } catch (Throwable ignored) {
+            }
+            Tip.show(act, "已开始下载 v" + Ver.pretty(info.versionName) + "，完成后自动校验并弹安装");
+            watch(act, t.id, info, t0);
         } catch (Throwable e) {
+            logDownloadFail(app, info, "", shortMsg(e.getMessage()), 0);
             Tip.show(act, "下载启动失败：" + shortMsg(e.getMessage()));
-            actLog(act, "error", info, shortMsg(e.getMessage()));
         }
+    }
+
+    /**
+     * 盯住这条下载任务：每 500ms 看一次状态。
+     * 进度只在跨 10% 时记一条（update.download.progress），完成/失败各一条。
+     */
+    private static void watch(final Activity act, final String taskId, final UpdateChecker.Info info,
+                              final long t0) {
+        stopWatch();
+        watchTaskId = taskId;
+        final Context app = act.getApplicationContext();
+        watchRun = new Runnable() {
+            int lastPct = -PROGRESS_STEP;
+
+            @Override
+            public void run() {
+                if (!taskId.equals(watchTaskId)) return;
+                Task t = find(app, taskId);
+                if (t == null) {   // 任务被用户删了：停止盯
+                    stopWatch();
+                    return;
+                }
+                if (t.status == Task.DONE) {
+                    stopWatch();
+                    logDownloadOk(app, info, t, System.currentTimeMillis() - t0);
+                    verifyAndInstall(app, info, new File(t.path));
+                    return;
+                }
+                if (t.status == Task.ERROR) {
+                    stopWatch();
+                    logDownloadFail(app, info, taskId, t.error == null ? "error" : t.error,
+                            System.currentTimeMillis() - t0);
+                    if (App.isForeground()) Tip.show(app, "更新包下载失败，可在下载页重试", true);
+                    return;
+                }
+                int pct = t.progress();
+                if (pct - lastPct >= PROGRESS_STEP || pct >= 99 && lastPct < 99) {
+                    lastPct = pct;
+                    try {
+                        JSONObject d = new JSONObject();
+                        d.put("task", taskId);                                // 下载任务 id
+                        d.put("pct", pct);                                    // 进度百分比
+                        d.put("done", t.done);                                // 已下字节
+                        d.put("size", t.size);                                // 总字节
+                        d.put("speed", t.speed);                              // 当前速度 B/s（0 = 正在换线/停滞）
+                        Logx.event(Logx.UX, LogEvents.UPDATE_DOWNLOAD_PROGRESS, "更新包下载进度", d);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                MAIN.postDelayed(this, 500);
+            }
+        };
+        MAIN.postDelayed(watchRun, 500);
+    }
+
+    private static void stopWatch() {
+        if (watchRun != null) MAIN.removeCallbacks(watchRun);
+        watchRun = null;
+        watchTaskId = "";
+    }
+
+    private static Task find(Context c, String id) {
+        try {
+            List<Task> all = DownloadEngine.get(c).getTasks();
+            for (int i = 0; i < all.size(); i++) {
+                if (id.equals(all.get(i).id)) return all.get(i);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * 下载完的校验，五项：文件大小、可选 sha256、APK 包名、APK versionCode、签名一致性。
+     * 任何一项不过 → 删文件 + 报错 + 记 update.verify(ok:0)。全过才拉安装。
+     */
+    private static void verifyAndInstall(final Context app, final UpdateChecker.Info info, final File f) {
+        final String path = f == null ? "" : f.getAbsolutePath();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean sizeOk;
+                boolean hashOk = true;
+                boolean pkgOk = false;
+                boolean vcOk = false;
+                boolean sigOk = false;
+                long realSize = 0;
+                String pkg = "";
+                long vc = 0;
+                String hash = "";
+                String expectHash = sha256In(info.note);
+                try {
+                    realSize = f.length();
+                    if (info.size > 0) sizeOk = realSize == info.size;
+                    else sizeOk = realSize > 0;
+                } catch (Throwable ignored) {
+                    sizeOk = false;
+                }
+                if (expectHash != null) {
+                    try {
+                        hash = sha256(f);
+                        hashOk = expectHash.equalsIgnoreCase(hash);
+                    } catch (Throwable e) {
+                        hashOk = false;
+                    }
+                }
+                try {
+                    PackageManager pm = app.getPackageManager();
+                    PackageInfo pi = pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES);
+                    if (pi != null) {
+                        pkg = pi.packageName == null ? "" : pi.packageName;
+                        vc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                        pkgOk = app.getPackageName().equals(pkg);
+                        vcOk = vc > AppConfig.VERSION_CODE;
+                        sigOk = sameSigner(app, pi);
+                    }
+                } catch (Throwable ignored) {
+                }
+                final boolean ok = sizeOk && hashOk && pkgOk && vcOk && sigOk;
+                try {
+                    JSONObject d = new JSONObject();
+                    d.put("file", path);                                        // 落盘路径
+                    d.put("size", realSize);                                    // 实际字节
+                    d.put("expect", info.size);                                 // 资产声明字节（0=未声明，跳过大小断言）
+                    d.put("size_ok", sizeOk ? 1 : 0);                            // 大小一致
+                    d.put("hash", hash);                                        // 算出来的 sha256（空 = 正文没约定，未校验）
+                    d.put("hash_expect", expectHash == null ? "" : expectHash);   // 正文里约定的 sha256
+                    d.put("hash_ok", hashOk ? 1 : 0);                            // sha256 一致（未约定时恒 1）
+                    d.put("pkg", pkg);                                          // APK 里的包名
+                    d.put("pkg_ok", pkgOk ? 1 : 0);                              // 与本机包名一致
+                    d.put("vc", vc);                                            // APK 里的 versionCode
+                    d.put("local_vc", AppConfig.VERSION_CODE);                   // 本机 versionCode
+                    d.put("vc_ok", vcOk ? 1 : 0);                                // 严格大于本机
+                    d.put("sig_ok", sigOk ? 1 : 0);                              // 与已装版本同签名（不同签名系统装不上，提前拦）
+                    d.put("ok", ok ? 1 : 0);                                    // 五项全过
+                    Logx.event(Logx.UX, LogEvents.UPDATE_VERIFY,
+                            ok ? "更新包校验通过" : "更新包校验失败", d);
+                } catch (Throwable ignored) {
+                }
+                if (!ok) {
+                    try {
+                        if (f != null && f.exists()) f.delete();
+                    } catch (Throwable ignored) {
+                    }
+                    final String why = !sizeOk ? "文件大小不符（" + realSize + "≠" + info.size + "）"
+                            : !hashOk ? "sha256 不一致"
+                            : !pkgOk ? "包名不是本应用（" + pkg + "）"
+                            : !vcOk ? "versionCode 不比本机大（" + vc + "≤" + AppConfig.VERSION_CODE + "）"
+                            : "签名与本机版本不一致";
+                    MAIN.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Tip.show(app, "更新包校验失败：" + why + "，已删除", true);
+                        }
+                    });
+                    return;
+                }
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        install(app, info, f);
+                    }
+                });
+            }
+        }, "xunliu-update-verify").start();
+    }
+
+    /** 拉起安装；没有「安装未知应用」权限就先引导去设置页。 */
+    private static void install(Context c, UpdateChecker.Info info, File apk) {
+        boolean can = Installer.canInstall(c);
+        logInstall(c, info, can ? "open" : "need_perm", "");
+        if (!can) {
+            Tip.show(c, "请先允许「安装未知应用」，回来后从通知或下载页点安装", true);
+            try {
+                c.startActivity(Installer.settingsIntent(c));
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        try {
+            if (!Installer.open(c, apk)) {
+                Tip.show(c, "拉起安装失败，已打开设置页", true);
+                try {
+                    c.startActivity(Installer.settingsIntent(c));
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable e) {
+            logInstall(c, info, "error", shortMsg(e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------------ 签名 / hash 工具
+
+    /** APK 与「本机已装版本」签名是否一致（不一致系统必然装不上，提前拦住省一次失败）。 */
+    private static boolean sameSigner(Context c, PackageInfo apk) {
+        try {
+            PackageInfo self = c.getPackageManager().getPackageInfo(c.getPackageName(),
+                    PackageManager.GET_SIGNATURES);
+            if (self == null || self.signatures == null || self.signatures.length == 0) return true;
+            if (apk.signatures == null || apk.signatures.length == 0) return false;
+            return self.signatures[0].equals(apk.signatures[0]);
+        } catch (Throwable e) {
+            return true;   // 取不到就放行，交给系统判定
+        }
+    }
+
+    private static String sha256(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        FileInputStream in = new FileInputStream(f);
+        try {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        } finally {
+            try {
+                in.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest()) sb.append(String.format(Locale.US, "%02x", b));
+        return sb.toString();
+    }
+
+    /** Release 正文里若写了 "sha256: <64位hex>" 就用它校验；没写返回 null（跳过该项）。 */
+    private static String sha256In(String note) {
+        if (note == null || note.isEmpty()) return null;
+        Matcher m = Pattern.compile("(?i)sha256\\s*[:=：]\\s*([0-9a-f]{64})").matcher(note);
+        return m.find() ? m.group(1).toLowerCase(Locale.US) : null;
+    }
+
+    private static String sizeStr(long bytes) {
+        if (bytes <= 0) return "大小未知";
+        if (bytes < 1024 * 1024) return (bytes / 1024) + " KB";
+        return String.format(Locale.US, "%.1f MB", bytes / 1048576f);
+    }
+
+    private static String shortMsg(String s) {
+        if (s == null || s.isEmpty()) return "未知错误";
+        return s.length() > 60 ? s.substring(0, 60) : s;
     }
 
     // ------------------------------------------------------------ 日志
 
-    private static void logCheck(Context c, long t0, UpdateChecker.Info info, String error,
-                                 boolean newer, boolean manual) {
+    private static void logCheckStart(Context c, String repo, boolean manual) {
         try {
             JSONObject d = new JSONObject();
-            d.put("ms", System.currentTimeMillis() - t0);              // 这次检查花了多少毫秒
-            d.put("manual", manual ? 1 : 0);                            // 1 = 用户点的，0 = 自动
-            d.put("repo", UpdateChecker.repo(c));                       // 绑定的仓库（owner/repo）
-            d.put("local", AppConfig.VERSION_NAME);                     // 本机版本名
-            d.put("local_vc", AppConfig.VERSION_CODE);                  // 本机 versionCode
-            d.put("remote", info == null ? "" : String.valueOf(info.versionName)); // 远端 tag 版本
-            d.put("newer", newer ? 1 : 0);                              // 1 = 远端比本机新
-            d.put("err", error == null ? "" : shortMsg(error));         // 失败原因短名，空 = 成功
-            Logx.event(Logx.UX, LogEvents.UPDATE_CHECK,
-                    newer ? "发现新版本 " + Ver.pretty(info.versionName)
-                            : (error != null ? "检查更新失败" : "已是最新"), d);
+            d.put("manual", manual ? 1 : 0);            // 1=用户点「检查更新」，0=自动（启动/回前台）
+            d.put("repo", repo);                        // 绑定的仓库 owner/repo
+            d.put("local", AppConfig.VERSION_NAME);      // 本机版本名
+            d.put("local_vc", AppConfig.VERSION_CODE);   // 本机 versionCode
+            Logx.event(Logx.UX, LogEvents.UPDATE_CHECK_START, "开始检查更新", d);
         } catch (Throwable ignored) {
         }
     }
 
-    private static void actLog(Context c, String action, UpdateChecker.Info info, String task) {
+    private static void logCheckEnd(Context c, String repo, long ms, UpdateChecker.Info info,
+                                    String error, boolean newer, boolean manual) {
         try {
             JSONObject d = new JSONObject();
-            d.put("action", action);                                    // show/later/skip/download/no_asset/add_failed/error
-            d.put("remote", info == null ? "" : String.valueOf(info.versionName)); // 弹窗针对的版本
-            d.put("local", AppConfig.VERSION_NAME);                     // 本机版本
-            if (!TextUtils.isEmpty(task)) d.put("task", task);          // 下载任务 id（action=download 时）
-            Logx.event(Logx.UX, LogEvents.UPDATE_ACTION,
-                    "更新弹窗 · " + action, d);
+            d.put("ms", ms);                                              // 本次检查耗时（命中缓存约几毫秒）
+            d.put("manual", manual ? 1 : 0);                               // 同 start
+            d.put("repo", repo);                                          // 绑定仓库
+            d.put("local", AppConfig.VERSION_NAME);                        // 本机版本名
+            d.put("local_vc", AppConfig.VERSION_CODE);                     // 本机 versionCode
+            d.put("remote", info == null || info.versionName == null ? "" : info.versionName);   // 远端 tag
+            d.put("remote_vc", info == null ? 0 : info.versionCode);       // 远端 versionCode（正文约定优先，否则 tag 折算）
+            d.put("vc_src", info != null && info.codeFromBody ? "body" : "tag");   // versionCode 从哪来
+            d.put("newer", newer ? 1 : 0);                                 // 1=远端严格更新
+            d.put("result", error != null ? "fail" : newer ? "found" : "none");   // 归一结果：fail/found/none
+            d.put("err", error == null ? "" : shortMsg(error));            // 失败原因（静默，不弹窗）
+            Logx.event(Logx.UX, LogEvents.UPDATE_CHECK_END, "检查更新结束", d);
         } catch (Throwable ignored) {
         }
     }
 
-    private static String shortMsg(String m) {
-        if (m == null) return "";
-        String s = m.replace('\n', ' ').trim();
-        return s.length() > 80 ? s.substring(0, 80) : s;
+    private static void logFound(Context c, String repo, UpdateChecker.Info info, long ms) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("repo", repo);                                                 // 绑定仓库
+            d.put("remote", info.versionName == null ? "" : info.versionName);    // 远端 tag
+            d.put("remote_vc", info.versionCode);                                // 远端 versionCode
+            d.put("local_vc", AppConfig.VERSION_CODE);                            // 本机 versionCode
+            d.put("asset", info.apkName == null ? "" : info.apkName);              // 选中的 APK 资产名（空=没带包）
+            d.put("size", info.size);                                            // 资产字节（0=未知）
+            d.put("has_apk", info.url == null || info.url.isEmpty() ? 0 : 1);      // 有没有可直接下载的 APK
+            d.put("ms", ms);                                                     // 本次检查耗时
+            Logx.event(Logx.UX, LogEvents.UPDATE_FOUND, "发现新版本 v" + Ver.pretty(info.versionName), d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logNone(Context c, String repo, UpdateChecker.Info info, long ms, boolean manual) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("repo", repo);                                                 // 绑定仓库
+            d.put("remote", info == null || info.versionName == null ? "" : info.versionName);   // 远端 tag
+            d.put("remote_vc", info == null ? 0 : info.versionCode);              // 远端 versionCode
+            d.put("local", AppConfig.VERSION_NAME);                              // 本机版本名
+            d.put("local_vc", AppConfig.VERSION_CODE);                            // 本机 versionCode
+            d.put("manual", manual ? 1 : 0);                                      // 0 = 自动检查（每 12h 一条）
+            d.put("ms", ms);                                                     // 本次检查耗时
+            Logx.event(Logx.UX, LogEvents.UPDATE_NONE, "已是最新版本", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logFail(Context c, String repo, long ms, String err, boolean manual) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("repo", repo);                                 // 绑定仓库
+            d.put("ms", ms);                                     // 失败前耗了多久
+            d.put("manual", manual ? 1 : 0);                      // 0 = 静默失败，不给用户弹任何东西
+            d.put("err", shortMsg(err));                          // 短原因（超时/限流/解析失败…）
+            Logx.event(Logx.UX, LogEvents.UPDATE_FAIL, "检查更新失败（静默）", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logPrompt(Context c, UpdateChecker.Info info) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("remote", info.versionName == null ? "" : info.versionName);   // 弹窗里的版本
+            d.put("local", AppConfig.VERSION_NAME);                              // 本机版本名
+            d.put("local_vc", AppConfig.VERSION_CODE);                            // 本机 versionCode
+            d.put("remote_vc", info.versionCode);                                // 远端 versionCode
+            d.put("size", info.size);                                            // APK 字节
+            d.put("skipped_before", info.versionName != null
+                    && info.versionName.equalsIgnoreCase(skipped(c)) ? 1 : 0);   // 曾被跳过（手动检查会再弹）
+            Logx.event(Logx.UX, LogEvents.UPDATE_PROMPT, "展示更新弹窗", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logSkip(Context c, UpdateChecker.Info info, String how) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("version", info.versionName == null ? "" : info.versionName);   // 被跳过的版本
+            d.put("how", how);                                                   // 触发方式：button
+            Logx.event(Logx.UX, LogEvents.UPDATE_SKIP, "跳过此版本", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logDownloadOk(Context c, UpdateChecker.Info info, Task t, long ms) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("task", t.id);                                                 // 下载任务 id
+            d.put("file", t.path == null ? "" : t.path);                          // 落盘路径
+            d.put("bytes", t.size);                                              // 总字节
+            d.put("ms", ms);                                                     // 从点「立即更新」到下载完成
+            d.put("remote", info.versionName == null ? "" : info.versionName);     // 下载的是哪个版本
+            Logx.event(Logx.UX, LogEvents.UPDATE_DOWNLOAD_OK, "更新包下载完成", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logDownloadFail(Context c, UpdateChecker.Info info, String taskId,
+                                        String why, long ms) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("task", taskId);                                              // 任务 id（no_asset/add_failed 时为空）
+            d.put("why", shortMsg(why));                                         // no_asset / add_failed / 引擎错误原因
+            d.put("ms", ms);                                                     // 从开始到失败
+            d.put("remote", info == null || info.versionName == null ? "" : info.versionName);   // 目标版本
+            d.put("retryable", "no_asset".equals(why) ? 0 : 1);                    // 0 = 得去 Release 页手动下
+            Logx.event(Logx.UX, LogEvents.UPDATE_DOWNLOAD_FAIL, "更新包下载失败", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logInstall(Context c, UpdateChecker.Info info, String how, String err) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("how", how);                                                   // open / need_perm / release_page / error
+            d.put("remote", info == null || info.versionName == null ? "" : info.versionName);   // 装的哪个版本
+            d.put("err", err == null ? "" : shortMsg(err));                        // 失败原因（成功为空）
+            d.put("can", Installer.canInstall(c) ? 1 : 0);                         // 是否有「安装未知应用」权限
+            Logx.event(Logx.UX, LogEvents.UPDATE_INSTALL,
+                    "open".equals(how) ? "拉起系统安装"
+                            : "need_perm".equals(how) ? "缺少安装权限，引导设置"
+                            : "release_page".equals(how) ? "打开了 Release 页" : "安装流程异常", d);
+        } catch (Throwable ignored) {
+        }
     }
 }

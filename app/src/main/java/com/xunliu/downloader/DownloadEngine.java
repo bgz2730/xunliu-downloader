@@ -2122,7 +2122,9 @@ public class DownloadEngine {
                 // 后台就交给那条「点一下安装」的通知。
                 try {
                     final File apkFile = new File(t.path);
-                    if (Installer.isApk(apkFile) && Prefs.autoInstall(app) && App.isForeground()) {
+                    // 2.16.9：自更新任务自己校验完再装（skipAutoInstall），不许引擎抢先装
+                    if (Installer.isApk(apkFile) && !t.skipAutoInstall
+                            && Prefs.autoInstall(app) && App.isForeground()) {
                         main.post(new Runnable() {
                             @Override
                             public void run() {

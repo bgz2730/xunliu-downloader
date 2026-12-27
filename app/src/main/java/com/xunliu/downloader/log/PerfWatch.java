@@ -57,6 +57,16 @@ public final class PerfWatch {
 
     private static final long STALL_MS = 700;
     private static final long WINDOW_MS = 5000;
+
+    /**
+     * 「全绿」快照的最小间隔（毫秒）：窗口里没有慢帧、没有冻结、最差帧也没到 33ms 时，
+     * frame.histogram 不每条都落盘，最多 30 秒留一条，用来证明「这段时间确实没问题」。
+     * 为什么要这样：5 秒一条的话，120Hz 机器静置一小时就是约 700 条全绿 —— 真正有用的行被埋掉。
+     */
+    private static final long GREEN_GAP_MS = 30000;
+
+    /** 上次落「全绿」快照的时刻（uptime 毫秒）。 */
+    private static long greenAt = 0;
     private static final long MAX_GAP_MS = 20000;      // 超过这个的帧间隔直接丢弃（息屏 / 时间倒流）
     /** 跨后台的间隔里，前台部分不到这个数，就判定「整段都是后台造成的」。 */
     private static final long FG_MIN_MS = 300;
@@ -214,8 +224,9 @@ public final class PerfWatch {
             JSONObject d = new JSONObject();
             d.put("ms", ms);
             d.put("ui_caller", Looper.myLooper() == Looper.getMainLooper());
-            // 只说明这段代码耗时多少（很多时候是等网络），不代表卡了 UI
-            Logx.perf("task." + name, name + " 耗时 " + ms + "ms", d);
+            // 只说明这段代码耗时多少（很多时候是等网络），不代表卡了 UI —— 所以是 INFO，不是 WARN。
+            // 2.16.4：以前走 perf() 的默认级别（WARN），一次网络等待就冒一条黄，把真告警淹了。
+            Logx.perf(Logx.INFO, "task." + name, name + " 耗时 " + ms + "ms", d);
         } catch (Throwable ignored) {
         }
     }
@@ -443,7 +454,14 @@ public final class PerfWatch {
             long budget = budgetMs();
             long slowLine = slowMs();
 
-            // ① frame.histogram：分布形状（低频，5 秒一条；走 Logx 异步队列，不占帧）
+            // ① frame.histogram：分布形状（走 Logx 异步队列，不占帧）。
+            // 2.16.4 起**有门槛**：只有窗口里真的出现慢帧（slow>0）、跨后台冻结（frozen>0）、
+            // 或者最差帧 ≥33ms、或者窗口是残缺窗（跨后台）才落盘；全绿的窗口每 30 秒留一条快照。
+            // 以前是每 5 秒无条件一条，静置一小时能刷出 700 条 slow:0 的全绿日志。
+            boolean interesting = slow > 0 || frozen > 0 || worst >= 33 || partial;
+            // 只决定「这条 histogram 落不落盘」，不影响下面的 fps.drop / jank.window 判定
+            final boolean logHist = interesting || (nowMs - greenAt >= GREEN_GAP_MS);
+            if (logHist && !interesting) greenAt = nowMs;
             try {
                 JSONObject h = new JSONObject();
                 h.put("frames", frames);                       // 窗口内前台帧数
@@ -469,7 +487,8 @@ public final class PerfWatch {
                     h.put("frozen", frozen);                   // 跨后台被排除的间隔次数（**不计入任何分桶**）
                     h.put("frozen_ms", frozenMs);               // 这些间隔合计多少毫秒（>700ms = 真被冻结过）
                 }
-                Logx.perf(LogEvents.FRAME_HISTOGRAM,
+                if (logHist)
+                Logx.perf(Logx.INFO, LogEvents.FRAME_HISTOGRAM,
                         // msg 只写「毫秒闭区间」，单位写死在数字旁边：
                         // 以前写「≤1×」不带数值，120Hz 上配 h8=0 看会以为两套桶对不上。
                         "帧分布（预算 " + budget + "ms）≤8ms:" + hist[0] + " ≤16ms:" + hist[1]

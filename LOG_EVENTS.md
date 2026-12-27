@@ -63,10 +63,10 @@ flow.xxx.start  →  flow 内业务日志（search.run / dl.pick / dl.route / dl
 | `flow.download.end` | INFO（成功）/ WARN（失败、暂停） | 下载完成、失败、暂停 | `flowId`、`costMs`、`result`、`task`、`name`、`done`、`size`、`avg`、`avg_text`、`hops`、`host`、`mode`、`proxy`、`reason` | `done` 最终字节；`avg` 平均速度（字节/秒）；`avg_text` 平均速度文案（2.8.0 起，如 `4.5 MB/s`）；`hops` 换线路次数；`host` 最终域名；`mode` 单线程/分片；`proxy` 是否走加速镜像；`reason` 失败原因 |
 | `dl.pick` | INFO | ① 选好候选线路时；② **首跳测速结束**时（2.8.0 起，2.9.0 补 `n_ok` / `probe_ms`） | `n`、`order`、`rel`、`src`、`done`、`speeds`、`chosen`、`best_kbps`、`n_ok`、`sample`、`probe_ms`、`flowId` | 一行汇总：`speeds` 按测速排名排好的成绩、`chosen` 选中的域名、`best_kbps` 选中线路速度、`n_ok` 真正读到字节的条数、`probe_ms` 整轮测速耗时（2.8.0 里看不见的那 5 秒） |
 | `dl.speedtest` | INFO | **首跳测速**：每个候选镜像一条（2.9.0 起） | `task`、`host`、`order`、`rank`、`chosen`、`ok`、`http`、`ttfb_ms`、`kbps`、`bytes`、`ms`、`err`、`n`、`sample`、`probe_ms`、`flowId` | `order` 在 order 里排第几（1 = 原本首选）、`rank` 测速第几名、`chosen` 最终是否选中、`ok` 是否读到字节、`http` 状态码（0 = 连响应头都没拿到）、`ttfb_ms` 首字节延迟（-1 = 一个字节都没吐）、`kbps` 折算速度、`ms` 采样耗时（0 = 到点还没读完） |
-| `dl.dup` | INFO | 同一文件的下载已存在，复用旧任务（2.10.0 起） | `task`、`name`、`state`、`done`、`size`、`pct`、`repo`、`why` | 第二次点同一份文件时只记这一条，不再建新任务；`task` 是**被复用**的那个 id |
+| `dl.dup` | INFO | 同一文件的下载已存在，复用旧任务（2.10.0 起；2.16.4 起去重口径扩到 repo+name） | `task`、`name`、`state`、`done`、`size`、`pct`、`repo`、`why`、`key` | 第二次点同一份文件时只记这一条，不再建新任务；`task` 是**被复用**的那个 id；`why` = `same-repo-name`（同仓库同文件名，URL 可以不同）/ `same-source`（同源地址）；`key` = 命中的去重键（`owner/repo|文件名` 或 `url`） |
 | `dl.queue` | INFO | 任务排队 / 出队（2.10.0 起，同一时刻只跑 1 条） | `task`、`name`、`action`、`ahead`、`by`、`wait_ms` | `action:wait` 入队（`ahead` 前面还有几个）、`action:start` 开跑（`wait_ms` 等了多久）、`by` 挡在前面的任务 id |
-| `dl.hop` | WARN | 当前线路不可用、换下一条镜像 | `task`、`from`、`to`、`reason`、`elapsed_ms`、`done`、`size`、`hops`、`mode`、`th` | `from`/`to` 切走和切到的域名；`reason` 固定枚举：`zero_progress`（新连接宽限期内零字节）/ `idle` / `connect_fail` / `timeout` / `socket_closed` / `http_403`…；异常原文在 `detail`（2.10.0 统一）；`elapsed_ms` 从开始下载到现在共多少毫秒（2.8.0 起） |
-| `dl.stall` | WARN | 下载卡住（长时间没新字节） | `task`、`done`、`size`、`host`、`mode`、`elapsed_ms`、`zero_progress`、`flowId` | `elapsed_ms` 卡了多久；`zero_progress:true` = 这条新连接一个字节都没下（2.8.0 起，首跳卡住也打） |
+| `dl.hop` | WARN | 当前线路不可用、换下一条镜像 | `task`、`from`、`to`、`reason`、`elapsed_ms`、`task_ms`、`done`、`size`、`hops`、`mode`、`th` | `from`/`to` 切走和切到的域名；`reason` 固定枚举：`zero_progress`（新连接宽限期内零字节）/ `idle` / `connect_fail` / `timeout` / `socket_closed` / `http_403`…；异常原文在 `detail`（2.10.0 统一）；`elapsed_ms` = `task_ms` = 从开始下载到现在共多少毫秒（2.16.4 把重复的 `ms` 换成了同名同值的 `task_ms`） |
+| `dl.stall` | WARN | 下载卡住（长时间没新字节）；两种来源：① 15 秒没新字节的常规告警（`stall`/`conn_ms`/`task_ms`）② 换线路前的那一条（`line_ms`/`grace_ms`） | `task`、`done`、`size`、`host`、`stall`、`conn_ms`、`task_ms`、`line_ms`、`elapsed_ms`、`grace_ms`、`reconn`、`zero_progress`、`flowId` | **三个时长别混**：`stall`/`conn_ms` = 这条连接多久没收到数据（换连接就重算）；`line_ms` = 这条**线路**连续零进展多久（判「换镜像」用它）；`task_ms` = 任务总时长（与 `dl.hop` 同起点，前两个一定 ≤ 它）；`elapsed_ms` 是历史字段，等同 `conn_ms`；`zero_progress:true` = 这条新连接一个字节都没下 |
 | `fallback.mirror` | WARN | 当前线路不可用、自动切下一条 | `from`、`to`、`reason`、`done`、`hop`、`lines` | `from`/`to` 切走和切到的域名；`reason` 触发原因（HTTP 403 / 超时…）；`done` 已下字节（续传用）；`hop` 第几次换线路；`lines` 线路总数 |
 | `fallback.retry` | WARN | 同一条线路 10 秒没数据、主动断开重连 | `attempt`、`reason`、`done`、`host`、`conns` | `attempt` 第几次重试；`reason` 如 `idle 10432ms`；`done` 已下字节；`conns` 被掐掉的连接数 |
 | `dl.state` | INFO（running/done/paused/queued）/ WARN（stalled/failed/orphan/zombie/none） | 进入下载页时（`DownloadsActivity.onResume`），**每个任务一条** | `task`、`name`、`state`、`status`、`done`、`size`、`pct`、`host`、`mode`、`stall_ms`、`thread`、`thread_alive`、`thread_stack`、`conns`、`retry`、`tick_on`、`entry`、`tasks`、`flowId`、`traceId` | `state` 真实状态（见下表）；`thread_alive` 下载线程是否还活着；`thread_stack` 线程栈顶 4 行；`stall_ms` 多久没新字节；`tick_on` 进度 ticker 还在跑吗；`entry` 从哪个入口打开的 |
@@ -82,6 +82,8 @@ flow.xxx.start  →  flow 内业务日志（search.run / dl.pick / dl.route / dl
 | `jank.window` | WARN | 每 5 秒结算一次，慢帧占比 ≥20% 或最慢 ≥200ms | `frames`、`slow`、`ratio`、`worst_ms`、`avg_ms`、`frozen` | 帧数；超 32ms 帧数；占比（%）；最慢一帧（只算前台帧）；平均帧间隔；被排除的「跨后台间隔」次数 |
 | `main.msg` | WARN | 主线程单条消息 ≥200ms（后台被冻结的降级成 DEBUG 的 `main.suspend`） | `ms`、`hint`、`main`、`stack_from`、`bg_ms`、`why`、`suspected_freeze` | 消息耗时；Handler/what 摘要；主线程堆栈；栈来源；这条消息里多少毫秒在后台；结论原因；是否疑似被冻结（仅后台） |
 | `store.batch` | INFO（跟着「详细记录」开关） | 首页「随机推荐」一批真正上屏之后（含补量完成） | `got`、`shown`、`fill`、`page`、`max` | `got` 接口原始返回条数；`shown` 真正摆到屏幕上的条数（下方「共 N 个」就是它）；`fill` 为凑够条数补了几轮；`page` 这一批用的随机页；`max` 累计上限（REC_MAX） |
+| `store.throttle` | INFO | 「换一批 / 加载更多」连点被节流丢弃（2.16.4） | `btn`、`gap_ms` | `btn` `refresh` = 换一批 / `more` = 加载更多；`gap_ms` 距上次点击多少毫秒（<600 才算连点）。记它的意义：点了 5 下只发 1 次请求时，日志能自证没丢请求 |
+| `dl.retry` | WARN | 判失败后引擎自己退避重试（2.16.4） | `task`、`name`、`after_ms`、`why`、`n`、`done` | `after_ms` 判失败后等了多久才重试（30000）；`why` 哪条规则判的失败（`zero_progress`）；`n` 第几次自动重试（每个任务最多 1 次）；`done` 重试时已下字节 |
 
 > 说明：`d.flowId` 是每次 flow 内日志自动补的（不进 flow 就没有这个 key）；
 > `d.flowName` / `d.costMs` / `d.result` 是结束事件额外补的三个字段。
@@ -1003,14 +1005,14 @@ else if (!started[0]) end(t);     // 只有真的什么都没启动，才当场�
 桶边界 8/16/32/50 是按 60Hz 写的。120Hz 的正常帧间隔是 8.3ms，全部落进 `8-16` 桶，于是日志长这样：
 `<8:0 8-16:585 16-32:4` —— 看起来「没有一帧正常」，实际全是好帧。**这就是「阈值写死」在直方图上的翻版。**
 
-改法：保留你指定的绝对桶（`h8/h8_16/h16_32/h32_50/h50`，兼容老日志），并列新增按预算的相对桶：
+> **现状（2.16.1 起）**：按预算的相对桶 `r1..r5` **已经删掉**。原因是它的区间 (2×,3×] 在 120Hz 上是 17~24ms，
+> 而毫秒桶 `h16_32` 是 17~32ms —— 边界不同却长得像同一件事，日志里会出现「r3:2 但 h16_32:3」这种看着矛盾的数。
+> 现在只留一套：`h8 / h8_16 / h16_32 / h32_50 / h50` 描述形状，`slow`（= 超 2×预算的帧数，
+> 恒等于 `h16_32 + h32_50 + h50`）描述「掉了几帧」，`slow_ms` 给出本窗口的动态门槛，三者由同一份 dt 一次判完。
+> 120Hz 上「正常」要看 `h8`（≤8ms）+ `h8_16`（9~16ms）两桶一起看，别再单独看 `h8`。
 
-```
-frame.histogram  r1 (≤1×预算) / r2 (1-2×) / r3 (2-3×) / r4 (3-6×) / r5 (>6×)
-                 + fg_ms / span_ms / partial / h8..h50（绝对桶）
-```
-
-120Hz 上 `r1` 是「正常」、`r2` 是「掉了 1 帧」，60Hz 上同样这两桶含义一致 —— 这才叫「按刷新率动态」。
+**2.16.4 起还有一条门槛**：全绿的窗口（`slow=0`、`frozen=0`、最差帧 <33ms、非残缺窗）不再每 5 秒落盘，
+最多每 30 秒留一条快照。静置 1 分钟应该只剩 2 条左右；一旦真出现慢帧，当窗口立刻落盘。
 
 ### 五、顺带：`actual_hz:73.5999984741211`
 
@@ -1042,7 +1044,7 @@ frame.histogram  r1 (≤1×预算) / r2 (1-2×) / r3 (2-3×) / r4 (3-6×) / r5 (
 | `render.thread` | PERF | 每 5 秒 | `draw_ms`、`main_ms`、`gpu_ms`、`max_ms`、`who` |
 | `scroll.jank` | PERF | 一次滚动停下 | `page`、`distance_px`、`frames`、`slow`、`worst_ms` |
 | `input.latency` | PERF | 有触摸的那一帧 | `down_to_draw_ms`、`dispatch_ms`、`handler_ms` |
-| `app.ready` | PERF | 首帧提交后一条 | `app_ms`、`act_ms`、`first_frame_ms` |
+| `app.ready` | PERF | 首帧提交后一条（**每个进程只一条**，转屏/重建不再刷） | `process_ms`、`app_ms`、`act_ms`、`inflate_ms`、`layout_ms`、`first_frame_ms`、`sum_ms`、`cold` | 五段首尾相接：`process_ms` 进程→App.onCreate 入口；`app_ms` App.onCreate 本体（2.16.4 起不含进程段）；`act_ms` onCreate 入口→setContentView 前；`inflate_ms` setContentView 本体；`first_frame_ms` 进程→首帧 vsync；`layout_ms` 首帧 vsync→第二帧 vsync（首帧的 measure/layout/draw）；`sum_ms`=前四段之和，用来对账 |
 | `mem.sample` | PERF | 60 秒 | `java_kb`、`native_kb`、`pss_mb`、`trim` |
 | `pool.state` | PERF | 10 秒（下载中） | `jobs`、`alive`、`conns`、`running`、`queued` |
 | `log.health` | PERF | 5 分钟 | `queue`、`dropped`、`files`、`kb` |
@@ -1370,3 +1372,61 @@ flowId：ce087b-7（这一次操作的编号，搜它就能看到这次操作的
 4. **只埋关键节点**：一次搜索一条 start/end、一次下载一条 start/end，别给每个函数都加。
 5. **敏感信息**：脱敏统一由 `log/Redact` 做，但调用方也不要主动把密码、Cookie、完整 URL 的 query 拼进 `msg` 或 `d`。
 6. **线程**：`Track.*` 只允许主线程调用（要读 View / Activity）；下载线程里直接用 `Logx.eventWarn`。
+
+---
+
+## 二之十九、2.16.4：去重口径、三个时长、自动重试、启动五段、日志门槛
+
+这版是「体检报告阶段1（P0）」，只改实现与口径，**公共字段没动**（`t/ms/v/vc/s/n/cat/lvl/ev/msg/th/pg/d` 原样）。
+
+### 1. `dl.dup` 的去重口径变了
+
+以前只比「源地址」，同一个文件从两条镜像点进来会有两个不同 URL → 建两个任务、下两遍。
+现在先比 `repo + name`（都小写），再退回比 URL：
+
+```
+dl.dup  why:same-repo-name  key:bgz2730/xunliu-downloader|迅流下载.apk
+dl.dup  why:same-source     key:url
+```
+
+看 `why` 就知道这次是「同仓库同文件名」还是「同一个 URL」被判成同一份文件。
+
+### 2. 下载里有三个「多久」，以前两个都叫 elapsed_ms
+
+| 字段 | 出现在 | 含义 |
+| --- | --- | --- |
+| `stall` / `conn_ms` | `dl.stall` | 这条**连接**多久没收到新字节（换连接就重算） |
+| `line_ms` | `dl.stall`（换线路那条） | 这条**线路**连续零进展多久（同线路重连不重置，判「换镜像」用它） |
+| `task_ms` | `dl.stall` / `dl.hop` | 任务总时长，和 `dl.hop` 的 `elapsed_ms` 同一起点 |
+
+恒等式：`stall ≤ conn_ms ≤ task_ms`。看到 `stall` 比 `task_ms` 大，就是又踩了历史上那个「按任务累计」的坑。
+
+### 3. `dl.retry`：失败后引擎自己再试一次
+
+`dl.fail` 现在带 `retryable:true`（60 秒零进展那种）。30 秒后如果任务仍是失败、且没被用户动过，
+引擎自动再跑一次并记 `dl.retry`（`n:1`、`after_ms:30000`、`why:zero_progress`）。
+每个任务最多自动重试一次 —— 再多就该用户自己决定换时间/换线路了。
+
+### 4. `app.ready` 五段（口径有变，注意）
+
+```
+process_ms  →  app_ms  →  act_ms  →  inflate_ms  →  first_frame_ms
+                                      └─ layout_ms：首帧 vsync → 第二帧 vsync（首帧自己的 measure/layout/draw）
+```
+
+- `app_ms` **不再包含进程段**（以前 `app_ms = APP_READY_AT - T0` 是个合并值），进程段单独给 `process_ms`；
+- `sum_ms` = 前四段之和，和 `first_frame_ms` 的差值就是「建完 View 树到第一帧」的排队时间；
+- 每个进程只落一条：转屏、Activity 重建都不会再刷。
+
+### 5. 级别修正（不改字段，只改 lvl）
+
+| 事件 | 以前 | 现在 | 为什么 |
+| --- | --- | --- | --- |
+| `frame.histogram` | WARN（默认） | INFO | 它是形状快照，不是告警；告警由 `jank.window` / `frame.stall` 出 |
+| `task.*`（>300ms） | WARN | INFO | 多数是等网络，不代表卡 UI；真卡有 `main.msg` |
+| `mem.sample` | WARN | INFO | 周期采样 |
+| `render.thread` | WARN | INFO | 每 5 秒一条的常态汇总 |
+| `pool.state` | WARN | INFO | 下载中的池水位 |
+| `page.open` | INFO（每次进页面） | 只有 >400ms 才有一条（PERF） | 和 `page.enter` 重复；慢页面仍单独冒头 |
+
+> 约定补充：`Logx.perf(ev, msg, d)` 不带级别的重载**默认就是 WARN**，正常流水请一定用 `Logx.perf(Logx.INFO, …)`。

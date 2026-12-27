@@ -107,6 +107,19 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private String currentCat = "全部";
     private boolean loadingStore = false;
     private View repoSkeleton;
+
+    /** 骨架延迟显示的时长（2.16.4）：200ms 内数据回来就一次都不显示。 */
+    private static final long SKELETON_DELAY_MS = 200;
+
+    /** 「换一批 / 加载更多」连点节流间隔（2.16.4）。 */
+    private static final long TAP_GAP_MS = 600;
+
+    private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable skeletonRunnable;      // 还没到点的骨架显示任务（null = 没有）
+    private long lastStoreTapAt = 0;        // 上次点「换一批/加载更多」的 uptime（毫秒）
+
+    /** 本批已经「要不到新东西」了（2.16.4）：滑到底不再反复发请求，换一批时复位。 */
+    private boolean recExhausted = false;
     private boolean pullActive = false;
     private int reqSeq = 0;
     private ScrollView scroll;
@@ -114,6 +127,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        long actStart = android.os.SystemClock.uptimeMillis();   // 启动分解：act_ms / inflate_ms 的起点
         super.onCreate(savedInstanceState);
         Prefs.apply(this);
         Anim.ON = Prefs.animOn(this);
@@ -132,20 +146,34 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         } catch (Throwable ignored) {
         }
 
-        long actStart = android.os.SystemClock.uptimeMillis();
+        // 启动分解（2.16.4）：act_ms / inflate_ms 分开量，再连等两帧拿 layout_ms。
+        // 为什么两个回调：Choreographer 的回调在**这一帧开始之前**触发，所以第一个回调只知道
+        // 「首帧要画了」，第一个回调里再排一个，才能落到「首帧已经画完」的时刻 —— 差值就是
+        // 首帧的 measure + layout + draw。
+        final long actPreMs = android.os.SystemClock.uptimeMillis() - actStart;
+        final long inflStart = android.os.SystemClock.uptimeMillis();
         setContentView(R.layout.activity_main);
-        // 启动分解（2.16.0）：等到第一帧真的提交，再一次性把三段耗时落盘。
-        // 用 Choreographer 而不是 post()：post 只保证「排到队列里」，第一帧要等 vsync 才算画出来。
+        final long inflateMs = android.os.SystemClock.uptimeMillis() - inflStart;
         try {
-            long actMs = android.os.SystemClock.uptimeMillis() - actStart;
-            final long appMs = (App.APP_READY_AT > 0 ? App.APP_READY_AT - App.T0 : -1);
-            final long act = actMs;
+            final long processMs = App.APP_ONCREATE_START > 0 ? App.APP_ONCREATE_START - App.T0 : -1;
+            final long appMs = (App.APP_READY_AT > 0 && App.APP_ONCREATE_START > 0)
+                    ? App.APP_READY_AT - App.APP_ONCREATE_START : -1;
             android.view.Choreographer.getInstance().postFrameCallback(
                     new android.view.Choreographer.FrameCallback() {
                         @Override
                         public void doFrame(long frameTimeNanos) {
-                            long now = android.os.SystemClock.uptimeMillis();
-                            com.xunliu.downloader.log.Track.appReady(appMs, act, now - App.T0);
+                            final long firstMs = android.os.SystemClock.uptimeMillis() - App.T0;
+                            final long t1 = System.nanoTime();
+                            android.view.Choreographer.getInstance().postFrameCallback(
+                                    new android.view.Choreographer.FrameCallback() {
+                                        @Override
+                                        public void doFrame(long f2) {
+                                            // 首帧 vsync → 第二帧 vsync：首帧自己的布局+绘制花掉的时间
+                                            long layoutMs = (System.nanoTime() - t1) / 1000000L;
+                                            com.xunliu.downloader.log.Track.appReady(
+                                                    processMs, appMs, actPreMs, inflateMs, firstMs, layoutMs);
+                                        }
+                                    });
                         }
                     });
         } catch (Throwable ignored) {
@@ -159,8 +187,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Ui.bars(this, Prefs.dark(this));
         // 会流动的极光底（跟着主题换色），替换掉 XML 里那张静态图
         Backdrop.install(this);
-        // 120Hz 机型：不锁 60 帧
-        Ui.highRefresh(this);
+        // 120Hz 机型：**不再**在这里调 Ui.highRefresh()。
+        // 2.16.4 修的是「同一个窗口被两次 setAttributes」：上面 DisplayWatch.requestHighFrameRate
+        // 已经用 preferredDisplayModeId 设过一遍（还记了 fps.request），这里再用
+        // preferredRefreshRate 覆盖一次，等于后一次把前一次的选择顶掉，日志里的 requested_hz
+        // 也就不是最终生效的值。高刷只留一个入口，见 Ui.highRefresh 的注释。
 
         TextView ver = findViewById(R.id.verChip);
         if (ver != null) {
@@ -264,11 +295,28 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void showSkeleton(boolean on) {
         if (repoSkeleton == null) return;
         if (on) {
-            if (shownRepos.isEmpty() && repoSkeleton.getVisibility() != View.VISIBLE) {
-                repoSkeleton.setVisibility(View.VISIBLE);
+            if (!shownRepos.isEmpty()) return;                     // 有旧内容就不铺骨架（stale-while-revalidate）
+            if (repoSkeleton.getVisibility() == View.VISIBLE) return;
+            if (skeletonRunnable != null) return;                  // 已经在等了，别叠第二个
+            // 2.16.4：延迟 200ms 再显示。网络快的时候请求在这 200ms 里就回来了，
+            // 骨架一次都不会出现；以前是立刻显示，于是「快网也闪一下浅色骨架」。
+            skeletonRunnable = new Runnable() {
+                @Override
+                public void run() {
+                    skeletonRunnable = null;
+                    if (repoSkeleton == null) return;
+                    if (!shownRepos.isEmpty()) return;              // 等的时候数据已经到了
+                    if (repoSkeleton.getVisibility() != View.VISIBLE) repoSkeleton.setVisibility(View.VISIBLE);
+                }
+            };
+            uiHandler.postDelayed(skeletonRunnable, SKELETON_DELAY_MS);
+        } else {
+            // 关掉时先撤掉还没到点的显示任务，否则「数据已到」之后骨架还会跳出来一下
+            if (skeletonRunnable != null) {
+                uiHandler.removeCallbacks(skeletonRunnable);
+                skeletonRunnable = null;
             }
-        } else if (repoSkeleton.getVisibility() == View.VISIBLE) {
-            repoSkeleton.setVisibility(View.GONE);
+            if (repoSkeleton.getVisibility() == View.VISIBLE) repoSkeleton.setVisibility(View.GONE);
         }
     }
 
@@ -683,6 +731,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         btnMore.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (storeTapTooFast("more")) return;   // 2.16.4：连点只发一次请求
                 // 「加载更多」= 接下一页（不换一批、不闪骨架、已上屏的卡片原地不动）
                 loadRecommend(false);
             }
@@ -691,6 +740,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         findViewById(R.id.btnRefresh).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (storeTapTooFast("refresh")) return;   // 2.16.4：连点 5 下只发第 1 次
                 searchInput.setText("");
                 searchInput.clearFocus();
                 loadRecommend(true);
@@ -939,6 +989,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             recPage = Classifier.randomPage();
             recRetry = 0;
             recFill = 0;
+            recExhausted = false;      // 换一批：候选池重新开始，滑到底可以继续要
             if (!silent) {
                 storeLabel.setText(cat.equals("全部") ? "随机推荐" : cat);
                 // 关键改动（2.16.3）：换一批不再「先清空、再铺骨架」。
@@ -994,6 +1045,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         return;
                     }
                     storeHint.setText("这个分类暂时没抽到资源，下拉一下再试");
+                    recExhausted = true;
                     failPull("没抽到资源，再试一次");
                     return;
                 }
@@ -1027,6 +1079,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     return;
                 }
                 showRepos(reset);
+                // 2.16.4：这一页一条新的都没加进来（全是重复/被过滤）→ 标记「要不到新东西」，
+                // 滑到底时不再反复请求同一批（否则 onNearBottom 会一直重试、日志里一串空请求）
+                if (!reset && added == 0) recExhausted = true;
                 // 数量以「页面上真正摆出来多少条」为准，绝不再说比看到的更多
                 final int shown = shownRepos.size();
                 logBatch(size, shown);
@@ -1294,11 +1349,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             public void onResult(List<Repo> data, String error) {
                 if (myReq != reqSeq) return;
                 loadingStore = false;
+                int addedHere = 0;
                 if (data != null) {
                     for (Repo r : data) {
                         if (r.fullName == null || !seen.add(r.fullName) || alreadyHave(r)) continue;
                         if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
                         repos.add(r);
+                        addedHere++;
                         if (repos.size() >= REC_MAX) break;
                     }
                 }
@@ -1313,6 +1370,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     return;
                 }
                 showRepos(replaceAll);
+                if (!replaceAll && addedHere == 0) recExhausted = true;   // 补了也没有新东西，别再要了
                 final int shown = shownRepos.size();
                 logBatch(data == null ? 0 : data.size(), shown);
                 storeHint.setText((cat.equals("全部") ? "随机推荐" : cat)
@@ -1345,10 +1403,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /** 把 repos 分批灌进 shownRepos，只渲染看得见的那一段。 */
     private void showRepos(boolean reset) {
         if (reset) {
-            shownRepos.clear();
-            int to = Math.min(repos.size(), SHOW_CHUNK);
-            shownRepos.addAll(repos.subList(0, to));
-            storeAdapter.notifyDataSetChanged();
+            // 2.16.4：换一批不再 notifyDataSetChanged 整表重绑。
+            // 旧写法会把每一行都重新 inflate 一遍 → 滚动位置跳、掉帧、卡片闪。
+            // 现在用 DiffUtil 算最小更新（id = fullName），只动真正变了的行，剩下的原地不动。
+            java.util.List<Repo> next = new java.util.ArrayList<>(
+                    repos.subList(0, Math.min(repos.size(), SHOW_CHUNK)));
+            applyDiff(shownRepos, next);
             return;
         }
         int from = shownRepos.size();
@@ -1358,9 +1418,98 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         storeAdapter.notifyItemRangeInserted(from, to - from);
     }
 
-    /** 滚动到底：先把已拿到的继续铺出来，铺完了就再去 GitHub 拉新的一页。 */
+    /**
+     * 就地替换 list（old 会被改成 next 的内容），并按 DiffUtil 的结果发出最小更新。
+     *
+     * <p>为什么 identity 用 fullName：同一个仓库在一批里唯一，用它当 key 才能把
+     * 「同一张卡片换了个位置」识别成 move，而不是 remove+insert（那会重新绑两次）。
+     */
+    private void applyDiff(java.util.List<Repo> old, final java.util.List<Repo> next) {
+        final java.util.List<Repo> before = new java.util.ArrayList<>(old);
+        androidx.recyclerview.widget.DiffUtil.DiffResult result =
+                androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                        new androidx.recyclerview.widget.DiffUtil.Callback() {
+                            @Override
+                            public int getOldListSize() {
+                                return before.size();
+                            }
+
+                            @Override
+                            public int getNewListSize() {
+                                return next.size();
+                            }
+
+                            @Override
+                            public boolean areItemsTheSame(int a, int b) {
+                                Repo x = before.get(a);
+                                Repo y = next.get(b);
+                                String kx = x == null || x.fullName == null ? "" : x.fullName;
+                                String ky = y == null || y.fullName == null ? "" : y.fullName;
+                                return kx.equals(ky);
+                            }
+
+                            @Override
+                            public boolean areContentsTheSame(int a, int b) {
+                                return sameRepoRow(before.get(a), next.get(b));
+                            }
+                        }, true);
+        old.clear();
+        old.addAll(next);
+        try {
+            result.dispatchUpdatesTo(storeAdapter);
+        } catch (Throwable t) {
+            storeAdapter.notifyDataSetChanged();     // 兜底：diff 出错也不能让列表停在旧内容上
+        }
+    }
+
+    /** 两张卡片看起来是不是一模一样（决定 DiffUtil 要不要重绑这一行）。 */
+    private static boolean sameRepoRow(Repo x, Repo y) {
+        if (x == null || y == null) return x == y;
+        return eqStr(x.fullName, y.fullName) && eqStr(x.name, y.name) && eqStr(x.desc, y.desc)
+                && eqStr(x.owner, y.owner) && eqStr(x.category, y.category)
+                && x.stars == y.stars && x.todayStars == y.todayStars;
+    }
+
+    private static boolean eqStr(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    /**
+     * 连点节流（2.16.4）：600ms 内重复点「换一批 / 加载更多」直接丢掉。
+     *
+     * <p>为什么不加「同 label 300ms 去重」那种全局点击数去重：用户连点就是在压测，
+     * 这里只是不让每次点击都变成一次 GitHub 请求（匿名额度 10 次/分钟，连点 5 下就打掉一半）。
+     * 被丢掉的那次照样留一条 store.throttle，日志里能看出「点了 5 下、只发了 1 次」。
+     */
+    private boolean storeTapTooFast(String btn) {
+        long now = android.os.SystemClock.uptimeMillis();
+        long gap = now - lastStoreTapAt;
+        if (lastStoreTapAt > 0 && gap < TAP_GAP_MS) {
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("btn", btn);          // refresh = 换一批；more = 加载更多
+                d.put("gap_ms", gap);       // 距上次点击多少毫秒（恒 < 600）
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.UX,
+                        com.xunliu.downloader.log.LogEvents.STORE_THROTTLE,
+                        "连点太快，这次不发请求（" + gap + "ms）", d);
+            } catch (Throwable ignored) {
+            }
+            return true;
+        }
+        lastStoreTapAt = now;
+        return false;
+    }
+
+    /** 滚动到底：已拿到的都铺完了，就再去 GitHub 要下一页（不再是空实现）。 */
     private void onNearBottom() {
-        // 推荐固定 5 个，不再无限追加载；滑到底想要新的就下拉或点「换一批」
+        if (loadingStore || "热门仓库".equals(currentCat)) return;
+        if (shownRepos.size() >= repos.size()) {
+            // 本地已经全铺完了：还有额度就去拿新的一页，拿不到就到此为止
+            if (repos.size() < REC_MAX && !recExhausted) loadRecommend(false);
+            return;
+        }
+        // 本地还有没铺的：先铺出来（不请求网络）
+        showRepos(false);
     }
 
     // ------------------------------------------------------------ 下拉刷新

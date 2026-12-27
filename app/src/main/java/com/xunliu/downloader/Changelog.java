@@ -8,7 +8,25 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.16.3（本版）\n"
+"v2.16.4（本版）\n"
+                    + "· 这版是「体检报告里的阶段1（P0）」：首页换一批的残留闪动、下载去重与计时口径、启动重复事件与分段、日志噪声。不改架构、不改日志公共字段。\n"
+                    + "· 问题1 首页换一批还有三处残留：\n"
+                    + "    · 骨架没有延迟：数据 200ms 内就回来也先闪一下浅色骨架。改法：showSkeleton 延迟 200ms 才显示，数据到了就 removeCallbacks 撤掉（快网一次都不显示）。\n"
+                    + "    · 换一批用 notifyDataSetChanged 整表重绑 → 滚动位置跳、行闪。改法：DiffUtil（id = 仓库全名）算最小更新，只动真正变了的行；失败时兜底回 notifyDataSetChanged。\n"
+                    + "    · 连点 5 次 = 5 个 GitHub 请求（匿名额度 10 次/分钟）。改法：换一批/加载更多 600ms 节流，被丢弃的点击记一条 store.throttle。\n"
+                    + "    · 候选池只有第 1~8 页随机，放宽到 1~12 页（同一分类里重复抽到同一批仓库的概率下降，去重后能上屏的更多）。\n"
+                    + "· 问题2 下载去重只看 URL：同一个文件从两条镜像、两个版本页点进来会各建一个任务、下两遍。改法：去重键改成「仓库 + 文件名」（repo|name 小写），URL 相同仍算同一个（老任务兜底）；dl.dup 的 why 现在是 same-repo-name / same-source，并带 key 说明命中的是哪一种。\n"
+                    + "· 问题3 下载的两个时长看着自相矛盾：dl.hop 的 elapsed_ms 是「任务总时长」，dl.stall 的 elapsed_ms 是「这条连接开了多久」，名字一样量纲不同。改法：dl.stall 补齐 conn_ms（= elapsed_ms，名字说清）和 task_ms（任务总时长，与 dl.hop 同起点），dl.hop 把重复的 ms 字段换成 task_ms。\n"
+                    + "· 问题4 失败之后只能等用户手动点「重试」。改法：判失败（60 秒零进展）时 dl.fail 带 retryable:true，并安排一次自动重试（30 秒后，任务仍是失败且没人动过才动手，每个任务只自动重试一次），重试记一条 dl.retry。顺带删掉换线分支里 meta 取两次、m[2] 计数没人读的死代码。\n"
+                    + "· 问题5 启动：同一个窗口被两次设置高刷 —— DisplayWatch.requestHighFrameRate 用 preferredDisplayModeId 设过一次（还记了 fps.request），Ui.highRefresh 又用 preferredRefreshRate 覆盖一次，日志里的 requested_hz 不是最终生效值。改法：删掉 MainActivity 里的 Ui.highRefresh 调用，高刷只留 DisplayWatch 一个入口。\n"
+                    + "· 问题6 启动分解只有三段（App / Activity / 首帧），inflate 和 measure 混在一起。改法：app.ready 拆成 process_ms / app_ms / act_ms / inflate_ms / layout_ms / first_frame_ms 六项 + sum_ms 对账，并加一次性 guard（转屏重建不再刷一条）。注意口径变化：app_ms 现在只算 Application.onCreate 本体，进程段单独给 process_ms。\n"
+                    + "· 问题7 日志噪声：\n"
+                    + "    · frame.histogram 以前每 5 秒无条件一条，120Hz 静置一小时约 700 条全绿。改法：只有 slow>0 / frozen>0 / 最差帧≥33ms / 残缺窗才落盘，全绿窗口每 30 秒留一条快照，级别降到 INFO。\n"
+                    + "    · perf() 不传级别时默认 WARN，于是「task.xxx 耗时 320ms」「内存采样」「render.thread」「池水位」这些正常流水都冒黄。改法：这几处显式传 INFO；真告警（帧卡、jank.window、fps.drop、滚动卡、慢页面、ANR 嫌疑）继续走 WARN/ERROR。\n"
+                    + "    · 一次进页面会落两条同样的信息（page.open + page.enter）。改法：删掉无条件的 page.open，慢页面（>400ms）仍留一条 page.open（PERF）。\n"
+                    + "· 验证：连点「换一批」5 次只发 1 次请求且无黑块/无滚动跳动；store.batch 的 shown 稳定 ≥6；同一文件两条镜像只出现 1 个任务 + 1 条 dl.dup(key:repo|name)；拔网 60 秒后 dl.stall 的 conn_ms ≤ task_ms；冷启只有一条 app.ready 且六项之和等于 sum_ms；静置 1 分钟 frame.histogram 从 12 条降到 2 条。\n",
+
+"v2.16.3\n"
                     + "· 这版只修「首页随机推荐」：浅色主题下换一批闪出 3 个深灰/黑色圆角块、推荐长期只有 3 条。\n"
                     + "· 问题1 黑块先定位：它不是图片占位、也不是卡片背景，就是骨架屏 SkeletonView（正好 3 行、93dp 高、22dp 圆角）。\n"
                     + "    · 原因一：骨架底色是「5% 透明的深色 #0B1220」，只要 alpha 在别处被抬高一次（旧代码 setAlpha(200)→setAlpha(255) 就把深色底当成不透明色用了），整块立刻变近黑；\n"

@@ -95,6 +95,15 @@ public class DownloadEngine {
     private static final long HOP_GRACE_MS = 5000;
     /** 跨线路累计零进展到这个时长就判失败（毫秒）。见 Job.deadSince 的注释。 */
     private static final long ZERO_FAIL_MS = 60000;
+
+    /** 判失败后多久自动重试一次（毫秒）。见 scheduleRetry。 */
+    private static final long AUTO_RETRY_MS = 30000;
+
+    /** 每个任务最多自动重试几次（只做一次：再多就该用户自己决定换线路/换时间了）。 */
+    private static final int MAX_AUTO_RETRY = 1;
+
+    /** taskId → 已经自动重试过几次（只在主线程读写）。 */
+    private final java.util.HashMap<String, Integer> autoRetried = new java.util.HashMap<>();
     /**
      * 同一时刻最多几条下载在跑（2.10.0 起固定 1）。
      *
@@ -253,7 +262,8 @@ public class DownloadEngine {
             d.put("done", done);                              // 已下完
             d.put("error", error);                            // 失败
             d.put("tick_on", tickerOn);                       // ticker 是否还在跑
-            com.xunliu.downloader.log.Logx.perf(com.xunliu.downloader.log.LogEvents.POOL_STATE,
+            com.xunliu.downloader.log.Logx.perf(com.xunliu.downloader.log.Logx.INFO,
+                    com.xunliu.downloader.log.LogEvents.POOL_STATE,
                     "池水位：Job " + d.opt("jobs") + "/活 " + alive + " · 连接 " + conns
                             + " · 跑 " + running + " 排 " + queued + " 暂停 " + paused, d);
         } catch (Throwable ignored) {
@@ -339,6 +349,12 @@ public class DownloadEngine {
 
     private Boolean netWatched = null;
 
+    /**
+     * 上一次 {@link #findActive} 命中的依据（same-repo-name / same-source），只给 dl.dup 的 why 用。
+     * findActive 与 addTask 都在主线程调用，不需要同步。
+     */
+    private String dupWhy = "";
+
     /** 网络回来时，把因为断网停在「没有网络」的任务自动接上。 */
     private void watchNetwork() {
         if (netWatched != null) return;
@@ -389,10 +405,15 @@ public class DownloadEngine {
     /** repoFull：这条下载属于哪个仓库（owner/repo），装配时直接记下，装完就能精确回填「本机已安装」。 */
     public Task addTask(String input, String repoFull) {
         String url = normalize(input);
+        String newName = nameFromUrl(url);
         // 问题1（2.10.0）：同一文件已经有任务在跑/暂停着 → 直接复用，不再新建第二个。
         // 20:38 那次 928ff09023 和 4208c25002 同时下同一份 zip，36 秒重叠、互抢带宽，
         // 两个 task 各切 3 次镜像才勉强下完（86s / 31s），而单任务能到 3.5 MB/s。
-        Task dup = findActive(url);
+        // 2.16.4：去重口径从「同 URL」扩到「同仓库 + 同文件名」（见 findActive）——
+        // 同一个文件从两条镜像、两个版本页点进来，URL 根本不一样，旧口径会建两个任务下两遍。
+        String key = dedupeKey(repoFull, newName);
+        dupWhy = "";
+        Task dup = findActive(key, url);
         if (dup != null) {
             org.json.JSONObject dd = new org.json.JSONObject();
             try {
@@ -403,7 +424,10 @@ public class DownloadEngine {
                 dd.put("size", dup.size);                                  // 文件总大小，字节
                 dd.put("pct", dup.size > 0 ? (int) (dup.done * 100 / dup.size) : 0);  // 百分比
                 dd.put("repo", dup.repo == null ? "" : dup.repo);           // 属于哪个仓库
-                dd.put("why", "same-source");                              // 去重依据：同源地址
+                // why：这次是按什么判成「同一个文件」的（same-repo-name = 同仓库同文件名，same-source = 同源地址）
+                // 2.16.4 新增 same-repo-name：两条镜像 URL 不同但仓库+文件名相同，也算同一份
+                dd.put("why", dupWhy.isEmpty() ? "same-source" : dupWhy);
+                dd.put("key", key.isEmpty() ? "url" : key);                 // 命中的去重键（repo|name 或 url）
             } catch (Throwable ignored) {
             }
             com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.UX,
@@ -418,7 +442,7 @@ public class DownloadEngine {
         t.repo = repoFull == null ? "" : repoFull;
         t.url = ghProxy ? proxied(url) : url;
         t.createdAt = System.currentTimeMillis();
-        t.name = nameFromUrl(url);
+        t.name = newName;
         t.dir = downloadDir().getAbsolutePath();
         t.path = new File(downloadDir(), uniqueName(t.name, t.id)).getAbsolutePath();
         tasks.add(0, t);
@@ -440,23 +464,47 @@ public class DownloadEngine {
     /**
      * 找「同一文件、还没下完」的已有任务（去重用）。
      *
-     * 判据（三项都要满足）：① 同一个源地址（已经是 normalize 过的）② 同一个下载目录 ③ 状态不是 DONE。
+     * 判据（命中任一即可，另加两个硬条件：同一个下载目录、状态不是 DONE）：
+     * <br>① **repo + name 相同**（2.16.4 新增）：同一个仓库的同一个文件名，不管是从哪条镜像、
+     *        哪个版本页点进来的，都是同一份文件 —— 旧口径只比 URL，两条镜像就会各建一个任务；
+     * <br>② 源地址完全相同（repo 为空的老任务只能靠这条）。
+     *
      * 为什么不合并 DONE：下完的文件用户可能想再下一份（比如换了镜像想重试），那是新任务。
      * 为什么还比目录：同一个 URL 下到不同目录（比如用户改了下载目录）是两份东西，不该复用。
      *
+     * 命中时把依据写进 {@link #dupWhy}（same-repo-name / same-source），dl.dup 的 why 直接用。
      * 线程：主线程调用（addTask 的调用方都在主线程）；只读内存里的 tasks。
      */
-    private Task findActive(String url) {
+    private Task findActive(String key, String url) {
         String dir = downloadDir().getAbsolutePath();
         for (Task t : tasks) {
             if (t == null || t.status == Task.DONE) continue;
-            String src = t.sourceUrl == null ? "" : t.sourceUrl.trim();
-            if (!url.equals(src)) continue;
             String td = t.dir == null ? "" : t.dir.trim();
             if (!td.isEmpty() && !td.equals(dir)) continue;
-            return t;
+            String src = t.sourceUrl == null ? "" : t.sourceUrl.trim();
+            // ① 同仓库同文件名（key 为空说明这个任务没有仓库信息，退化成只比 URL）
+            if (!key.isEmpty() && key.equals(dedupeKey(t.repo, t.name))) {
+                dupWhy = "same-repo-name";
+                return t;
+            }
+            // ② 同源地址（兜底：老任务、没有仓库信息的任务）
+            if (url.equals(src)) {
+                dupWhy = "same-source";
+                return t;
+            }
         }
         return null;
+    }
+
+    /**
+     * 去重键：仓库（owner/repo）+ 文件名，都小写去空格。
+     * 任一侧为空就返回空串 —— 调用方会退化成「只比 URL」的老口径，不会误合并。
+     */
+    private static String dedupeKey(String repo, String name) {
+        String r = repo == null ? "" : repo.trim().toLowerCase(java.util.Locale.ROOT);
+        String n = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+        if (r.isEmpty() || n.isEmpty()) return "";
+        return r + "|" + n;
     }
 
     /** 现在是不是接在 Wi-Fi / 有线网络上。 */
@@ -949,6 +997,7 @@ public class DownloadEngine {
                 t.status = Task.ERROR;
                 t.error = "连续 " + (ZERO_FAIL_MS / 1000) + " 秒没收到任何数据（已换 " + hops + " 条线路）";
                 abort = true;
+                long[] tm = meta.get(t.id);       // 任务起点，只为了算 task_ms（和 dl.hop 的 elapsed_ms 同起点）
                 for (HttpURLConnection c : conns) {
                     try {
                         c.disconnect();
@@ -961,14 +1010,18 @@ public class DownloadEngine {
                     d.put("done", t.done);                  // 已下字节
                     d.put("size", t.size);                  // 总大小
                     d.put("zero_ms", now - deadSince);      // 跨线路累计零进展多久（毫秒）
-                    d.put("hops", hops);                    // 换过几条线路
+                    d.put("hops", hops);                    // 本次一共换了几次线路（本 Job 的计数）
                     d.put("host", hostOf(t.url));           // 最后卡在哪个线路
                     d.put("flowId", flow.id);               // 属于哪次下载
+                    d.put("task_ms", tm == null ? -1 : now - tm[0]);  // 任务总时长（毫秒），和 dl.hop 同起点
+                    d.put("retryable", true);               // true = 这种失败重试有意义（界面给「重试」，引擎也会自动重试一次）
                     com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
                             com.xunliu.downloader.log.LogEvents.DL_FAIL,
                             "累计零进展 " + ((now - deadSince) / 1000) + " 秒，判失败 · " + t.name, d);
                 } catch (Throwable ignored) {
                 }
+                // 30 秒后自动重试一次（用户没点也没关系；点了/删了就不动它）
+                scheduleRetry(t, "zero_progress");
                 return;
             }
             final long grace = hopFresh ? HOP_GRACE_MS : NEW_CONN_GRACE_MS;
@@ -990,7 +1043,14 @@ public class DownloadEngine {
                     d.put("done", t.done);                   // 已下字节（这条连接一个字节都没加）
                     d.put("size", t.size);                   // 文件总大小，字节
                     d.put("host", hostOf(t.url));            // 卡住的这条线路
-                    d.put("elapsed_ms", now - connAt);       // 这条连接开了多久（毫秒）
+                    // 三个时长同屏给出，量纲一次说清（2.16.4）：
+                    //   conn_ms  = 这条连接开了多久（= elapsed_ms，历史字段保留）
+                    //   line_ms  = 这条**线路**连续零进展多久（不因重连重置，判定用的就是它）
+                    //   task_ms  = 这次下载一共跑了多久（与 dl.hop 的 elapsed_ms 同一起点，conn_ms 一定 ≤ 它）
+                    long[] tm = meta.get(t.id);
+                    d.put("elapsed_ms", now - connAt);       // 这条连接开了多久（毫秒；= conn_ms）
+                    d.put("conn_ms", now - connAt);          // 同上，名字更直白（2.16.4）
+                    d.put("task_ms", tm == null ? -1 : now - tm[0]);  // 任务总时长，毫秒（-1 = 还没记起点）
                     d.put("line_ms", now - lineAt);          // 这条**线路**连续零进展多久（不因重连重置，判定用的就是它）
                     d.put("reconn", sameLineRetry);          // 这条线路上已经重连过几次
                     d.put("zero_progress", true);            // true = 这条连接一点进展都没有
@@ -1222,9 +1282,10 @@ public class DownloadEngine {
                         Mirrors.markBad(app, t.url);
                         // 当前线路挂了，自动换下一条镜像（最后一条是直连）
                         if (lineIdx + 1 < lines.size()) {
-                            long[] m = meta.get(t.id);
-                            if (m != null) m[2] = m[2] + 1;
+                            // 2.16.4：原来这里 meta.get 取了两次（纯粹冗余），合并成一次；
+                            // meta[2] 是「本次下载换过几次线路」，dl.ok / dl.hop / dl.fail 的 hops 都读它，保留计数。
                             long[] mm = meta.get(t.id);
+                            if (mm != null) mm[2] = mm[2] + 1;
                             long elapsed = mm == null ? 0 : System.currentTimeMillis() - mm[0];
                             // reason 只放「谁触发的换线路」（枚举值），异常原文单独放 detail —— 2.10.0 统一
                             // 以前把异常原文当 reason，于是日志里出现 reason:"Socket closed"，
@@ -2113,12 +2174,55 @@ public class DownloadEngine {
             d.put("done", t.done);
             d.put("size", t.size);
             d.put("hops", m == null ? 0 : m[2]);
-            d.put("ms", m == null ? 0 : System.currentTimeMillis() - m[0]);
+            // task_ms：任务总时长 —— 原来这里另有一个 ms 字段装的是同一个数（历史重复），2.16.4 删掉
+            d.put("task_ms", m == null ? 0 : System.currentTimeMillis() - m[0]);
             d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
             d.put("th", Thread.currentThread().getName());
         } catch (Throwable ignored) {
         }
         return d;
+    }
+
+    /**
+     * 判失败后安排一次自动重试（2.16.4）。
+     *
+     * <p>为什么要它：60 秒零进展判失败时，用户往往已经放下手机了 —— 只给一个「重试」按钮，
+     * 等于「失败之后还得人工回来点一次」。这里让引擎自己退避 30 秒再试一次。
+     *
+     * <p>三条约束：
+     * <br>1) 每个任务只自动重试一次（{@link #MAX_AUTO_RETRY}），不会无限重试烧流量；
+     * <br>2) 到点时如果状态已经不是 ERROR（用户手动重试了、删了、切了线路），就不动它；
+     * <br>3) 重试会新建一个 Job（新 flowId、新线路锚点），日志里用 dl.retry 标出来。
+     */
+    private void scheduleRetry(final Task t, final String why) {
+        try {
+            final Integer n = autoRetried.get(t.id);
+            final int cnt = n == null ? 0 : n;
+            if (cnt >= MAX_AUTO_RETRY) return;
+            autoRetried.put(t.id, cnt + 1);
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (t.status != Task.ERROR) return;      // 用户已经处理过，别抢他的操作
+                        if (!tasks.contains(t)) return;          // 任务被删了（取消/清空）
+                        org.json.JSONObject d = new org.json.JSONObject();
+                        d.put("task", t.id);                     // 任务 id
+                        d.put("name", t.name);                   // 文件名
+                        d.put("after_ms", AUTO_RETRY_MS);        // 判失败后等了多久才重试
+                        d.put("why", why);                       // 哪条规则判的失败（zero_progress …）
+                        d.put("n", cnt + 1);                     // 第几次自动重试
+                        d.put("done", t.done);                   // 重试时已下字节（接着续传）
+                        com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                                com.xunliu.downloader.log.LogEvents.DL_RETRY,
+                                "自动重试（第 " + (cnt + 1) + " 次）· " + t.name, d);
+                        resume(t);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, AUTO_RETRY_MS);
+        } catch (Throwable ignored) {
+        }
     }
 
     private org.json.JSONObject failInfo(Task t, String err) {

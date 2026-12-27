@@ -58,8 +58,15 @@ public final class Classifier {
     }
 
     /** 随机页码，避免每次都刷同一批。 */
+    /**
+     * 随机一页（GitHub 搜索每页 30 条）。
+     *
+     * <p>2.16.4：1~8 → 1~12。页数决定「候选池有多大」：只翻 8 页时，同一分类里
+     * 反复抽到同一批仓库的概率明显更高，去重（seen）之后能上屏的自然就少。
+     * 放宽到 12 页等于候选池扩大 50%，而每页仍然只有一次请求，成本不变。
+     */
     public static int randomPage() {
-        return 1 + (int) (Math.random() * 8);
+        return 1 + (int) (Math.random() * 12);
     }
 
     private static String random(String[] arr) {

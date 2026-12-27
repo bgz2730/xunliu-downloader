@@ -331,15 +331,49 @@ public final class Track {
     }
 
     /** 启动分解（2.16.0）：进程起来 → Activity 起来 → 第一帧画出来，三段各多少毫秒。 */
-    public static void appReady(long appMs, long actMs, long firstFrameMs) {
+    /**
+     * 启动分解（2.16.4 扩到五段）。只在「本次进程的第一个 Activity」落一条 —— 转屏/重建不再重复。
+     *
+     * <p>各段首尾相接，加起来正好是 first_frame_ms（允许 ±2ms 的采样误差），出问题能直接对账：
+     * <pre>
+     *   process_ms   进程起来 → Application.onCreate 入口（类加载、静态初始化、SP 读）
+     *   app_ms       Application.onCreate 本体（日志/崩溃/环境快照/预热线路/root 自检）
+     *   act_ms       MainActivity.onCreate 入口 → 调 setContentView 前（主题、系统栏）
+     *   inflate_ms   setContentView 本体（解析 XML、建 View 树）
+     *   first_frame_ms  进程 → 第一帧 vsync（用户感知的「打开了」）
+     *   layout_ms    第一帧 vsync → 第二帧 vsync（首帧的 measure / layout / draw）
+     * </pre>
+     *
+     * <p>口径变化说明（写进更新说明）：以前 {@code app_ms = APP_READY_AT - T0}，把「进程段」和
+     * 「App 段」混成一个数；现在 app_ms 只算 Application.onCreate 本体，进程段单独给 process_ms。
+     */
+    /** app.ready 只落一次（转屏/Activity 重建会再次走到调用点）。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean READY_ONCE =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    public static void appReady(long processMs, long appMs, long actMs, long inflateMs,
+                                long firstFrameMs, long layoutMs) {
+        if (!READY_ONCE.compareAndSet(false, true)) return;   // 只记一次（Activity 重建不再刷一条）
         try {
             JSONObject d = new JSONObject();
-            d.put("app_ms", appMs);                 // Application.onCreate 耗时（日志/崩溃/预热线路都在这段）
-            d.put("act_ms", actMs);                 // MainActivity.onCreate 到 setContentView 完成
-            d.put("first_frame_ms", firstFrameMs);  // 进程起到第一帧真正提交（用户看到的「打开速度」）
-            d.put("cold", appMs >= 0);              // 是不是本次进程的首个 Activity
+            d.put("process_ms", processMs);        // 进程 → App.onCreate 入口
+            d.put("app_ms", appMs);                // App.onCreate 本体（2.16.4 起不再含进程段）
+            d.put("act_ms", actMs);                // onCreate 入口 → setContentView 前
+            d.put("inflate_ms", inflateMs);        // setContentView 本体
+            d.put("layout_ms", layoutMs);          // 首帧 vsync → 第二帧 vsync（measure/layout/draw）
+            d.put("first_frame_ms", firstFrameMs); // 进程 → 第一帧 vsync（用户感知的打开速度）
+            // 对账用：process + app + act + inflate 应该 ≈ first_frame_ms；差值是「setContentView 完 → 第一帧」的排队时间
+            long sum = 0;
+            if (processMs >= 0) sum += processMs;
+            if (appMs >= 0) sum += appMs;
+            if (actMs >= 0) sum += actMs;
+            if (inflateMs >= 0) sum += inflateMs;
+            d.put("sum_ms", sum);
+            d.put("cold", appMs >= 0);             // 是不是本次进程的首个 Activity
             Logx.event(Logx.PERF, LogEvents.APP_READY,
-                    "启动 " + firstFrameMs + "ms（App " + appMs + " / Activity " + actMs + "）", d);
+                    "启动 " + firstFrameMs + "ms（进程 " + processMs + " / App " + appMs
+                            + " / Activity " + actMs + " / inflate " + inflateMs
+                            + " / 首帧布局 " + layoutMs + "）", d);
         } catch (Throwable ignored) {
         }
     }

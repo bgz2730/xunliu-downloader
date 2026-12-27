@@ -76,7 +76,7 @@ public final class MemWatch implements ComponentCallbacks2 {
             d.put("low", lowMemory());         // 是否被系统回调过低内存
             d.put("trim", trim());             // 最近一次 onTrimMemory 等级（-1 = 没回调过）
             d.put("pss_mb", pssMB());          // 进程实际占用的物理内存（MB）
-            Logx.perf(LogEvents.MEM_SAMPLE, "Java " + (usedKb / 1024) + "MB / Native "
+            Logx.perf(Logx.INFO, LogEvents.MEM_SAMPLE, "Java " + (usedKb / 1024) + "MB / Native "
                     + (nativeKb < 0 ? "?" : (nativeKb / 1024) + "MB") + " / 系统可用 " + availMB() + "MB", d);
         } catch (Throwable ignored) {
         }

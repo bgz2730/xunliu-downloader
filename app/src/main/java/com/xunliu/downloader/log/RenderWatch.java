@@ -180,7 +180,7 @@ public final class RenderWatch {
             String who = "main";
             if (worstGpu >= 0 && worstGpu > worstMain) who = "gpu";
             d.put("who", who);
-            Logx.perf(LogEvents.RENDER_THREAD,
+            Logx.perf(Logx.INFO, LogEvents.RENDER_THREAD,
                     "平均 主 " + mainAvg + "/绘制 " + drawAvg + "/GPU " + gpuAvg + "ms · 峰值 "
                             + worst + "ms（主 " + worstMain + "/GPU " + worstGpu + "）· "
                             + fps + "fps", d);

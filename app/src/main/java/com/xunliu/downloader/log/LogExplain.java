@@ -282,6 +282,18 @@ public final class LogExplain {
         if (k.equals("conn_ms")) return "这条连接开了多久（毫秒）；卡住时它和 stall 应该很接近（都没收到数据）";
         if (k.equals("task_ms")) return "这次下载一共跑了多久（毫秒），和 dl.hop 的 elapsed_ms 同一起点；stall 一定 ≤ 它";
         if (k.equals("line_ms")) return "这条**线路**连续零进展多久（毫秒）；同线路重连不会重置它，判「该换镜像了」用的就是它";
+        if (k.equals("retryable")) return "true = 这种失败重试有意义：界面给「重试」，引擎还会在 30 秒后自动重试一次";
+        if (k.equals("after_ms")) return "判失败之后等了多久才自动重试（毫秒）";
+        if (k.equals("n")) return "第几次（自动重试从 1 开始）";
+        if (k.equals("btn")) return "哪个按钮：refresh = 换一批；more = 加载更多";
+        if (k.equals("gap_ms")) return "距上一次点击过了多少毫秒（小于 600 才算「连点」被节流）";
+        if (k.equals("process_ms")) return "启动第 1 段：进程起来到 Application.onCreate 入口（类加载、静态初始化、读设置）";
+        if (k.equals("app_ms")) return "启动第 2 段：Application.onCreate 本体（2.16.4 起不再含进程段，进程段见 process_ms）";
+        if (k.equals("act_ms")) return "启动第 3 段：Activity.onCreate 入口到调 setContentView 前（主题、系统栏）";
+        if (k.equals("inflate_ms")) return "启动第 4 段：setContentView 本体（解析布局、建 View 树）";
+        if (k.equals("layout_ms")) return "启动第 5 段：第一帧 vsync 到第二帧 vsync —— 首帧自己的 measure + layout + draw";
+        if (k.equals("first_frame_ms")) return "进程起来到第一帧真正上屏（用户感知的打开速度），等于前几段加起来再加排队时间";
+        if (k.equals("sum_ms")) return "process + app + act + inflate 的和，用来和 first_frame_ms 对账：差值就是建完树到第一帧的排队时间";
         if (k.equals("reconn")) return "同一条线路上已经重连过几次（>0 说明重连也没救回来）";
         if (k.equals("thread_alive")) return "下载线程还活着吗（false = 已退出 / 被系统杀了）";
         if (k.equals("thread_stack")) return "下载线程栈顶 4 行：停在 read = 在等数据，停在 write = 在写盘，空 = 线程已没";

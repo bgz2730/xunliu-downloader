@@ -266,6 +266,15 @@ public final class LogEvents {
      */
     public static final String STORE_BATCH = "store.batch";
 
+    /**
+     * 「换一批 / 加载更多」连点被节流丢弃（2.16.4）。
+     *
+     * 触发：600ms 内第二次点同一个按钮。
+     * 记录：btn（refresh / more）、gap_ms（距上次点击多少毫秒，恒 <600）。
+     * 级别：INFO —— 这不是错误，只是解释「为什么只发了一次请求」。
+     */
+    public static final String STORE_THROTTLE = "store.throttle";
+
 
     /**
      * 一个接口请求真正发出去了（排队结束、开始读写）。
@@ -328,8 +337,17 @@ public final class LogEvents {
     public static final String DL_ADD = "dl.add";
     /** 下载完成。 */
     public static final String DL_OK = "dl.ok";
-    /** 下载失败（带原因）。 */
+    /** 下载失败（带原因）。d 里带 retryable=true 时，界面给「重试」按钮，引擎也会自动退避重试一次。 */
     public static final String DL_FAIL = "dl.fail";
+
+    /**
+     * 失败后的自动重试（2.16.4）。
+     *
+     * 触发：判失败（{@code dl.fail}）且该任务本次运行还没自动重试过，30 秒后任务仍是 ERROR 且没人动过。
+     * 记录：task、name、after_ms（等了多久才重试）、why（哪条规则判的失败）、n（第几次自动重试，从 1 开始）。
+     * 级别：WARN（用户没在界面上点，这是引擎自己做的决定，值得留痕）。
+     */
+    public static final String DL_RETRY = "dl.retry";
     /** 下载进度（5 秒一条）。 */
     public static final String DL_PROGRESS = "dl.progress";
     /** 卡住告警（多久没新字节 / 零进展）。 */

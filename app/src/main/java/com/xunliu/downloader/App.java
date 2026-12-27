@@ -59,6 +59,13 @@ public class App extends Application {
     /** Application.onCreate 结束时刻：给 MainActivity 算「App 段」用。 */
     public static volatile long APP_READY_AT = 0;
 
+    /**
+     * Application.onCreate **进入**的时刻（uptime 毫秒，2.16.4）。
+     * 有了它才能把「进程起来 → App.onCreate 入口」和「App.onCreate 本体」分成两段：
+     * 原来只有 {@link #APP_READY_AT - #T0} 一个合并值，分不清慢在类加载/SP 初始化 还是 在 onCreate 里。
+     */
+    public static volatile long APP_ONCREATE_START = 0;
+
     /** 退到后台的时刻（uptime 毫秒）：切回来时算「在后台待了多久」，交给 ResumeTrace 解释冻帧。 */
     private static long BG_AT = 0;
 
@@ -69,6 +76,7 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        APP_ONCREATE_START = android.os.SystemClock.uptimeMillis();   // 启动分解：App 段从这里起算
         // 日志系统必须是第一个装的：后面任何初始化崩了、卡了，都要能留下证据
         try {
             Logx.init(this);
@@ -145,7 +153,9 @@ public class App extends Application {
                         Logx.perf("page.open", name + " 打开耗时 " + ms + "ms", d);
                     }
                 }
-                Logx.i(Logx.UX, "page.open", name);
+                // 2.16.4：这条 Logx.i(page.open) 删掉了 —— 它和下面的 page.enter 记的是同一件事
+                // （哪个页面进来了），一次进页面两条 INFO 纯噪声。慢页面（>400ms）仍有一条
+                // page.open（PERF/WARN）单独冒头，所以事件名没有丢。
                 // page.enter（INFO）：进了哪个页面、从点开（或从 onStart）到可见花了多久
                 // kind：open = 新建页面（onCreate → onResume）；resume = 从别的页面返回（onStart → onResume）
                 Track.pageEnter(name, costMs, kind);

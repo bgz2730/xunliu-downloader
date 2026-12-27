@@ -46,7 +46,14 @@ public final class Ui {
         return b.build();
     }
 
-    /** 让屏幕跑满高刷（120Hz 机型不再被锁 60 帧）。 */
+    /**
+     * 让屏幕跑满高刷（120Hz 机型不再被锁 60 帧）。
+     *
+     * <p><b>2.16.4 起不再由 MainActivity 调用</b>：高刷统一走
+     * {@code DisplayWatch.requestHighFrameRate(window)}（它用 preferredDisplayModeId，还会记
+     * 一条 fps.request）。两边都调 = 同一个窗口两次 setAttributes，后一次把前一次顶掉，
+     * 日志里的 requested_hz 就不再是最终生效值。这个方法留着只作兜底（万一 DisplayWatch 装失败）。
+     */
     public static void highRefresh(android.app.Activity a) {
         try {
             if (android.os.Build.VERSION.SDK_INT < 23) return;

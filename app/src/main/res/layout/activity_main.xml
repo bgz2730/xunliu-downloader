@@ -227,6 +227,7 @@
 
             <HorizontalScrollView
                 android:id="@+id/quickScroll"
+                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
@@ -275,16 +276,37 @@
                 android:orientation="horizontal"
                 android:padding="10dp" />
 
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="随机推荐"
-                android:textColor="@color/ink_group"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="随机推荐"
+                    android:textColor="@color/ink_group"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnRefresh"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="换一批"
+                    android:textColor="@color/link"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -315,6 +337,7 @@
                     android:paddingEnd="10dp"
                     android:paddingBottom="4dp"
                     android:text="🤖 机器人"
+                    android:visibility="gone"
                     android:textColor="@color/accent"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -330,19 +353,8 @@
                     android:paddingBottom="4dp"
                     android:text="下载任务"
                     android:textColor="@color/text_soft"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/btnRefresh"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="10dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="4dp"
-                    android:text="换一批"
-                    android:textColor="@color/link"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <com.xunliu.downloader.SkeletonView

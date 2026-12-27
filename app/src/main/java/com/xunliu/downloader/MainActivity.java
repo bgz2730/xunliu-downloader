@@ -51,7 +51,7 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity implements DownloadEngine.Listener {
 
 
-    private static final int ACCENT = 0xFF4EA8FF;
+    private static final int ACCENT = 0xFF3B7BF6;
 
     private static final int BTN_FROM = 0xFF5B93F8;
     private static final int BTN_TO = 0xFF3B7BF6;
@@ -204,6 +204,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (ver != null) {
             ver.setText("v" + AppConfig.VERSION_NAME + " · 站内直下 · 云端编译");
             ver.setBackground(Ui.chip(this, 14f));
+            ver.setVisibility(View.GONE);   // 2.18.3：目标稿把版本号放进副标题，首页不再顶一个 chip
         }
         refreshHomeSub();
         View topRefresh = findViewById(R.id.topRefresh);
@@ -759,16 +760,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 滚动期间的掉帧单独统计（滚动往往只有 1~2 秒，摊进全局 5 秒窗口会被稀释）
         ScrollWatch.attach(repoList, "MainActivity");
 
-        searchInput.setBackground(Ui.cardSolid(this, 16f));
+        searchInput.setBackground(Ui.subtle(this, 999f));
         searchInput.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         searchInput.setCompoundDrawablePadding(dp(8));
-        searchInput.setPadding(dp(14), searchInput.getPaddingTop(),
-                dp(14), searchInput.getPaddingBottom());
+        searchInput.setPadding(dp(18), dp(13), dp(14), dp(13));
+        searchInput.setMinHeight(dp(46));
         TextView searchBtnV = findViewById(R.id.searchBtn);
-        searchBtnV.setBackground(Ui.gradient(this, 12f, ACCENT, ACCENT));   // Aurora Clean：实心主按钮
+        searchBtnV.setBackground(Ui.gradient(this, 999f, ACCENT, ACCENT));   // 目标稿 .sbtn：蓝色胶囊
+        searchBtnV.setMinWidth(dp(64));
+        searchBtnV.setGravity(Gravity.CENTER);
+        searchBtnV.setTextSize(13f);
+        searchBtnV.setPadding(dp(18), dp(13), dp(18), dp(13));
         searchBtnV.setTextColor(Color.WHITE);
         findViewById(R.id.btnRefresh).setBackground(Ui.subtle(this, 12f));
         TextView botEntry = findViewById(R.id.botEntry);
+        // 2.18.3：目标稿首页不放机器人入口（XML 里已 visibility=gone），这里只保留逻辑不显示
         // 机器人入口做成渐变胶囊：一眼能看到，也不抢内容
         botEntry.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF7C6BF0));
         botEntry.setTextColor(0xFFFFFFFF);
@@ -783,6 +789,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         TextView dlEntry = findViewById(R.id.dlEntry);
+        dlEntry.setVisibility(View.GONE);   // 2.18.3：下载任务入口收敛到「快捷入口」卡
         dlEntry.setBackground(Ui.subtle(this, 12f));
         dlEntry.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -862,6 +869,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         quickRow = findViewById(R.id.quickRow);
         historyRow = findViewById(R.id.historyRow);
         quickScroll = findViewById(R.id.quickScroll);
+        if (quickScroll != null) quickScroll.setVisibility(View.GONE);   // 常用玩机 chips 不再占一行
         catScroll = findViewById(R.id.catScroll);
         historyScroll = findViewById(R.id.historyScroll);
         buildQuickRow();

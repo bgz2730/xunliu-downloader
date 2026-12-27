@@ -1591,3 +1591,16 @@ blind / probed    目标线路是否在测速覆盖范围内
 
 - `GithubApi` 接口请求：connect 12s→**8s**，read 25s→**12s**。1652 里一个关注仓库在 `api.github.com` 上卡 27.1 秒才 `net.fail`，整轮被拖住。
 - `SelfUpdate.manual()`：**800ms 合并**（3 秒点 4 次不再弹 4 次 toast，`update.check` 也只留一条）。
+
+## 二之二十三、2.16.8：三处判级纠正（字段零变化）
+
+同一份日志包（13 会话，2.16.0→2.16.6）横读后，只剩三处「内容正常、级别 WARN」。本版只动级别，不动字段。
+
+| 事件 | 改前 | 改后 | 为什么 |
+| --- | --- | --- | --- |
+| `page.resume` | `total≥300 \|\| noFrame \|\| bg_ms≥3000` → WARN | `total≥300 \|\| noFrame` → WARN | `bg_ms` 大表示「在后台待得久」，与「切回这一段慢不慢」无关；后台冻两小时、切回 19ms 是好结果 |
+| `redact.check` | 恒 WARN（内容「脱敏自检 5/5」） | `ok==5` → INFO；`ok<5` → WARN | 自检通过不该报警；报警要留给「有 PII 没被替换」 |
+| `dl.route` | `单线程` → WARN，`分片` → INFO | 两条分支都 INFO | 单线程是设置里的排障开关，用户主动选的，不是异常 |
+
+`page.resume` 的 `bg_ms` 与 `hint`（"从后台回来：total 很小但 bg_ms 很大 = 慢在后台，不在切回这一段"）仍然保留，
+只是不再参与判级；`redact.check` 的 msg 在通过时改为「脱敏自检 5/5（全部命中）」，不通过时写「N/5（有 PII 没被替换）」。

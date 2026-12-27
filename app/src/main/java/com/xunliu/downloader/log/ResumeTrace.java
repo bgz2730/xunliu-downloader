@@ -164,7 +164,10 @@ public final class ResumeTrace {
         long kick = tKick > 0 ? tKick - kickBase : -1;          // 第二段：发请求，毫秒
         long frameBase = tKick > 0 ? tKick : kickBase;
         long framePart = noFrame ? -1 : now - frameBase;        // 第三段：等首帧，毫秒
-        boolean slow = total >= SLOW_MS || noFrame || bgMs >= 3000;
+        // 2.16.8：bg_ms 不再参与「慢」的判定。
+        // 以前 bgMs >= 3000 就算慢，于是「后台待了 114 秒、切回来只花 26ms」也打 WARN ——
+        // 那是「在后台待得久」，不是「切回慢了」，两件事。现在只看 total（≥300ms）和首帧没来。
+        boolean slow = total >= SLOW_MS || noFrame;
         JSONObject d = new JSONObject();
         try {
             d.put("page", page);              // 哪个页面

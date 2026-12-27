@@ -454,7 +454,13 @@ public final class Logx {
             d.put("token", token);                    // token=xxx
             d.put("bearer", bearer);                  // Authorization: Bearer
             d.put("jwt", jwt);                        // JWT
-            w(PERF, LogEvents.REDACT_CHECK, "脱敏自检 " + ok + "/5", d);
+            // 2.16.8：自检「通过」不该报警 —— 以前 5/5 也写 WARN，每次启动一条黄字，
+            // 真正的「命不中」反而被淹掉。现在只有 <5 才是 WARN（= 有 PII 会被写进日志）。
+            if (ok >= 5) {
+                i(PERF, LogEvents.REDACT_CHECK, "脱敏自检 5/5（全部命中）", d);
+            } else {
+                w(PERF, LogEvents.REDACT_CHECK, "脱敏自检 " + ok + "/5（有 PII 没被替换）", d);
+            }
         } catch (Throwable ignored) {
         }
     }

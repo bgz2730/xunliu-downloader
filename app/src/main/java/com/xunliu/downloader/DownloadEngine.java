@@ -2357,7 +2357,9 @@ public class DownloadEngine {
             d.put("host", hostOf(t.url));
             d.put("done", t.done);
             if ("single".equals(mode)) {
-                com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                // 2.16.8：单线程是设置里的排障开关，用户自己选的，不是异常 → INFO。
+                // 以前这里写 WARN，于是每开一次单线程下载就多一条黄字。
+                com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.NET,
                         com.xunliu.downloader.log.LogEvents.DL_ROUTE, "单线程模式下载 " + t.name, d);
             } else {
                 com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.NET,

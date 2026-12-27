@@ -1,0 +1,114 @@
+name: snapshot-source
+
+# 远程快照流水线：取某个 tag 的源码快照 → 扫描（密钥/远程调用）→ 按传入的改动改写
+# → 重新生成源码 zip → 覆盖同名 Release 资产。
+#
+# 任何第三方工具或 AI 都可以用带 Actions 写权限的 token 触发：
+#   POST /repos/bgz2730/xunliu-downloader/actions/workflows/snapshot-source.yml/dispatches
+#   {"ref":"main","inputs":{"tag":"v2.19.5","edits_b64":"<base64(JSON)>","publish":"true"}}
+# 详见 tools/snapshot/README.md
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "基线 tag（源码快照来源，如 v2.19.5）"
+        required: true
+        default: "v2.19.5"
+      asset_name:
+        description: "要覆盖的 Release 资产名；留空则按 tag 推导"
+        required: false
+        default: ""
+      edits_b64:
+        description: "base64(edits JSON)：数组或 {edits:[...]}，每项 path+content_b64/replace+with/delete"
+        required: false
+        default: ""
+      patch_b64:
+        description: "base64(unified diff)，与 edits_b64 可同时使用（先打补丁再逐文件改写）"
+        required: false
+        default: ""
+      publish:
+        description: "true=覆盖 Release 同名资产；false=只产出 artifact 供下载审查"
+        required: true
+        default: "false"
+      prefix:
+        description: "zip 内顶层目录名；留空用 xunliu-<版本>-snapshot"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot-source-${{ github.event.inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag }}
+          fetch-depth: 0
+
+      - name: 准备改动输入
+        shell: bash
+        run: |
+          set -euo pipefail
+          EB='${{ github.event.inputs.edits_b64 }}'
+          PB='${{ github.event.inputs.patch_b64 }}'
+          if [ -n "$EB" ]; then printf '%s' "$EB" | base64 -d > /tmp/edits.json; fi
+          if [ -n "$PB" ]; then printf '%s' "$PB" | base64 -d > /tmp/change.patch; fi
+          ls -l /tmp/edits.json /tmp/change.patch 2>/dev/null || true
+
+      - name: 扫描并重新生成源码包
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG='${{ github.event.inputs.tag }}'
+          ASSET='${{ github.event.inputs.asset_name }}'
+          [ -n "$ASSET" ] || ASSET="xunliu-${TAG#v}-tag-source.zip"
+          PREFIX='${{ github.event.inputs.prefix }}'
+          ARGS=(--root . --tag "$TAG" --zip "/tmp/$ASSET" --asset-name "$ASSET" --report scan-report.md --source github-actions)
+          if [ -f /tmp/edits.json ]; then ARGS+=(--edits /tmp/edits.json); fi
+          if [ -f /tmp/change.patch ]; then ARGS+=(--patch /tmp/change.patch); fi
+          if [ -n "$PREFIX" ]; then ARGS+=(--prefix "$PREFIX"); fi
+          python3 tools/snapshot/snapshot_edit.py "${ARGS[@]}"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+          sha256sum "/tmp/$ASSET" | tee /tmp/sha.txt
+
+      - name: 写任务摘要
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## 快照扫描 / 改写"
+            echo "- 基线 tag：\`${{ github.event.inputs.tag }}\`"
+            echo "- 目标资产：\`${ASSET:-未生成}\`"
+            echo "- 产物 sha256：\`$(cut -d' ' -f1 /tmp/sha.txt 2>/dev/null || echo 未生成)\`"
+            echo ""
+            cat scan-report.md 2>/dev/null || echo "未生成扫描报告"
+            echo ""
+            echo '```json'
+            cat snapshot-result.json 2>/dev/null | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-${{ github.event.inputs.tag }}-${{ github.run_id }}
+          path: |
+            /tmp/*.zip
+            scan-report.md
+            snapshot-result.json
+          if-no-files-found: error
+
+      - name: 覆盖 Release 资产
+        if: ${{ github.event.inputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload '${{ github.event.inputs.tag }}' "/tmp/$ASSET" --clobber --repo "$GITHUB_REPOSITORY"

@@ -49,16 +49,12 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ```
 改代码 → 三处版本号（app/build.gradle / AppConfig.java / res/values/strings.xml 的 app_name）
-      → tools/publish.sh "更新说明"   # 提交 + 打 tag vX.Y.Z + 推送
-      → GitHub Actions 自动编译 + 签名校验 + 建 Release 上传 APK
+      → tools/publish.sh "本次更新说明" --notes ../更新说明-X.Y.Z.md
+      → 脚本自己：提交 + 打 tag vX.Y.Z + 推送 + 编 APK + 验签 + 建 Release 上传
 ```
 
-- 工作流：[`.github/workflows/release.yml`](.github/workflows/release.yml)
-- 本地脚本：[`tools/publish.sh`](tools/publish.sh)
-
-`tag` 必须形如 `v2.16.3`（= `versionName`），工作流会把 APK 重命名成 `xunliu-2.16.3-xl.apk` 并附到 Release。
-
----
+- 脚本：[`tools/publish.sh`](tools/publish.sh)（`tag` 必须形如 `v2.16.3` == `versionName`，脚本会先校验三处版本号一致）
+- 想改成云端 CI 出包：把 [`tools/ci/release.yml`](tools/ci/release.yml) 复制成 `.github/workflows/release.yml` 即可（推送 workflow 文件要求 token 带 `workflow` 权限，见 `tools/ci/README.txt`）
 
 ## 目录结构
 
@@ -77,7 +73,9 @@ export ANDROID_HOME=/path/to/android-sdk
 │       └── res/                     # 布局、主题、动画、图标
 ├── keystore/xunliu.jks              # 共存版测试签名（见下方说明）
 ├── LOG_EVENTS.md                    # 日志事件总表 + 每版口径说明
-└── tools/publish.sh                 # 一键发版
+└── tools/
+    ├── publish.sh                   # 一键发版（提交 + tag + 编包 + 建 Release）
+    └── ci/release.yml               # 可选：云端 CI 出包（复制到 .github/workflows/）
 ```
 
 ---

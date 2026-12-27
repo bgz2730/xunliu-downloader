@@ -1,52 +1,48 @@
 #!/usr/bin/env bash
-# 一键发版：提交 → 打 tag vX.Y.Z → 推送 → GitHub Actions 自动编译并上传 Release。
+# 一键发版：提交 → 打 tag vX.Y.Z → 推送 → 本地编译 release APK → 校验签名 → 建 GitHub Release 上传。
 #
 # 用法：
-#   tools/publish.sh "更新说明：修了 xxx"                 # 只推源码 + tag，APK 由 CI 编
-#   tools/publish.sh "更新说明" --apk ../迅流下载2.16.3-共存版.apk   # 顺手把本地已编好的 APK 也传上去
+#   tools/publish.sh "更新说明" [--apk <已编好的 apk>] [--notes <markdown 文件>]
 #
-# 前提：
-#   · 已在仓库根目录、且 remote origin 指向你的 GitHub 仓库
-#   · gh 已登录（gh auth login）或环境变量 GITHUB_TOKEN 可用
-#   · 三处版本号已经改好（app/build.gradle / AppConfig.java / strings.xml 的 app_name）
+# 说明：
+#   · 不带 --apk 时会自己跑 ./gradlew assembleRelease（最稳，版本号一定和 tag 对得上）
+#   · --notes 指定 Release 说明文件（一般用项目目录里的 更新说明-X.Y.Z.md）
+#   · 想改成 GitHub Actions 云端出包：见 tools/ci/README.txt（需要 token 带 workflow 权限）
 set -euo pipefail
 
 MSG="${1:-}"
 if [ -z "$MSG" ]; then
-  echo "用法：tools/publish.sh \"本次更新说明\" [--apk <apk 路径>]" >&2
+  echo "用法：tools/publish.sh \"本次更新说明\" [--apk <apk>] [--notes <md>]" >&2
   exit 1
 fi
 shift || true
 
 APK=""
-if [ "${1:-}" = "--apk" ]; then
-  APK="${2:-}"
-  [ -n "$APK" ] || { echo "--apk 后面要跟 APK 路径" >&2; exit 1; }
-fi
+NOTES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apk)   APK="${2:-}"; shift 2 ;;
+    --notes) NOTES="${2:-}"; shift 2 ;;
+    *) echo "未知参数：$1" >&2; exit 1 ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# ---------- 1. 读版本号，确保 tag 与 versionName 一致 ----------
+# ---------- 1. 版本号三处自检 ----------
 VN=$(grep -E 'versionName' app/build.gradle | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
 VC=$(grep -E 'versionCode' app/build.gradle | head -1 | sed -E 's/[^0-9]//g')
 TAG="v${VN}"
 echo "版本：$VN（versionCode $VC），tag：$TAG"
 
-if git rev-parse "$TAG" >/dev/null 2>&1; then
-  echo "tag $TAG 已经存在，先把版本号往上改一位再来" >&2
-  exit 1
-fi
-
-# 三处版本号一致性自检（少改一处是最常见的翻车方式）
-if ! grep -q "VERSION_NAME = \"$VN\"" app/src/main/java/com/xunliu/downloader/AppConfig.java; then
-  echo "AppConfig.VERSION_NAME 与 build.gradle 不一致" >&2
-  exit 1
-fi
-if ! grep -q "VERSION_CODE = $VC" app/src/main/java/com/xunliu/downloader/AppConfig.java; then
-  echo "AppConfig.VERSION_CODE 与 build.gradle 不一致" >&2
-  exit 1
-fi
+git rev-parse "$TAG" >/dev/null 2>&1 && { echo "tag $TAG 已存在，先升版本号" >&2; exit 1; }
+grep -q "VERSION_NAME = \"$VN\"" app/src/main/java/com/xunliu/downloader/AppConfig.java \
+  || { echo "AppConfig.VERSION_NAME 与 build.gradle 不一致" >&2; exit 1; }
+grep -q "VERSION_CODE = $VC" app/src/main/java/com/xunliu/downloader/AppConfig.java \
+  || { echo "AppConfig.VERSION_CODE 与 build.gradle 不一致" >&2; exit 1; }
+grep -q "迅流下载$VN" app/src/main/res/values/strings.xml \
+  || { echo "strings.xml 的 app_name 没改成 迅流下载$VN" >&2; exit 1; }
 
 # ---------- 2. 提交 + 打 tag + 推送 ----------
 git add -A
@@ -61,23 +57,28 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 git push origin "$BRANCH"
 git push origin "$TAG"
 
-# ---------- 3.（可选）本地 APK 也附到 Release ----------
-# CI 大约 2~5 分钟出包；如果本地已经编好，直接传可以省掉等别人的时间。
-# 注意：CI 的 Release 一旦建好，这里只做 upload（不重复 create）。
-if [ -n "$APK" ]; then
-  [ -f "$APK" ] || { echo "找不到 APK：$APK" >&2; exit 1; }
-  NAME="xunliu-${VN}-xl.apk"
-  echo "等待 GitHub Actions 建 Release（最多 6 分钟）…"
-  for i in $(seq 1 36); do
-    if gh release view "$TAG" >/dev/null 2>&1; then
-      gh release upload "$TAG" "$APK#$NAME" --clobber
-      echo "已把本地 APK 传到 Release：$NAME"
-      break
-    fi
-    sleep 10
-    [ "$i" = 36 ] && echo "CI 还没建好 Release，稍后手动：gh release upload $TAG \"$APK#$NAME\""
-  done
+# ---------- 3. 出包 ----------
+NAME="xunliu-${VN}-xl.apk"
+if [ -z "$APK" ]; then
+  export JAVA_HOME="${JAVA_HOME:-/home/user/Doubao/chats/38462129162302722/build_env/jdk17}"
+  export ANDROID_HOME="${ANDROID_HOME:-/home/user/Doubao/chats/38462129162302722/build_env/sdk}"
+  ./gradlew assembleRelease --no-daemon -q
+  APK="app/build/outputs/apk/release/app-release.apk"
+fi
+[ -f "$APK" ] || { echo "找不到 APK：$APK" >&2; exit 1; }
+
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -n "$SDK" ] && [ -x "$SDK/build-tools/33.0.2/apksigner" ]; then
+  "$SDK/build-tools/33.0.2/apksigner" verify --print-certs "$APK" | head -3
 fi
 
-echo "完成：源码与 tag 已推送，APK 由 GitHub Actions 自动编译上传。"
-echo "看进度：gh run watch   /   仓库 Actions 页面"
+# ---------- 4. 建 Release 并上传 ----------
+if [ -n "$NOTES" ] && [ -f "$NOTES" ]; then
+  gh release create "$TAG" "$APK#$NAME" \
+    --title "迅流下载 $VN" --notes-file "$NOTES"
+else
+  gh release create "$TAG" "$APK#$NAME" \
+    --title "迅流下载 $VN" --notes "$MSG"
+fi
+
+echo "完成：$(gh release view "$TAG" --json url -q .url)"

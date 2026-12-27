@@ -1,9 +1,9 @@
 name: snapshot-source
 
 # 远程快照流水线：取某个 tag 的源码快照 → 扫描（密钥/远程调用）→ 按传入的改动改写
-# → 重新生成源码 zip → 覆盖同名 Release 资产。
+# → 重新生成源码 zip → 可选覆盖同名 Release 资产。
 #
-# 任何第三方工具或 AI 都可以用带 Actions 写权限的 token 触发：
+# 触发（任何第三方工具/AI，用具备 Actions:write + Contents:write 的 token）：
 #   POST /repos/bgz2730/xunliu-downloader/actions/workflows/snapshot-source.yml/dispatches
 #   {"ref":"main","inputs":{"tag":"v2.19.5","edits_b64":"<base64(JSON)>","publish":"true"}}
 # 详见 tools/snapshot/README.md
@@ -12,19 +12,19 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "基线 tag（源码快照来源，如 v2.19.5）"
+        description: "基线 tag（快照来源，如 v2.19.5）"
         required: true
         default: "v2.19.5"
       asset_name:
-        description: "要覆盖的 Release 资产名；留空则按 tag 推导"
+        description: "要覆盖的 Release 资产名；留空按 tag 推导 xunliu-<版本>-tag-source.zip"
         required: false
         default: ""
       edits_b64:
-        description: "base64(edits JSON)：数组或 {edits:[...]}，每项 path+content_b64/replace+with/delete"
+        description: "base64(edits JSON)：数组或 {edits:[...]}，每项 path + content/content_b64/replace+with/delete"
         required: false
         default: ""
       patch_b64:
-        description: "base64(unified diff)，与 edits_b64 可同时使用（先打补丁再逐文件改写）"
+        description: "base64(unified diff)，先打补丁再逐文件改写"
         required: false
         default: ""
       publish:
@@ -32,7 +32,7 @@ on:
         required: true
         default: "false"
       prefix:
-        description: "zip 内顶层目录名；留空用 xunliu-<版本>-snapshot"
+        description: "zip 内顶层目录名；留空为 xunliu-<版本>-snapshot"
         required: false
         default: ""
 
@@ -47,9 +47,22 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # 脚本从默认分支取：tag 快照可能早于脚本提交，不能从 tag 里找工具
+      - name: 取流水线脚本（main）
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: ci
+          sparse-checkout: |
+            tools/snapshot
+          sparse-checkout-cone-mode: false
+
+      # 源码快照本身从指定 tag 取
+      - name: 取 tag 快照
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag }}
+          path: src
           fetch-depth: 0
 
       - name: 准备改动输入
@@ -68,13 +81,14 @@ jobs:
           set -euo pipefail
           TAG='${{ github.event.inputs.tag }}'
           ASSET='${{ github.event.inputs.asset_name }}'
-          [ -n "$ASSET" ] || ASSET="xunliu-${TAG#v}-tag-source.zip"
+          if [ -z "$ASSET" ]; then ASSET="xunliu-${TAG#v}-tag-source.zip"; fi
           PREFIX='${{ github.event.inputs.prefix }}'
-          ARGS=(--root . --tag "$TAG" --zip "/tmp/$ASSET" --asset-name "$ASSET" --report scan-report.md --source github-actions)
+          ARGS=(--root src --tag "$TAG" --zip "/tmp/$ASSET" --asset-name "$ASSET"
+                --report /tmp/scan-report.md --result /tmp/snapshot-result.json --source github-actions)
           if [ -f /tmp/edits.json ]; then ARGS+=(--edits /tmp/edits.json); fi
           if [ -f /tmp/change.patch ]; then ARGS+=(--patch /tmp/change.patch); fi
           if [ -n "$PREFIX" ]; then ARGS+=(--prefix "$PREFIX"); fi
-          python3 tools/snapshot/snapshot_edit.py "${ARGS[@]}"
+          python3 ci/tools/snapshot/snapshot_edit.py "${ARGS[@]}"
           echo "ASSET=$ASSET" >> "$GITHUB_ENV"
           sha256sum "/tmp/$ASSET" | tee /tmp/sha.txt
 
@@ -86,26 +100,27 @@ jobs:
             echo "## 快照扫描 / 改写"
             echo "- 基线 tag：\`${{ github.event.inputs.tag }}\`"
             echo "- 目标资产：\`${ASSET:-未生成}\`"
-            echo "- 产物 sha256：\`$(cut -d' ' -f1 /tmp/sha.txt 2>/dev/null || echo 未生成)\`"
+            echo "- 产物 sha256：\`$(cut -d' ' -f1 /tmp/sha.txt 2>/dev/null || true)\`"
             echo ""
-            cat scan-report.md 2>/dev/null || echo "未生成扫描报告"
+            cat /tmp/scan-report.md 2>/dev/null || echo "未生成扫描报告"
             echo ""
             echo '```json'
-            cat snapshot-result.json 2>/dev/null | head -80
+            cat /tmp/snapshot-result.json 2>/dev/null | head -80 || true
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY" || true
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: snapshot-${{ github.event.inputs.tag }}-${{ github.run_id }}
           path: |
             /tmp/*.zip
-            scan-report.md
-            snapshot-result.json
-          if-no-files-found: error
+            /tmp/scan-report.md
+            /tmp/snapshot-result.json
+          if-no-files-found: warn
 
       - name: 覆盖 Release 资产
-        if: ${{ github.event.inputs.publish == 'true' }}
+        if: ${{ github.event.inputs.publish == 'true' && success() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash

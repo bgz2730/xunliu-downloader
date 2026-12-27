@@ -181,6 +181,7 @@ def main():
     ap.add_argument("--edits", help="edits JSON 文件（数组）或含 edits 字段的对象")
     ap.add_argument("--patch", help="unified diff 文件")
     ap.add_argument("--report", default="scan-report.md")
+    ap.add_argument("--result", default="", help="机器可读结果 JSON 输出路径；留空不写")
     ap.add_argument("--zip", dest="zip_path", required=True)
     ap.add_argument("--asset-name", default="")
     ap.add_argument("--prefix", default="")
@@ -217,8 +218,9 @@ def main():
     }
     packed = pack(root, args.tag, args.zip_path, meta)
     print("打包完成：%s（%d 字节，%d 项，sha256 %s）" % (args.zip_path, packed["bytes"], packed["entries"], packed["sha256"]))
-    with open(os.path.join(root, "snapshot-result.json"), "w", encoding="utf-8") as f:
-        json.dump({"packed": packed, "applied": applied, "scan": info}, f, ensure_ascii=False, indent=2)
+    if args.result:
+        with open(args.result, "w", encoding="utf-8") as f:
+            json.dump({"packed": packed, "applied": applied, "scan": info}, f, ensure_ascii=False, indent=2)
 
 
 if __name__ == "__main__":

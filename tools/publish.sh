@@ -77,11 +77,23 @@ fi
 # （不要用 gh 的 "file#label" 写法：老版本 gh 会把它拼成 "2.16.3-.apk" 这种怪名字）
 STAGE="$(mktemp -d)"
 cp "$APK" "$STAGE/$NAME"
+
+# 源码包一起传（2.16.4 起强制要求）：Release 里除了 APK 必须有「这一版 tag 对应的源码」，
+# 否则以后想复现某个版本就得去翻 tag 的历史（GitHub 自动生成的 Source code 只是快照，不带版本号）。
+# 打包前先删构建产物，避免把 app/build 里的 class、中间 jar 塞进去。
+SRC_NAME="xunliu-${VN}-source.zip"
+rm -rf app/build build .gradle
+( cd .. && rm -f "$SRC_NAME" && zip -qr "$SRC_NAME" "$(basename "$ROOT")" >/dev/null )
+SRC_PATH="$(cd .. && pwd)/$SRC_NAME"
+[ -f "$SRC_PATH" ] || { echo "源码包没生成：$SRC_PATH" >&2; exit 1; }
+cp "$SRC_PATH" "$STAGE/$SRC_NAME"
+echo "源码包：$SRC_NAME（$(du -h "$SRC_PATH" | cut -f1)）"
+
 if [ -n "$NOTES" ] && [ -f "$NOTES" ]; then
-  gh release create "$TAG" "$STAGE/$NAME" \
+  gh release create "$TAG" "$STAGE/$NAME" "$STAGE/$SRC_NAME" \
     --title "迅流下载 $VN" --notes-file "$NOTES"
 else
-  gh release create "$TAG" "$STAGE/$NAME" \
+  gh release create "$TAG" "$STAGE/$NAME" "$STAGE/$SRC_NAME" \
     --title "迅流下载 $VN" --notes "$MSG"
 fi
 rm -rf "$STAGE"

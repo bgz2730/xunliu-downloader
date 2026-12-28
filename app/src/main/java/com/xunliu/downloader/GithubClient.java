@@ -243,17 +243,15 @@ public final class GithubClient {
             @Override
             public void run() {
                 try {
+                    // 直接问「最近一次发布」，不再先打 /releases/latest：
+                    // 没有正式发布的仓库（只有预发布、或者压根没发过）latest 必回 404，
+                    // 日志里那一片 net.fail 404「没找到仓库或发布」就是它，而且还要多打一次请求。
+                    // releases?per_page=1 两种情况都能拿到/判空，一次请求说清楚。
                     Release rel = null;
-                    try {
-                        rel = parse(new JSONObject(get("https://api.github.com/repos/"
-                                + repo.fullName + "/releases/latest")));
-                    } catch (Exception noLatest) {
-                        // 有些仓库只有预发布，latest 会 404，退回到最近一次发布
-                        String body = get("https://api.github.com/repos/" + repo.fullName
-                                + "/releases?per_page=1");
-                        JSONArray arr = new JSONArray(body);
-                        if (arr.length() > 0) rel = parse(arr.getJSONObject(0));
-                    }
+                    String body = get("https://api.github.com/repos/" + repo.fullName
+                            + "/releases?per_page=1");
+                    JSONArray arr = new JSONArray(body);
+                    if (arr.length() > 0) rel = parse(arr.getJSONObject(0));
                     if (rel == null || rel.isEmpty()) {
                         throw new Exception("这个仓库没有可下载的安装包");
                     }

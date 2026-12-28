@@ -2,7 +2,7 @@
 <!--
     关于页（目标稿结构）：
     居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡。
-    2.20.1：仓库面板改并发取页、切页动画挂硬件层，按日志里那几条慢点做的手术；
+    2.20.2：取版本时先弹载入卡，Tab 切换只淡入不再缩放（按日志里的掉帧改的）；
     设备卡与链接卡的行在 AboutActivity 里按真实数据生成，这里只留容器。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:text="v2.20.1 (174)"
+                android:text="v2.20.2 (175)"
                 android:textColor="@color/ink_note"
                 android:textSize="13.5sp" />
 

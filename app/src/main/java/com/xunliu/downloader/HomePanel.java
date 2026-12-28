@@ -276,12 +276,17 @@ public final class HomePanel {
         if (host.getVisibility() != View.VISIBLE) {
             // 第一次打开：整层淡入（不再给 followPane 单独做 translationY —— 那会让「打开」和「切换」手感不一致）
             followPane.setTranslationY(0);
-            Motion.fadeThrough(null, host, Motion.D_TAB, "tab");
+            Motion.fadeIn(host, Motion.D_TAB, "tab");
             if (nextPane != null && nextPane != host) nextPane.setVisibility(View.VISIBLE);
         } else if (prevPane != null && prevPane != nextPane) {
-            Motion.fadeThrough(prevPane, nextPane, Motion.D_TAB, "tab");
+            // Tab 之间只淡入：旧面板立即 GONE（同屏只留一层），alpha 动画不重新栅格化
+            prevPane.setVisibility(View.GONE);
+            prevPane.setAlpha(1f);
+            prevPane.setScaleX(1f);
+            prevPane.setScaleY(1f);
+            Motion.fadeIn(nextPane, Motion.D_TAB, "tab");
         } else if (nextPane != null && nextPane.getVisibility() != View.VISIBLE) {
-            Motion.fadeThrough(null, nextPane, Motion.D_TAB, "tab");
+            Motion.fadeIn(nextPane, Motion.D_TAB, "tab");
         }
         // fadeThrough 自己会处理 alpha/scale；这里只保证「非目标面板一定不可见」
         if (followPane != nextPane) followPane.setVisibility(View.GONE);

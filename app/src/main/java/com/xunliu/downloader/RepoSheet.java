@@ -176,11 +176,14 @@ public final class RepoSheet {
             show(act, repo, hit, start, flow, ph);
             return;
         }
-        toast(act, "正在取 " + repo.name + " 的版本列表…");
+        // 网络这一跳经常 1–4 秒（日志里 1088 / 1660 / 1760 / 4202ms），干等首页上一个 toast 很煎熬。
+        // 先弹一张「载入中」小卡，把「点了有反应」这件事立刻兑现；数据回来原地换成正片。
+        final Dialog load = loadingCard(act, repo);
         final long tNet = android.os.SystemClock.uptimeMillis();
         GithubClient.releases(repo, new GithubClient.Callback<List<Release>>() {
             @Override
             public void onResult(List<Release> data, String error) {
+                dismissQuiet(load);
                 ph.networkMs = android.os.SystemClock.uptimeMillis() - tNet;   // 取版本列表（毫秒）
                 // 先判 error：网络失败时 data 也是 null，2.8.0 先判空会把「请求失败」误记成「这个仓库没有 Release」，
                 // 还会把 no-res 缓存写进去（之后一直显示「无资源」）。顺序不能反。
@@ -1211,5 +1214,68 @@ public final class RepoSheet {
 
     private static void toast(Activity act, String s) {
         Tip.show(act, s);
+    }
+
+    /**
+     * 取版本列表期间的占位卡：一张小玻璃卡，写明仓库名和「正在取版本列表…」。
+     *
+     * 为什么要它：打开的耗时全在网络（日志 flow.open.repo.end 里 networkMs 1088–4202ms），
+     * 这期间界面只有一个首页 toast，用户会觉得「点了没反应」。卡片一出，至少点击是有回执的。
+     */
+    private static Dialog loadingCard(final Activity act, final Repo repo) {
+        Dialog d = new Dialog(act);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(Ui.sheetBg(act, 22f));
+        int p = Ui.dp(act, 18);
+        wrap.setPadding(p, Ui.dp(act, 16), p, Ui.dp(act, 16));
+
+        TextView t = new TextView(act);
+        t.setText(repo.name);
+        t.setTextSize(15f);
+        t.setTextColor(Ui.textPrimary(act));
+        t.getPaint().setFakeBoldText(true);
+        wrap.addView(t);
+
+        TextView sub = new TextView(act);
+        sub.setText("正在取版本列表…");
+        sub.setTextSize(12f);
+        sub.setTextColor(Ui.textSecondary(act));
+        sub.setPadding(0, Ui.dp(act, 6), 0, 0);
+        wrap.addView(sub);
+
+        TextView cancel = new TextView(act);
+        cancel.setText("取消");
+        cancel.setTextSize(12f);
+        cancel.setTextColor(Ui.textSecondary(act));
+        cancel.setPadding(0, Ui.dp(act, 12), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        wrap.addView(cancel);
+
+        d.setContentView(wrap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 60)), -2);
+        }
+        try {
+            d.show();
+        } catch (Throwable ignored) {
+        }
+        return d;
+    }
+
+    private static void dismissQuiet(Dialog d) {
+        if (d == null) return;
+        try {
+            if (d.isShowing()) d.dismiss();
+        } catch (Throwable ignored) {
+        }
     }
 }

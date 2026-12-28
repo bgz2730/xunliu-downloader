@@ -97,6 +97,18 @@ public class GithubProfileActivity extends AppCompatActivity {
                 startActivity(i);
             }
         });
+        // 长按仓库卡片：看资源 / 文件管理 / 复制链接 / 删除仓库（删完重载列表）
+        adapter.setOnLongPress(new StoreAdapter.OnLongPress() {
+            @Override
+            public void onLongPress(Repo repo) {
+                RepoManager.repoMenu(GithubProfileActivity.this, repo, new Runnable() {
+                    @Override
+                    public void run() {
+                        loadAll();
+                    }
+                });
+            }
+        });
         list.setAdapter(adapter);
 
         tabRow = findViewById(R.id.tabRow);

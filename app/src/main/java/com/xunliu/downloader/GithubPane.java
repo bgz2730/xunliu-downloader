@@ -643,7 +643,13 @@ final class GithubPane {
                 r.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
-                        RepoSheet.open(act, repoObj, null);
+                        // 长按：看资源 / 文件管理 / 复制链接 / 删除仓库（删仓库前会自检 delete_repo 权限）
+                        RepoManager.repoMenu(act, repoObj, new Runnable() {
+                            @Override
+                            public void run() {
+                                reload();
+                            }
+                        });
                         return true;
                     }
                 });

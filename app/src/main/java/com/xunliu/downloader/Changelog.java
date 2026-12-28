@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.19.9（本版）\n"
+"v2.20.0（本版）\n"
+                    + "· 我的关注偶发整页空白修好了：进场动画被打断时会把内容透明度永远留在 0，现在到点强制显形。\n"
+                    + "· 我的 GitHub 仓库支持长按：看版本资源 / 文件管理 / 复制链接 / 删除仓库。\n"
+                    + "· 删仓库 403 说清楚了：令牌缺 delete_repo 会提前提示去勾，不再一句「没有权限」。\n\n"
+                    + "v2.19.9\n"
                     + "· 作者主页「仓库只显示 3 个」真正修好：列表原来是 RecyclerView，wrap_content 待在 ScrollView 里只会量到一屏（正好 3 行）还滚不动；改成普通列表，高度随内容长，51 个仓库全部能滚出来。\n"
                     + "· 仓库行样式、点击、图标加载全部复用原适配器，只是不再交给 RecyclerView 托管。\n"
                     + "· 版本面板补齐逻辑继续保留（主线程 Handler + 兜底）。\n\n"

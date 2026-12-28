@@ -105,7 +105,25 @@ public final class GithubApi {
             if (code == 403) {
                 String low = text == null ? "" : text.toLowerCase();
                 if (low.contains("rate limit")) throw new Exception("接口限流了，等一会儿再试");
-                throw new Exception("没有权限（403）：请确认 Token 勾选了 repo 权限");
+                // 把 GitHub 自己给的原因带上：删仓库的 403 是「Must have admin rights」，
+                // 和「令牌少 scope」是两回事，得让用户一眼看出该改哪儿。
+                String api = "";
+                try {
+                    api = new JSONObject(text == null ? "" : text).optString("message");
+                } catch (Exception ignored) {
+                }
+                boolean deletingRepo = "DELETE".equals(method)
+                        && path != null && path.startsWith("/repos/")
+                        && path.indexOf("/contents") < 0 && path.indexOf("/git/") < 0
+                        && path.indexOf("/releases") < 0 && path.indexOf("/actions") < 0;
+                if (deletingRepo) {
+                    throw new Exception("没有删除仓库的权限（403）"
+                            + (api.isEmpty() ? "" : "：" + api)
+                            + "\n· 经典令牌要在 Token 设置里勾上 delete_repo 才能删仓库；"
+                            + "\n· 细粒度令牌要在该仓库的 Settings → Administration 里给 Read and write；"
+                            + "\n· 不是仓库管理员（别人的仓库 / 只读协作者）也会 403。");
+                }
+                throw new Exception("没有权限（403）" + (api.isEmpty() ? "：请确认 Token 勾选了 repo 权限" : "：" + api));
             }
             if (code == 404) throw new Exception("仓库或路径不存在（404）");
             if (code == 422) {

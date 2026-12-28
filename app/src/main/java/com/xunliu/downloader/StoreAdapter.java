@@ -27,6 +27,11 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         void onAuthorClick(Repo repo);
     }
 
+    /** 长按仓库卡片（「我的 GitHub」里用来删除仓库）。没设就不响应。 */
+    public interface OnLongPress {
+        void onLongPress(Repo repo);
+    }
+
     private final Context ctx;
     /** 已经尝试补建过索引的仓库，避免每次重绑都发请求。 */
     private final java.util.Set<String> TRIED = new java.util.HashSet<>();
@@ -43,7 +48,13 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
     };
     private final List<Repo> data;
     private final Callback cb;
+    private OnLongPress longPress;
     private boolean showCategory = true;
+
+    /** 挂长按回调：列表页据此弹「删除仓库」之类的菜单。 */
+    public void setOnLongPress(OnLongPress l) {
+        this.longPress = l;
+    }
     /** 命中「可能想找」的仓库（按 fullName），在标签位置显示蓝色角标。 */
     private java.util.Set<String> flags;
 
@@ -357,6 +368,19 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             }
         };
         h.card.setOnClickListener(open);
+        final OnLongPress lp = longPress;
+        if (lp != null) {
+            h.card.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    lp.onLongPress(r);
+                    return true;
+                }
+            });
+        } else {
+            h.card.setOnLongClickListener(null);
+            h.card.setLongClickable(false);
+        }
         // 按下缩到 0.98、松开回弹（100ms，只动 scale 不动 margin）—— 列表项按下的手感反馈。
         // 放在 bind 里每个 item 都要挂：RecyclerView 复用后 itemView 是同一个对象，setOnTouchListener 幂等。
         Motion.press(h.card);

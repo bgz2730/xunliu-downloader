@@ -2,7 +2,7 @@
 <!--
     关于页（目标稿结构）：
     居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡。
-    2.19.9：作者主页仓库列表改成随内容长高的普通列表，51 个仓库也能全部滚出来；
+    2.20.0：删仓库前自检令牌 scope，缺 delete_repo 直接告诉你去哪儿勾；
     设备卡与链接卡的行在 AboutActivity 里按真实数据生成，这里只留容器。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:text="v2.19.9 (172)"
+                android:text="v2.20.0 (173)"
                 android:textColor="@color/ink_note"
                 android:textSize="13.5sp" />
 

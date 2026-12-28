@@ -48,7 +48,36 @@ public final class Anim {
         if (!(root instanceof ViewGroup)) return;
         ViewGroup g = (ViewGroup) root;
         if (g.getChildCount() == 0) return;
-        pageIn(g.getChildAt(0), 60);
+        final View first = g.getChildAt(0);
+        pageIn(first, 60);
+        // 整页兜底：万一某个子 View 的进场动画没跑完，700ms 后把整块内容强制显形
+        if (first != null) {
+            first.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    resetAlpha(first);
+                }
+            }, 700);
+        }
+    }
+
+    /** 递归把「被进场动画置成透明」的容器拉回可见（只处理整体透明的容器，不动已经显形的子项）。 */
+    private static void resetAlpha(View v) {
+        if (v == null) return;
+        try {
+            if (v.getAlpha() < 1f) {
+                v.animate().cancel();
+                v.setAlpha(1f);
+                v.setTranslationY(0f);
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+            }
+            if (v instanceof android.view.ViewGroup) {
+                android.view.ViewGroup g = (android.view.ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) resetAlpha(g.getChildAt(i));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 对某个容器里的直接子 View 做错峰进场（最多 8 个，再多就看不出节奏了）。 */
@@ -65,7 +94,16 @@ public final class Anim {
         }
     }
 
-    /** 单个 View：透明 + 下移 14dp → 原位。 */
+    /**
+     * 单个 View：透明 + 下移 14dp → 原位。
+     *
+     * 进场动画有个坑：它先把 alpha 置 0，再靠动画拉回 1。一旦动画被打断（切后台、
+     * 窗口失焦、上层页面压过来时属性动画被 cancel，或者 View 还没 attach 就 start 了），
+     * alpha 就永远停在 0 —— 整页看着就是「白屏」/「空页面」，而且点哪都没反应。
+     * 「我的关注」偶发空白就是这个：进场动画被掐了。所以这里加两道保险：
+     *  ① withEndAction 在动画结束/取消时把状态复位；
+     *  ② 到点还没显形就强制显形。
+     */
     public static void fadeUp(final View v, long delay) {
         if (off()) return;
         if (v == null) return;
@@ -78,7 +116,37 @@ public final class Anim {
                 .setStartDelay(delay)
                 .setDuration(MID)
                 .setInterpolator(DECEL)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        v.setAlpha(1f);
+                        v.setTranslationY(0f);
+                    }
+                })
                 .start();
+        forceVisible(v, delay + MID + 160);
+    }
+
+    /** 兜底：到点还透明就把这个 View 强制拉回可见（动画被系统打断时救场）。 */
+    private static void forceVisible(final View v, long atMs) {
+        if (v == null) return;
+        try {
+            v.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (v.getAlpha() < 1f) {
+                        v.animate().cancel();
+                        v.setAlpha(1f);
+                        v.setTranslationY(0f);
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                    } else if (v.getTranslationY() != 0f) {
+                        v.setTranslationY(0f);
+                    }
+                }
+            }, atMs);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 列表项进场：从右下方轻轻推上来（比 fadeUp 更有方向感）。 */
@@ -98,7 +166,17 @@ public final class Anim {
                 .setStartDelay(delay)
                 .setDuration(MID + 60)
                 .setInterpolator(DECEL)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        v.setAlpha(1f);
+                        v.setTranslationY(0f);
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                    }
+                })
                 .start();
+        forceVisible(v, delay + MID + 220);
     }
 
     /**

@@ -194,6 +194,145 @@ final class RepoManager {
         holder[0] = dialog(a, box);
     }
 
+    // ---------------------------------------------------------------- 删仓库（带权限自检）
+
+    /**
+     * 仓库长按菜单：看版本资源 / 文件管理 / 复制链接 / 删除仓库。
+     * 「我的 GitHub」的仓库列表和文件管理面板都从这里进，删完调 onDeleted 让列表自己刷新。
+     */
+    static void repoMenu(final Activity a, final Repo repo, final Runnable onDeleted) {
+        if (a == null || repo == null) return;
+        final String[] items = {"看版本资源", "文件管理", "复制仓库链接", "删除仓库"};
+        new androidx.appcompat.app.AlertDialog.Builder(a)
+                .setTitle(repo.fullName)
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            RepoSheet.open(a, repo, null);
+                        } else if (which == 1) {
+                            openRepo(a, repo);
+                        } else if (which == 2) {
+                            copy(a, "https://github.com/" + repo.fullName, "仓库链接已复制");
+                        } else {
+                            deleteWithScopeCheck(a, repo, onDeleted);
+                        }
+                    }
+                })
+                .show();
+    }
+
+    /** 复制到剪贴板（菜单里用）。 */
+    private static void copy(Activity a, String text, String tip) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    a.getSystemService(Activity.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("xunliu", text));
+            Tip.show(a, tip);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 删仓库前先查这个令牌有没有 delete_repo：
+     *  · 有（或读不到权限头，比如细粒度令牌）→ 直接走确认流程；
+     *  · 明确没有 → 先把「去勾 delete_repo」摆出来，而不是等 GitHub 回一句 403 让人猜。
+     */
+    static void deleteWithScopeCheck(final Activity a, final Repo repo, final Runnable onDeleted) {
+        GithubApi.scopes(a, new GithubApi.Callback<String>() {
+            @Override
+            public void onResult(final String result, final String error) {
+                // scopes() 返回 "login|scopes"，回调在线程池线程，必须切回主线程再弹窗
+                a.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String scopes = result == null ? "" : result;
+                        int bar = scopes.indexOf('|');
+                        if (bar >= 0) scopes = scopes.substring(bar + 1);
+                        boolean known = error == null && !scopes.trim().isEmpty();
+                        boolean ok = !known
+                                || scopes.toLowerCase(java.util.Locale.US).contains("delete_repo");
+                        if (ok) {
+                            confirmDelete(a, repo, onDeleted);
+                        } else {
+                            scopeDialog(a, repo, scopes, onDeleted);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /** 令牌缺 delete_repo 时的说明框：给一条能走通的路（去设置 / 硬着头皮试）。 */
+    private static void scopeDialog(final Activity a, final Repo repo, String scopes,
+                                    final Runnable onDeleted) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(head(a, "令牌没有删除仓库的权限",
+                "当前令牌的权限：" + scopes
+                        + "\n\nGitHub 删除仓库要求 delete_repo 权限，不给就一定回 403。"
+                        + "\n· 经典令牌：Settings → Developer settings → Personal access tokens，编辑这个令牌勾上 delete_repo；"
+                        + "\n· 细粒度令牌：进该仓库 Settings → Administration 勾 Read and write；"
+                        + "\n· 别人的仓库、只读协作者没有管理权，也会 403。"));
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "去 GitHub 设置", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                try {
+                    a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/settings/tokens")));
+                } catch (Throwable ignored) {
+                }
+            }
+        }));
+        box.addView(acts);
+        LinearLayout acts2 = rowLine(a);
+        acts2.addView(btn(a, "仍然尝试删除", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                confirmDelete(a, repo, onDeleted);
+            }
+        }));
+        box.addView(acts2);
+        holder[0] = dialog(a, box);
+    }
+
+    /** 真正删除：一次确认，成功后刷新来源列表。 */
+    private static void confirmDelete(final Activity a, final Repo repo, final Runnable onDeleted) {
+        confirm(a, "删除仓库 " + repo.fullName + "？",
+                "会永久删除这个仓库（含全部文件与 Releases），GitHub 上找不回来。",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GithubApi.deleteRepo(a, repo.fullName, new GithubApi.Callback<String>() {
+                            @Override
+                            public void onResult(String ok, String error) {
+                                if (error != null) {
+                                    // 403 的说明已经在 GithubApi 里写明该勾哪个 scope
+                                    Tip.show(a, "删除失败：" + error, true);
+                                    return;
+                                }
+                                Tip.show(a, "已删除 " + repo.fullName);
+                                try {
+                                    Follows.remove(a, repo.fullName);
+                                } catch (Throwable ignored) {
+                                }
+                                if (onDeleted != null) onDeleted.run();
+                            }
+                        });
+                    }
+                });
+    }
+
     // ---------------------------------------------------------------- 仓库文件
 
     private static String openedFor = null;
@@ -240,20 +379,13 @@ final class RepoManager {
         toolbar.addView(btn(a, "删仓库", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                confirm(a, "删除仓库 " + repo.fullName + "？", "删了就找不回来了，需要令牌带 delete_repo 权限。",
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                GithubApi.deleteRepo(a, repo.fullName, new GithubApi.Callback<String>() {
-                                    @Override
-                                    public void onResult(String ok, String error) {
-                                        Tip.show(a, error == null ? "仓库已删除" : "删除失败：" + error,
-                                                error != null);
-                                        if (error == null) d.dismiss();
-                                    }
-                                });
-                            }
-                        });
+                // 先自检 delete_repo：缺权限会明确告诉他去勾哪个 scope，而不是回一句 403
+                deleteWithScopeCheck(a, repo, new Runnable() {
+                    @Override
+                    public void run() {
+                        d.dismiss();
+                    }
+                });
             }
         }));
 

@@ -293,21 +293,63 @@ public final class GithubClient {
             @Override
             public void run() {
                 try {
-                    List<Release> out = new ArrayList<>();
-                    java.util.Set<String> seen = new java.util.HashSet<>();
-                    for (int page = 1; page <= RELEASE_MAX_PAGES; page++) {
-                        String body = get("https://api.github.com/repos/" + repo.fullName
-                                + "/releases?per_page=" + RELEASE_PAGE + "&page=" + page);
-                        JSONArray arr = new JSONArray(body);
-                        if (arr.length() == 0) break;
-                        for (int i = 0; i < arr.length(); i++) {
-                            Release r = parse(arr.optJSONObject(i));
-                            if (r == null || r.isEmpty()) continue;
-                            String key = r.tag == null || r.tag.isEmpty() ? r.name : r.tag;
-                            if (!seen.add(key.toLowerCase(java.util.Locale.US))) continue;
-                            out.add(r);
-                        }
-                        if (arr.length() < RELEASE_PAGE) break;   // 没满一页 = 到底了
+                    // 第一页先同步取：绝大多数仓库只有一页版本（≤50 个），
+                    // 这一页回来就能出面板，不用等后面那几页。
+                    String body = get(releasesUrl(repo, 1));
+                    JSONArray first = new JSONArray(body);
+                    final List<Release> out = new ArrayList<>();
+                    final java.util.Set<String> seen = new java.util.HashSet<>();
+                    mergeReleases(first, out, seen);
+                    if (first.length() < RELEASE_PAGE) {   // 不满一页 = 就这一页
+                        ok(cb, out, null);
+                        return;
+                    }
+
+                    // 还有后续页：2..10 页**并发**取，总耗时≈最慢那一页，不再一页一页串。
+                    // 以前 10 页串行，每页 200–400ms，日志里打开面板 2.1s / 4.1s 就是这么堆出来的。
+                    final int pages = RELEASE_MAX_PAGES - 1;
+                    final JSONArray[] slot = new JSONArray[pages];
+                    final java.util.concurrent.CountDownLatch latch =
+                            new java.util.concurrent.CountDownLatch(pages);
+                    java.util.concurrent.ExecutorService pool =
+                            java.util.concurrent.Executors.newFixedThreadPool(
+                                    Math.min(3, pages), new java.util.concurrent.ThreadFactory() {
+                                        @Override
+                                        public Thread newThread(Runnable r) {
+                                            Thread t = new Thread(r, "releases-page");
+                                            t.setDaemon(true);
+                                            return t;
+                                        }
+                                    });
+                    for (int i = 0; i < pages; i++) {
+                        final int page = i + 2;
+                        pool.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    JSONArray arr = new JSONArray(get(releasesUrl(repo, page)));
+                                    if (arr.length() == 0) {
+                                        // 空页：这一页之后不用再问（后面的页号也只会是空）
+                                        slot[page - 2] = null;
+                                    } else {
+                                        slot[page - 2] = arr;
+                                    }
+                                } catch (Throwable ignored) {
+                                    slot[page - 2] = null;   // 单页失败不影响已经拿到的版本
+                                } finally {
+                                    latch.countDown();
+                                }
+                            }
+                        });
+                    }
+                    latch.await(12, java.util.concurrent.TimeUnit.SECONDS);
+                    pool.shutdown();
+                    // 按页序合并，保证版本顺序跟接口一致
+                    for (int i = 0; i < pages; i++) {
+                        JSONArray arr = slot[i];
+                        if (arr == null) continue;
+                        mergeReleases(arr, out, seen);
+                        if (arr.length() < RELEASE_PAGE) break;   // 不满一页 = 到底了
                     }
                     ok(cb, out, null);
                 } catch (Exception e) {
@@ -315,6 +357,23 @@ public final class GithubClient {
                 }
             }
         });
+    }
+
+    private static String releasesUrl(Repo repo, int page) {
+        return "https://api.github.com/repos/" + repo.fullName
+                + "/releases?per_page=" + RELEASE_PAGE + "&page=" + page;
+    }
+
+    /** 一页 JSON 拆成 Release 并去重（同 tag 只留一条）。 */
+    private static void mergeReleases(JSONArray arr, List<Release> out, java.util.Set<String> seen) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            Release r = parse(arr.optJSONObject(i));
+            if (r == null || r.isEmpty()) continue;
+            String key = r.tag == null || r.tag.isEmpty() ? r.name : r.tag;
+            if (!seen.add(key.toLowerCase(java.util.Locale.US))) continue;
+            out.add(r);
+        }
     }
 
     /** 版本列表每页条数 / 最多翻几页（防止失控翻页打爆额度）。 */

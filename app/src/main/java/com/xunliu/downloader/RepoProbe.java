@@ -33,9 +33,11 @@ public final class RepoProbe {
     private static final long FLUSH_MS = 120;
     /**
      * 一轮补问的总时长上限。搜索接口本身回来之后，标签只是「锦上添花」，
-     * 1.5 秒还没问到的仓库就不等了 —— 等它不如让用户先看到结果、先点进去。
+     * 到点还没问到的仓库就不等了 —— 等它不如让用户先看到结果、先点进去。
+     * 2.20.1 从 1.5s 放宽到 2.5s：日志里 probe.expire 到点时 done 1/2、inflight 1，
+     * 说明是卡在最后一个请求上被硬截断，而不是仓库真的没资源；多给 1 秒通常就补齐了。
      */
-    private static final long TOTAL_MS = 1500;
+    private static final long TOTAL_MS = 2500;
 
     /** UI 侧只需要一句 notifyDataSetChanged()。 */
     public interface Batch {

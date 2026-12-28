@@ -141,6 +141,14 @@ public final class RepoSheet {
     }
 
     public static void open(final Activity act, final Repo repo, final OnStart start) {
+        // 面板已经开着同一个仓库：连 flow 都不开，直接吞掉。
+        // （build() 里还有一层护栏，但那层要等 releases 请求回来才生效，日志里 13.282/13.464
+        //  两次 flow.start 就是同一张卡片被点出两次，白跑一轮网络。）
+        if (LIVE != null && LIVE.isShowing() && repo != null && repo.fullName != null
+                && repo.fullName.equals(LIVE_REPO)
+                && android.os.SystemClock.uptimeMillis() - LIVE_AT < 3000) {
+            return;
+        }
         // flow.open.repo.start（INFO）：打开仓库面板是一次「完整操作」，从这里开一个 flowId，
         // 后面取版本、算安装状态、面板出来都用同一个 id，方便按一次点击串日志。
         final com.xunliu.downloader.log.Trace.Flow flow =

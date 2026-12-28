@@ -74,6 +74,11 @@ public final class Motion {
         // 只有「出」的时候（收起面板）就整段给它，别砍成 35%；有一进一出才按 35/65 分
         long outMs = (in == null) ? Math.max(1, durationMs) : Math.max(1, (long) (durationMs * 0.35f));
         long inMs = Math.max(1, durationMs - outMs);
+        // alpha + 微缩的动画如果让每一帧都重绘整块内容（玻璃卡、圆角、阴影一层套一层），
+        // 120Hz 上每帧预算只有 8.3ms，日志里「tab · 330ms · 27/40 帧（掉 13）」就是掉在这。
+        // 动画这几百毫秒挂硬件层，让 RenderThread 只做纹理合成；动画一结束立刻拆掉释放显存。
+        hardLayer(out, true);
+        hardLayer(in, true);
         if (out != null && out != in && out.getVisibility() == View.VISIBLE) {
             started[0] = true;
             out.animate().cancel();
@@ -86,6 +91,7 @@ public final class Motion {
                             // 复位：下次再显示时不能带着 0.98 的缩放（否则越切越小）
                             out.setScaleX(1f);
                             out.setScaleY(1f);
+                            hardLayer(out, false);
                             if (in == null) end(t);   // 只有出场（收起面板）：到这里就算动画结束
                         }
                     }).start();
@@ -102,11 +108,13 @@ public final class Motion {
                     .withEndAction(new Runnable() {
                         @Override
                         public void run() {
+                            hardLayer(in, false);
                             end(t);
                         }
                     }).start();
         } else if (!started[0]) {
             // 什么都没启动（比如收一个已经不在的视图）：不要留一条 0 帧的假动画
+            hardLayer(in, false);
             end(t);
         }
     }
@@ -294,6 +302,28 @@ public final class Motion {
                             + "/" + expect + " 帧" + (dropped > 0 ? "（掉 " + dropped + "）" : ""), d);
             // 挂到当前点击链路上：页面转场到这里就算「这次点击的终点」
             ClickChain.onAnimEnd(t.type, ms, dropped);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 动画期间的硬件层开关。
+     *
+     * 只为 alpha/scale 动画省重绘：有硬件层时每帧只是把已有纹理做透明度与缩放合成，
+     * 不用整块重新 measure/draw（玻璃卡 + 阴影就是这个 App 里最贵的一帧）。
+     * 代价是一块全屏纹理（1080×2400 约 10MB），所以动画一结束必须立刻拆掉。
+     */
+    private static void hardLayer(View v, boolean on) {
+        if (v == null) return;
+        try {
+            if (on) {
+                if (v.getWidth() > 0 && v.getHeight() > 0
+                        && v.getLayerType() != View.LAYER_TYPE_HARDWARE) {
+                    v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                }
+            } else if (v.getLayerType() != View.LAYER_TYPE_NONE) {
+                v.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
         } catch (Throwable ignored) {
         }
     }

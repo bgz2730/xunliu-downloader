@@ -353,7 +353,12 @@ public class AuthorActivity extends AppCompatActivity {
         adapter.notifyDataSetChanged();
         TextView label = findViewById(R.id.repoCount);
         if (label != null) {
-            label.setText("TA 的仓库（" + items.size() + "/" + allItems.size() + "）");
+            // 「全部」时直接报实际拉到多少个（不再上限 30、不再丢 fork），分类时才显示 x/总数
+            if ("全部".equals(typeFilter)) {
+                label.setText("TA 的仓库（" + allItems.size() + "）");
+            } else {
+                label.setText("TA 的仓库（" + items.size() + "/" + allItems.size() + "）");
+            }
         }
     }
 

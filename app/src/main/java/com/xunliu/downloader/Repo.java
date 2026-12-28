@@ -24,6 +24,8 @@ public class Repo {
     public String topics = "";
     public String category = "";
     public boolean curated = false;
+    /** 是不是 fork 来的仓库。作者主页照实全列，只是给它打个标记，不再因为 fork 就不显示。 */
+    public boolean fork = false;
     public String avatarUrl = "";
 
     public static Repo of(String fullName, String desc) {

@@ -55,6 +55,23 @@ public final class MemDiag {
         public long apiBytes;        // 接口 JSON 缓存
         public int apiCount;
         public long cacheDir;        // getCacheDir()
+
+        // ---------------- 存储（按目录算，回答「软件只有几兆，为什么系统说占了 1GB」）
+        public long apkBytes;        // 安装包本体（应用大小里的那一项，通常几兆）
+        public long filesDir;        // /data/data/<pkg>/files（日志、tasks.json、内部 Download）
+        public long extBase;         // 外部 files 根（Download + 迅流输出）
+        public long dlBytes;         // Download 目录里已下完的文件（APK / 源码 zip）
+        public int dlCount;
+        public long partBytes;       // Download 目录里的 .part（没下完的半截）
+        public int partCount;
+        public long srcBytes;        // 迅流输出/反编译源码（源码解包出来的东西）
+        public int srcCount;
+        public long webviewBytes;    // app_webview（内置浏览器 / 登录页的网页缓存）
+        public long dbBytes;         // databases
+        public long totalData;       // files + 外部 files + cache + webview + databases
+
+        /** 数据总量是否真的算出来了（0 可能是真空，也可能是没权限，页面据此决定显示）。 */
+        public boolean storageReady;
     }
 
     /** 算一份快照。engine 可为 null（子页之外的调用）。线程：后台。 */
@@ -138,14 +155,54 @@ public final class MemDiag {
         s.apiBytes = ApiCache.bytes();
         s.apiCount = ApiCache.count();
         s.cacheDir = dirSize(c.getCacheDir());
+
+        // ---------------- 存储分账：把「数据到底占了哪些目录」逐项量出来
+        try {
+            android.content.pm.PackageInfo pi = c.getPackageManager()
+                    .getPackageInfo(c.getPackageName(), 0);
+            s.apkBytes = new File(pi.applicationInfo.sourceDir).length();
+        } catch (Throwable ignored) {
+        }
+        try {
+            s.filesDir = dirSize(c.getFilesDir());
+            File ext = c.getExternalFilesDir(null);
+            s.extBase = dirSize(ext);
+            File dl = engine != null ? engine.downloadDir() : new File(ext, "Download");
+            File[] dfs = dl == null ? null : dl.listFiles();
+            if (dfs != null) {
+                for (File f : dfs) {
+                    if (f == null || f.isDirectory()) continue;      // 迅流输出 目录单独算
+                    if (f.getName().endsWith(".part")) {
+                        s.partBytes += f.length();
+                        s.partCount++;
+                    } else {
+                        s.dlBytes += f.length();
+                        s.dlCount++;
+                    }
+                }
+            }
+            File src = OutDir.srcDir(c);
+            s.srcBytes = dirSize(src);
+            s.srcCount = OutDir.count(src);
+            File data = new File(c.getApplicationInfo().dataDir);
+            s.webviewBytes = dirSize(new File(data, "app_webview"));
+            s.dbBytes = dirSize(new File(data, "databases"));
+            s.totalData = s.filesDir + s.extBase + s.cacheDir + s.webviewBytes + s.dbBytes;
+            s.storageReady = true;
+        } catch (Throwable ignored) {
+        }
         return s;
     }
 
-    /** 摘要行：「内存 182MB · 图片 12MB · 日志 3MB · 临时 25MB」。 */
+    /** 摘要行：「内存 182MB · 数据 1.2GB · 图片 12MB · 日志 3MB · 临时 25MB」。 */
     public static String brief(Snap s) {
-        return "内存 " + mb(s.pssKb) + " · 图片 " + Fmt.size(s.imgBytes + s.imgRounded)
-                + " · 日志 " + Fmt.size(s.logBytes)
-                + " · 临时 " + Fmt.size(s.tempBytes);
+        StringBuilder sb = new StringBuilder();
+        sb.append("内存 ").append(mb(s.pssKb));
+        if (s.storageReady) sb.append(" · 数据 ").append(Fmt.size(s.totalData));
+        sb.append(" · 图片 ").append(Fmt.size(s.imgBytes + s.imgRounded));
+        sb.append(" · 日志 ").append(Fmt.size(s.logBytes));
+        sb.append(" · 临时 ").append(Fmt.size(s.tempBytes));
+        return sb.toString();
     }
 
     public static String mb(long kb) {
@@ -193,6 +250,57 @@ public final class MemDiag {
         }
         engine.clearFinished();
         return n;
+    }
+
+    /**
+     * 清内置浏览器（app_webview）的网页缓存：Cache / Code Cache / GPUCache / Service Worker。
+     * GitHub 的登录页、网页版 README 每开一次都会往里塞 CSS/JS/图片，长期不删能到几百兆。
+     * 不删 Cookie 与 Local Storage —— 清了登录态就掉了。
+     * 线程：后台（清完回主线程刷数值）。
+     */
+    public static long clearWebView(Context c) {
+        long before = 0;
+        try {
+            File wv = new File(c.getApplicationInfo().dataDir, "app_webview");
+            before = dirSize(wv);
+            String[] junk = {"Cache", "Code Cache", "GPUCache", "Service Worker", "blob_storage",
+                    "DawnCache", "GrShaderCache", "ShaderCache", "WebStorage"};
+            for (String n : junk) deleteTree(new File(wv, n));
+        } catch (Throwable ignored) {
+        }
+        return before;
+    }
+
+    /** 删「迅流输出/反编译源码」下解包出来的源码目录（每次源码解包几十兆，攒着最占地）。 */
+    public static long clearUnpack(Context c) {
+        File src = OutDir.srcDir(c);
+        long before = dirSize(src);
+        File[] fs = src.listFiles();
+        if (fs != null) for (File f : fs) deleteTree(f);
+        return before;
+    }
+
+    /** 清 cache 目录（系统随时可回收的临时文件：安装器拷贝、压缩包临时件等）。 */
+    public static long clearCacheDir(Context c) {
+        File d = c.getCacheDir();
+        long before = dirSize(d);
+        File[] fs = d == null ? null : d.listFiles();
+        if (fs != null) for (File f : fs) deleteTree(f);
+        return before;
+    }
+
+    /** 递归删（先子后父），删不掉的忽略。 */
+    public static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] fs = f.listFiles();
+            if (fs != null) for (File x : fs) deleteTree(x);
+        }
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

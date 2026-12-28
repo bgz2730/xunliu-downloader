@@ -157,8 +157,15 @@ public class TokenWebActivity extends Activity {
     protected void onDestroy() {
         try {
             if (web != null) {
+                // 登录页会加载 GitHub 的整套 CSS/JS/图片，缓存全落进 app_webview；
+                // 这个页面只用来取一次 token，退出时把网页缓存一起清掉，不留几十兆垃圾
+                try {
+                    web.clearCache(true);
+                } catch (Throwable ignored) {
+                }
                 web.stopLoading();
                 web.destroy();
+                web = null;
             }
         } catch (Throwable ignored) {
         }

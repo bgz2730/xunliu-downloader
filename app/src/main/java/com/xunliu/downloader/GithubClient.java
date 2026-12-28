@@ -319,29 +319,52 @@ public final class GithubClient {
         });
     }
 
-    /** 作者名下的仓库（按推送时间排，最多 30 个）。 */
+    /** 每页条数：50 条一页的 JSON 大约 130KB，还在 ApiCache 的 192KB 单条上限内，能吃到缓存。 */
+    private static final int REPO_PAGE = 50;
+    /** 最多翻 20 页（1000 个仓库）；正常人主页远到不了，纯粹是防止失控翻页打爆额度。 */
+    private static final int REPO_MAX_PAGES = 20;
+
+    /**
+     * 作者名下的仓库：**有多少拉多少**。
+     *
+     * 以前这里是 {@code per_page=30} 且 {@code if (fork) continue} —— 两个坑叠在一起：
+     *  · 超过 30 个的直接看不到（GitHub 一页最多就 30 条，不翻页就永远只有第一页）；
+     *  · 作者主页里有一大半是 fork（改主题、魔改、抄来的库都算 fork），被 continue 掉之后
+     *    列表只剩几个原创仓库，用户看到的就是「TA 明明有 10 个仓库，软件永远只显示 3 个」。
+     *
+     * 现在：按页拉（每页 50、最多 20 页），fork 也收进列表并打上标记（StoreAdapter 会显示「Fork」），
+     * 按 full_name 去重，最后按星数降序。
+     */
     public static void userRepos(final String login, final Callback<List<Repo>> cb) {
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String body = get("https://api.github.com/users/" + login
-                            + "/repos?sort=pushed&per_page=30");
-                    JSONArray arr = new JSONArray(body);
                     List<Repo> out = new ArrayList<>();
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject it = arr.optJSONObject(i);
-                        if (it == null) continue;
-                        if (it.optBoolean("fork")) continue;
-                        Repo r = new Repo();
-                        r.fullName = Js.str(it, "full_name");
-                        r.name = Js.str(it, "name");
-                        r.owner = login;
-                        r.desc = Js.str(it, "description");
-                        r.stars = it.optInt("stargazers_count");
-                        r.forks = it.optInt("forks_count");
-                        r.avatarUrl = "https://github.com/" + login + ".png?size=128";
-                        if (!r.fullName.isEmpty()) out.add(r);
+                    java.util.Set<String> seen = new java.util.HashSet<>();
+                    for (int page = 1; page <= REPO_MAX_PAGES; page++) {
+                        String body = get("https://api.github.com/users/" + login
+                                + "/repos?sort=pushed&per_page=" + REPO_PAGE + "&page=" + page);
+                        JSONArray arr = new JSONArray(body);
+                        if (arr.length() == 0) break;
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject it = arr.optJSONObject(i);
+                            if (it == null) continue;
+                            Repo r = new Repo();
+                            r.fullName = Js.str(it, "full_name");
+                            if (r.fullName.isEmpty()) continue;
+                            if (!seen.add(r.fullName.toLowerCase(java.util.Locale.US))) continue;
+                            r.name = Js.str(it, "name");
+                            r.owner = login;
+                            r.desc = Js.str(it, "description");
+                            r.stars = it.optInt("stargazers_count");
+                            r.forks = it.optInt("forks_count");
+                            r.fork = it.optBoolean("fork");
+                            r.avatarUrl = "https://github.com/" + login + ".png?size=128";
+                            out.add(r);
+                        }
+                        // 没满一页说明已经到底了，别再白问一次
+                        if (arr.length() < REPO_PAGE) break;
                     }
                     Collections.sort(out, new Comparator<Repo>() {
                         @Override

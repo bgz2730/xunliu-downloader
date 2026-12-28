@@ -3457,6 +3457,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final SetRow apiRow = settingsStatus(g2, "接口 JSON 缓存", "GitHub 响应，内存压力时自动缩", "统计中…");
         final SetRow cacheRow = settingsStatus(g2, "应用缓存目录", "cache/（系统可随时回收）", "统计中…");
 
+        // ---------------- 存储分账：安装包几兆，数据却占 1GB 时，答案一定在这几行里
+        LinearLayout g2s = settingsGroup(holder, "存储占用（按目录）");
+        final SetRow apkRow = settingsStatus(g2s, "安装包本体", "系统「应用大小」里的那一项", "统计中…");
+        final SetRow dataRow = settingsStatus(g2s, "应用数据合计", "系统「用户数据」就是这几项之和", "统计中…");
+        final SetRow dlRow = settingsStatus(g2s, "下载目录（已完成）", "你下过的 APK / 源码 zip，不会被自动删", "统计中…");
+        final SetRow partRow = settingsStatus(g2s, "没下完的半截文件", ".part 断点数据", "统计中…");
+        final SetRow srcRow = settingsStatus(g2s, "源码解包目录", "每次「源码解包」都会生成一份", "统计中…");
+        final SetRow wvRow = settingsStatus(g2s, "内置浏览器缓存", "登录页 / 网页版页面留下的 CSS、JS、图片", "统计中…");
+        final SetRow filesRow = settingsStatus(g2s, "内部数据（files）", "日志、tasks.json、内部下载", "统计中…");
+        final SetRow extRow = settingsStatus(g2s, "外部数据（外部 files）", "Download + 迅流输出", "统计中…");
+        final SetRow dbRow = settingsStatus(g2s, "数据库", "databases/", "统计中…");
+
         // ---------------- 清理动作（危险项二次确认）
         LinearLayout g3 = settingsGroup(holder, "清理");
         LinearLayout r1 = new LinearLayout(this);
@@ -3522,8 +3534,84 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         LinearLayout r3 = new LinearLayout(this);
         r3.setOrientation(LinearLayout.HORIZONTAL);
-        r3.setPadding(dp(12), 0, dp(12), dp(12));
-        memAction(r3, "回收列表内存", true, new Runnable() {
+        r3.setPadding(dp(12), 0, dp(12), dp(6));
+        memAction(r3, "清浏览器缓存", false, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清理内置浏览器缓存",
+                        "只删网页缓存（Cache / GPUCache / Service Worker），登录态和设置都保留。网页下次打开会重新加载。",
+                        "清理", new Runnable() {
+                            @Override
+                            public void run() {
+                                final Context ctx = MainActivity.this;
+                                new Thread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        final long freed = MemDiag.clearWebView(ctx);
+                                        runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                toast(freed > 0 ? "已清浏览器缓存，释放 " + Fmt.size(freed) : "浏览器缓存本来就是空的");
+                                                rebuildMem(holder, page);
+                                            }
+                                        });
+                                    }
+                                }, "mem-wv").start();
+                            }
+                        });
+            }
+        });
+        memAction(r3, "清理解包源码", false, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清理源码解包目录",
+                        "删掉「迅流输出/反编译源码」下已解包出来的源码目录（每次几十兆）。下载目录里的原始 zip 不动。",
+                        "清理", new Runnable() {
+                            @Override
+                            public void run() {
+                                final Context ctx = MainActivity.this;
+                                new Thread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        final long freed = MemDiag.clearUnpack(ctx);
+                                        runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                toast(freed > 0 ? "已清理解包源码，释放 " + Fmt.size(freed) : "没有解包出来的源码");
+                                                rebuildMem(holder, page);
+                                            }
+                                        });
+                                    }
+                                }, "mem-src").start();
+                            }
+                        });
+            }
+        });
+        g3.addView(r3, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout r4 = new LinearLayout(this);
+        r4.setOrientation(LinearLayout.HORIZONTAL);
+        r4.setPadding(dp(12), 0, dp(12), dp(6));
+        memAction(r4, "清 cache 目录", false, new Runnable() {
+            @Override
+            public void run() {
+                final Context ctx = MainActivity.this;
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final long freed = MemDiag.clearCacheDir(ctx);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast(freed > 0 ? "已清 cache，释放 " + Fmt.size(freed) : "cache 目录本来就是空的");
+                                rebuildMem(holder, page);
+                            }
+                        });
+                    }
+                }, "mem-cache").start();
+            }
+        });
+        memAction(r4, "回收列表内存", true, new Runnable() {
             @Override
             public void run() {
                 final long freed = MemDiag.reclaim();
@@ -3531,7 +3619,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 rebuildMem(holder, page);
             }
         });
-        g3.addView(r3, new LinearLayout.LayoutParams(-1, -2));
+        g3.addView(r4, new LinearLayout.LayoutParams(-1, -2));
 
         TextView tip = new TextView(this);
         tip.setText("自动清理：系统内存紧张（onTrimMemory / onLowMemory）时只清图片与接口缓存；"
@@ -3568,6 +3656,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         spRow.value.setText(Fmt.size(s.spBytes) + " · " + s.spFiles + " 文件");
                         apiRow.value.setText(Fmt.size(s.apiBytes) + " · " + s.apiCount + " 条");
                         cacheRow.value.setText(Fmt.size(s.cacheDir));
+
+                        apkRow.value.setText(Fmt.size(s.apkBytes));
+                        dataRow.value.setText(s.storageReady ? Fmt.size(s.totalData) : "读不到");
+                        dlRow.value.setText(Fmt.size(s.dlBytes) + " · " + s.dlCount + " 个文件");
+                        partRow.value.setText(Fmt.size(s.partBytes) + " · " + s.partCount + " 个");
+                        srcRow.value.setText(Fmt.size(s.srcBytes) + " · " + s.srcCount + " 份");
+                        wvRow.value.setText(Fmt.size(s.webviewBytes));
+                        filesRow.value.setText(Fmt.size(s.filesDir));
+                        extRow.value.setText(Fmt.size(s.extBase));
+                        dbRow.value.setText(Fmt.size(s.dbBytes));
                     }
                 });
             }

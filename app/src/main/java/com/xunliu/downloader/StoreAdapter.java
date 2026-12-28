@@ -239,6 +239,8 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         set(h.meta, clip(meta, 96));
 
         String desc = clip(cleanDesc(r.desc), 110);   // 先清掉裸 URL，再截 110 字 + 两行省略
+        // fork 来的仓库照样显示，只在简介前标一句「Fork」，免得用户以为这是作者原创
+        if (r.fork) desc = desc.isEmpty() ? "Fork 仓库" : ("Fork · " + desc);
         if (desc.isEmpty()) {
             if (h.desc.getVisibility() != View.GONE) h.desc.setVisibility(View.GONE);
         } else {

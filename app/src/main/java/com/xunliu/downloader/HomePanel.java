@@ -321,6 +321,10 @@ public final class HomePanel {
 
     private Runnable pendingBuild;
 
+    /** 交流消息一次铺多少条（其余折叠成「展开」行，避免主线程一次建几十张卡）。 */
+    private static final int MSG_CHAT_PAGE = 24;
+    private boolean msgChatAll = false;
+
     /** 动画结束后再重建：连续切 Tab 时只保留最后一次，不会排一堆。 */
     private void deferRebuild(final int which) {
         if (pendingBuild != null) host.removeCallbacks(pendingBuild);
@@ -877,11 +881,35 @@ public final class HomePanel {
             i++;
         }
         if (group && !chat.isEmpty()) msgList.addView(msgSectionHead("交流评论"));
+        // 交流一条一张卡（每条 6~8 个 View），一次全铺出来主线程要 200ms+（日志 233ms 那条）。
+        // 先铺最近 24 条，剩下的给一个「展开」行，点了才建——同一个页面重复打开也是复用同一份列表。
+        int chatShown = 0;
         for (Msgs.M m : chat) {
+            if (!msgChatAll && chatShown >= MSG_CHAT_PAGE) break;
             View r = chatCard(m, fmt);
             if (msgFirst && i < 6) Anim.riseIn(r, 30L * i);
             msgList.addView(r);
             i++;
+            chatShown++;
+        }
+        if (!msgChatAll && chat.size() > MSG_CHAT_PAGE) {
+            final int rest = chat.size() - MSG_CHAT_PAGE;
+            TextView more = new TextView(act);
+            more.setText("展开更早的 " + rest + " 条交流");
+            more.setTextSize(12f);
+            more.setGravity(Gravity.CENTER);
+            more.setTextColor(Ui.col(act, R.color.accent_dark));
+            more.setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 12));
+            more.setBackground(Ui.subtle(act, 14f));
+            more.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    msgChatAll = true;
+                    msgSig = "";     // 强制重画（否则签名相同会直接 return）
+                    buildMsg();
+                }
+            });
+            msgList.addView(more);
         }
         if (group && !bot.isEmpty()) msgList.addView(msgSectionHead("机器人播报（已折叠）"));
         for (Msgs.M m : bot) {

@@ -32,6 +32,8 @@ public class AuthorActivity extends AppCompatActivity {
     private final List<Repo> items = new ArrayList<>();
     /** 全部 / 软件（APK） / 源码 · 库，作者仓库按类型归类。 */
     private final List<Repo> allItems = new ArrayList<>();
+    /** 作者资源搜索关键词（只在这位作者的仓库里过滤，不发请求）。 */
+    private String keyword = "";
     private String typeFilter = "全部";
     private StoreAdapter adapter;
     private View content;
@@ -151,6 +153,7 @@ public class AuthorActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.login)).setText(TextUtils.isEmpty(repoHint) ? "" : repoHint);
         ((TextView) findViewById(R.id.bio)).setText("加载中…");
 
+        bindSearch();
         buildTypeRow();
         loadProfile();
         loadRepos();
@@ -232,6 +235,50 @@ public class AuthorActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    /**
+     * 作者资源搜索（放大镜）：只搜这位作者自己的仓库。
+     *
+     * 为什么不打搜索接口：作者页的仓库本来就是整页拉全的（2.19.7 起翻页拉到底、fork 也保留），
+     * 本地匹配比再发一次 search 请求快得多，而且不会把「别的作者的仓库」混进来 ——
+     * 这正是「只搜索作者上传的资源」最省事也最准的做法。
+     * 匹配范围：名字、描述、topics、owner/name 全名；多个关键词按空格分开，要求全部命中。
+     */
+    private void bindSearch() {
+        android.widget.EditText box = findViewById(R.id.repoSearch);
+        if (box == null) return;
+        box.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                String now = e == null ? "" : e.toString().trim();
+                if (now.equals(keyword)) return;
+                keyword = now;
+                applyType();
+            }
+        });
+    }
+
+    /** 这条仓库是否命中当前关键词（空关键词 = 全部命中）。 */
+    private boolean matchKeyword(Repo r, String kw) {
+        if (kw == null || kw.isEmpty()) return true;
+        String hay = ((r.name == null ? "" : r.name) + "\u0001"
+                + (r.fullName == null ? "" : r.fullName) + "\u0001"
+                + (r.desc == null ? "" : r.desc) + "\u0001"
+                + (r.topics == null ? "" : r.topics)).toLowerCase(java.util.Locale.US);
+        for (String word : kw.toLowerCase(java.util.Locale.US).split("\\s+")) {
+            if (word.isEmpty()) continue;
+            if (!hay.contains(word)) return false;
+        }
+        return true;
     }
 
     private void loadRepos() {
@@ -352,6 +399,7 @@ public class AuthorActivity extends AppCompatActivity {
     private void applyType() {
         items.clear();
         for (Repo r : allItems) {
+            if (!matchKeyword(r, keyword)) continue;      // 关键词优先：只在这位作者的仓库里筛
             if ("全部".equals(typeFilter)) items.add(r);
             else if ("软件 APK".equals(typeFilter) && looksLikeApp(r)) items.add(r);
             else if ("源码 · 库".equals(typeFilter) && !looksLikeApp(r)) items.add(r);
@@ -369,7 +417,10 @@ public class AuthorActivity extends AppCompatActivity {
         TextView label = findViewById(R.id.repoCount);
         if (label != null) {
             // 「全部」时直接报实际拉到多少个（不再上限 30、不再丢 fork），分类时才显示 x/总数
-            if ("全部".equals(typeFilter)) {
+            if (!keyword.isEmpty()) {
+                // 搜索中：报「命中几条 / 共几条」，用户一眼知道是不是关键词太窄
+                label.setText("搜「" + keyword + "」· " + items.size() + "/" + allItems.size());
+            } else if ("全部".equals(typeFilter)) {
                 label.setText("TA 的仓库（" + allItems.size() + "）");
             } else {
                 label.setText("TA 的仓库（" + items.size() + "/" + allItems.size() + "）");
@@ -419,12 +470,33 @@ public class AuthorActivity extends AppCompatActivity {
                 if (i[0] < items.size()) {
                     repoBox.postDelayed(step[0], 8);
                 } else {
+                    if (items.isEmpty()) showEmpty();
                     rendering.set(false);
                     if (renderDirty) renderRows();
                 }
             }
         };
         step[0].run();
+    }
+
+    /** 空态：搜索没命中 / 这一类没有仓库 / 这个作者什么都没有，分别给不同的话。 */
+    private void showEmpty() {
+        if (repoBox == null) return;
+        TextView t = new TextView(this);
+        String msg;
+        if (!keyword.isEmpty()) {
+            msg = "TA 没有名字/描述里带「" + keyword + "」的仓库。\n换个更短的关键词试试，或者清空搜索看全部 " + allItems.size() + " 个。";
+        } else if (allItems.isEmpty()) {
+            msg = "这个作者还没有公开仓库。";
+        } else {
+            msg = "这一类下没有仓库，切回「全部」看看。";
+        }
+        t.setText(msg);
+        t.setTextSize(12.5f);
+        t.setLineSpacing(Ui.dp(this, 3), 1f);
+        t.setTextColor(Ui.textSecondary(this));
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16));
+        repoBox.addView(t);
     }
 
     private void openConnections(boolean followers) {

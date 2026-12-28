@@ -151,6 +151,8 @@ public final class RepoSheet {
         }
         // flow.open.repo.start（INFO）：打开仓库面板是一次「完整操作」，从这里开一个 flowId，
         // 后面取版本、算安装状态、面板出来都用同一个 id，方便按一次点击串日志。
+        // 本机浏览次数 +1（只统计真正点开面板的，作者页/搜索页/关注页点开都算一次）
+        Views.hit(act, repo.fullName);
         final com.xunliu.downloader.log.Trace.Flow flow =
                 com.xunliu.downloader.log.Trace.begin("打开 " + repo.fullName);
         final Ph ph = new Ph();   // 各阶段耗时（index / network / detect / notes）
@@ -347,8 +349,10 @@ public final class RepoSheet {
         TextView title = d.findViewById(R.id.title);
         title.setText(repo.name);
         TextView sub = d.findViewById(R.id.subtitle);
+        String seen = Views.text(act, repo.fullName);
         sub.setText(repo.fullName + " · " + rels.size() + " 个版本"
-                + (repo.stars > 0 ? " · " + repo.starsText() : ""));
+                + (repo.stars > 0 ? " · " + repo.starsText() : "")
+                + (seen.isEmpty() ? "" : " · " + seen));
 
         // ---------- 信息胶囊：星数 / Fork / 分类，一眼判断值不值得下
         // 已装应用列表还没扫过时先热一遍：热完把资产行上的「本机 vX / 可更新」补上，

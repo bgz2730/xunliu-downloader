@@ -113,10 +113,35 @@ public final class Msgs {
         return c.getSharedPreferences("xunliu_prefs", Context.MODE_PRIVATE);
     }
 
+    /**
+     * 解析结果缓存。
+     *
+     * 为什么必须有：all() 每次都要把整串 JSON 重新解析一遍，还要对每条正文跑 Html.plain 的正则
+     * （findNextImpl 是 native 正则）。而它被调用得非常频繁——onResume 画角标要两次
+     * （unreadFollow + unread）、列表、计数、轮询各一次。2.20.4 日志里
+     * 「主线程单条消息 330ms」的栈就是 onResume → paintMsgDot → unreadFollow → all → M.from → Html.plain。
+     * 现在按「原始字符串的长度 + hashCode」做键缓存解析结果，写操作（save/clear/markRead）主动失效。
+     */
+    private static List<M> MEMO;
+    private static int MEMO_LEN = -1;
+    private static int MEMO_HASH;
+
+    private static void invalidateMemo() {
+        MEMO = null;
+        MEMO_LEN = -1;
+    }
+
     public static List<M> all(Context c) {
-        List<M> out = new ArrayList<>();
         String raw = sp(c).getString(KEY, "");
-        if (raw == null || raw.isEmpty()) return out;
+        if (raw == null || raw.isEmpty()) {
+            invalidateMemo();
+            return new ArrayList<>();
+        }
+        int h = raw.hashCode();
+        if (MEMO != null && MEMO_LEN == raw.length() && MEMO_HASH == h) {
+            return new ArrayList<>(MEMO);   // 外面会改列表/字段，返回副本，缓存本体不动
+        }
+        List<M> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
@@ -125,10 +150,14 @@ public final class Msgs {
             }
         } catch (Exception ignored) {
         }
+        MEMO = new ArrayList<>(out);
+        MEMO_LEN = raw.length();
+        MEMO_HASH = h;
         return out;
     }
 
     private static void save(Context c, List<M> list) {
+        invalidateMemo();
         JSONArray arr = new JSONArray();
         for (M m : list) arr.put(m.toJson());
         sp(c).edit().putString(KEY, arr.toString()).apply();

@@ -239,6 +239,9 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         if (!stars.isEmpty()) meta = meta + " · " + stars;
         String dl = r.downloadsText();
         if (!dl.isEmpty()) meta = meta + " · " + dl;
+        // 本机浏览次数：点开过才显示，避免每行都挂一个「浏览 0 次」的噪音
+        String viewed = Views.text(ctx, r.fullName);
+        if (!viewed.isEmpty()) meta = meta + " · " + viewed;
         if (noResMeta) {
             meta = meta + " · 暂无安装包";
         } else if (installed) {

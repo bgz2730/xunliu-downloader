@@ -319,6 +319,43 @@
                 android:textColor="@color/text_tertiary"
                 android:textSize="12sp" />
 
+            <!-- 作者资源搜索：只在这位作者的仓库里找（名字 / 描述 / topics / 仓库全名），
+                 带放大镜。数据本来就是整页拉全的，这里纯本地过滤，不等网络。 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_search_field"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="10dp">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="搜索"
+                    android:src="@drawable/ic_search"
+                    android:tint="@color/text_tertiary" />
+
+                <EditText
+                    android:id="@+id/repoSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="搜索 TA 的仓库（名字 / 描述 / 标签）"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingTop="9dp"
+                    android:paddingBottom="9dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_tertiary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
             <HorizontalScrollView
                 android:id="@+id/typeScroll"
                 android:layout_width="match_parent"

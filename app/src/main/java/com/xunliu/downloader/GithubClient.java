@@ -63,9 +63,12 @@ public final class GithubClient {
                 long waitMs = tApi - submitAt;          // 排队等待（毫秒）
                 logNetStart("search", keyword, waitMs, queuedAtSubmit, flowId);
                 try {
+                    // 查询式：命中范围限定在 名称 / 描述 / topics —— 不再让「README 里提过一嘴」的仓库充数
+                    String q = keyword;
+                    if (!keyword.contains(":")) q = keyword + " in:name,description,topics";
                     String body = get("https://api.github.com/search/repositories?q="
-                            + URLEncoder.encode(keyword, "UTF-8")
-                            + "&sort=stars&order=desc&per_page=50");
+                            + URLEncoder.encode(q, "UTF-8")
+                            + "&per_page=50");
                     long netMs = android.os.SystemClock.uptimeMillis() - tApi;   // 真正请求耗时（毫秒）
                     JSONObject o = new JSONObject(body);
                     JSONArray items = o.optJSONArray("items");
@@ -96,6 +99,7 @@ public final class GithubClient {
                             if (!r.fullName.isEmpty()) list.add(r);
                         }
                     }
+                    list = rankForSearch(list, keyword);   // 本地重排：名字命中 > 描述命中，常看的靠前
                     logNetDone("search", keyword, waitMs, netMs, body == null ? 0 : body.length(),
                             list.size(), 200, null, flowId);
                     ok(cb, list, null);
@@ -485,6 +489,72 @@ public final class GithubClient {
         });
     }
 
+    /**
+     * 搜索结果重排：GitHub 的 best-match 把「几十万星、只在 README 里提过一嘴关键词」的仓库排前面，
+     * 用户搜 dsh 想找的是名字/描述里真有 dsh 的。这里按信号打分：
+     *  · 仓库名完全等于关键词  +120
+     *  · 仓库名以关键词开头    +90
+     *  · 仓库名包含关键词      +70
+     *  · 描述包含              +35
+     *  · topics 包含           +20
+     *  · 作者名包含            +10
+     *  · 本机看过这个资源      +25（你的习惯比通用热度更有用）
+     *  · 星数 log10            +0~7（只做微调，不让大仓库压掉精确命中）
+     * 多个关键词按空格分开：必须全部命中，否则这条直接丢掉（两词以上的噪声太大，宁可少给也不给错）。
+     */
+    private static List<Repo> rankForSearch(List<Repo> in, String keyword) {
+        final String kw = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.US);
+        if (in == null || in.isEmpty() || kw.isEmpty()) return in;
+        final String[] words = kw.split("\\s+");
+        final java.util.HashMap<String, Integer> score = new java.util.HashMap<>();
+        java.util.List<Repo> keep = new java.util.ArrayList<>();
+        android.content.Context ctx = null;
+        try {
+            ctx = com.xunliu.downloader.GithubApi.AppHolder.ctx();
+        } catch (Throwable ignored) {
+        }
+        for (Repo r : in) {
+            if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
+            String name = r.name == null ? "" : r.name.toLowerCase(java.util.Locale.US);
+            String desc = r.desc == null ? "" : r.desc.toLowerCase(java.util.Locale.US);
+            String topics = r.topics == null ? "" : r.topics.toLowerCase(java.util.Locale.US);
+            String owner = r.owner == null ? "" : r.owner.toLowerCase(java.util.Locale.US);
+            String all = name + " " + desc + " " + topics + " " + owner;
+            int nWords = 0, hit = 0;
+            for (String w : words) {
+                if (w.isEmpty()) continue;
+                nWords++;
+                if (all.contains(w)) hit++;
+            }
+            if (nWords > 1 && hit < nWords) continue;
+            int sc = 0;
+            if (name.equals(kw)) sc += 120;
+            else if (name.startsWith(kw)) sc += 90;
+            else if (name.contains(kw)) sc += 70;
+            if (desc.contains(kw)) sc += 35;
+            if (topics.contains(kw)) sc += 20;
+            if (owner.contains(kw)) sc += 10;
+            if (ctx != null && com.xunliu.downloader.Views.seen(ctx, r.fullName)) sc += 25;
+            sc += (int) Math.min(7, Math.log10(Math.max(0, r.stars) + 1));
+            if (sc <= 0) continue;
+            score.put(r.fullName, sc);
+            keep.add(r);
+        }
+        try {
+            java.util.Collections.sort(keep, new java.util.Comparator<Repo>() {
+                @Override
+                public int compare(Repo a, Repo b) {
+                    int sa = score.containsKey(a.fullName) ? score.get(a.fullName) : 0;
+                    int sb = score.containsKey(b.fullName) ? score.get(b.fullName) : 0;
+                    if (sa != sb) return sb - sa;
+                    return b.stars - a.stars;
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+        return keep;
+    }
+
     private static List<Repo> parseRepoList(String body) throws Exception {
         JSONObject root = new JSONObject(body);
         JSONArray arr = root.optJSONArray("items");
@@ -575,9 +645,37 @@ public final class GithubClient {
 
     /** 接口备用入口：api.github.com 在国内经常要等十几秒，镜像域名有时反而更快。 */
     private static final String[] API_HOSTS = {
-            "https://api.github.com",
-            "https://api.kkgithub.com"
+            "https://api.github.com"
     };
+
+    /**
+     * 备用接口拉黑表（本类自己维护）。
+     *
+     * 之前借用 Mirrors.markBad：它只认「文件镜像前缀」（gh-proxy 那一类）和 HOST 表里的域名，
+     * api.kkgithub.com 不在其中 → prefixOf 返回空 → 直接 return，等于根本没拉黑，
+     * 2.20.4 日志里那 29 条 TLSV1_ALERT_UNRECOGNIZED_NAME 就是这么反复白连出来的。
+     * 现在这里按 host 自己记：第一次坏 5 分钟，连着坏翻倍，最长 2 小时。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> API_BAD =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean apiBad(String host) {
+        if (host == null) return false;
+        long[] v = API_BAD.get(host);
+        if (v == null) return false;
+        return System.currentTimeMillis() < v[0];
+    }
+
+    private static void markApiBad(String line) {
+        if (line == null) return;
+        String host = line;
+        int slash = host.indexOf('/', "https://".length());
+        if (slash > 0) host = host.substring(0, slash);
+        long[] v = API_BAD.get(host);
+        int strikes = v == null ? 0 : (int) v[1];
+        long ttl = Math.min(2 * 60 * 60 * 1000L, 5 * 60 * 1000L * (1L << Math.min(5, strikes)));
+        API_BAD.put(host, new long[]{System.currentTimeMillis() + ttl, strikes + 1});
+    }
 
     /**
      * 国内专用线路：直连 + 备用接口 + 文件镜像一起发车，谁先返回合法 JSON 就用谁，其余结果丢弃。
@@ -650,7 +748,7 @@ public final class GithubClient {
                 if (url.startsWith(host)) continue;
                 // 备用接口被判定坏掉（证书/SNI 出错、连续超时）就不再拿它发车，
                 // 日志里 api.kkgithub.com 那 54 条 TLSV1_ALERT_UNRECOGNIZED_NAME 就是白连。
-                if (ctx != null && Mirrors.isBad(ctx, host)) continue;
+                if (apiBad(host) || (ctx != null && Mirrors.isBad(ctx, host))) continue;
                 lines.add(host + url.substring("https://api.github.com".length()));
             }
         } else {
@@ -718,6 +816,7 @@ public final class GithubClient {
                 || m.contains("Certificate") || e instanceof java.net.UnknownHostException
                 || m.contains("timeout") || m.contains("timed out");
         if (!broken) return;
+        markApiBad(line);
         try {
             android.content.Context ctx = GithubApi.AppHolder.ctx();
             if (ctx != null) Mirrors.markBad(ctx, line);
@@ -731,7 +830,9 @@ public final class GithubClient {
     private static final long FAIL_LOG_WINDOW = 60 * 1000L;
 
     private static boolean shouldLogFail(String url, String msg) {
-        String k = url + "|" + msg;
+        // key 里不要带「网络失败 581ms」这种耗时：每次都不一样，去重等于没做
+        String tail = msg == null ? "" : msg.length() > 40 ? msg.substring(0, 40) : msg;
+        String k = url + "|" + tail;
         long now = System.currentTimeMillis();
         Long at = FAIL_LOGGED.get(k);
         if (at != null && now - at < FAIL_LOG_WINDOW) return false;

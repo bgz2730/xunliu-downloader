@@ -438,6 +438,62 @@ public final class Auth {
         putUsers(c, r, m);
     }
 
+    // ------------------------------------------------------------------ 给后端 App 的脱敏导出
+
+    /**
+     * 供后端 App（同签名 ContentProvider）读的 JSON：只有可展示字段，**不含盐与哈希**。
+     * 结构：{"users":[{...}],"count":n,"todayActive":n,"acts":n}
+     */
+    public static String exportJson(Context c) {
+        Map<String, U> m = users(c);
+        long todayStart = todayStartMs();
+        int active = 0;
+        long acts = 0;
+        JSONArray arr = new JSONArray();
+        for (U u : m.values()) {
+            if (u.active >= todayStart) active++;
+            acts += (long) u.dl + u.search + u.browse + u.follow + u.launch;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("user", u.user);
+                o.put("nick", u.nick);
+                o.put("created", u.created);
+                o.put("last", u.last);
+                o.put("active", u.active);
+                o.put("banned", u.banned);
+                o.put("dl", u.dl);
+                o.put("search", u.search);
+                o.put("browse", u.browse);
+                o.put("follow", u.follow);
+                o.put("launch", u.launch);
+                arr.put(o);
+            } catch (Throwable ignored) {
+            }
+        }
+        JSONObject root = new JSONObject();
+        try {
+            root.put("users", arr);
+            root.put("count", m.size());
+            root.put("todayActive", active);
+            root.put("acts", acts);
+            String cur = current(c);
+            root.put("current", cur == null ? "" : cur);
+            root.put("version", AppConfig.VERSION_NAME);
+            root.put("code", AppConfig.VERSION_CODE);
+        } catch (Throwable ignored) {
+        }
+        return root.toString();
+    }
+
+    private static long todayStartMs() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
     // ------------------------------------------------------------------ 管理员密码
 
     public static boolean adminSet(Context c) {

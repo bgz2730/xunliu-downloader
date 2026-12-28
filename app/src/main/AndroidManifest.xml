@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- 后端 App 专用：signature 级 → 只有用同一张 keystore 签名的 App 才拿得到 -->
+    <permission
+        android:name="com.xunliu.downloader.xl.permission.AUTH"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.xunliu.downloader.xl.permission.AUTH" />
 
     <!-- 第三方工具（CodeAssist / AIDE）注入清单时不会带 uses-sdk，手动写死，
          否则会报 "minSdkVersion 1 cannot be smaller than version 14 declared in library" -->
@@ -60,6 +65,12 @@
             </intent-filter>
         </activity>
 
+        <provider
+            android:name=".AuthProvider"
+            android:authorities="com.xunliu.downloader.xl.auth"
+            android:exported="true"
+            android:permission="com.xunliu.downloader.xl.permission.AUTH" />
+
         <activity
             android:name=".LoginActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
@@ -67,13 +78,6 @@
             android:launchMode="singleTop"
             android:theme="@style/AppTheme.Page"
             android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".AdminActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:exported="false"
-            android:parentActivityName=".MainActivity"
-            android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".StoreActivity"

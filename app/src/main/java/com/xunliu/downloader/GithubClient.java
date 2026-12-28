@@ -636,12 +636,14 @@ public final class GithubClient {
         List<String> lines = new ArrayList<>();
         if (url.startsWith("https://api.github.com/")) {
             lines.add(url);
-            // 有 token 就只走官方接口：多打一个备用接口等于白烧一次额度，还可能触发限流
-            if (tk.isEmpty()) {
-                for (String host : API_HOSTS) {
-                    if (url.startsWith(host)) continue;
-                    lines.add(host + url.substring("https://api.github.com".length()));
-                }
+            // 备用接口照样一起发车 —— 以前「有 token 就只走官方」是怕白烧额度，
+            // 但日志里 flow.open.repo.end 的 networkMs 全是 2000–3800ms：国内直连 api.github.com
+            // 本身就慢，省下的额度换来的是每次点开都要等三秒。现在官方（带 token）和备用接口
+            // （不带 token，只取公开数据）竞速，谁先回合法 JSON 用谁；
+            // token 依旧只在 fetchRaw 里发给 api.github.com，不会落到第三方。
+            for (String host : API_HOSTS) {
+                if (url.startsWith(host)) continue;
+                lines.add(host + url.substring("https://api.github.com".length()));
             }
         } else {
             for (String m : Mirrors.candidates(url, true)) {

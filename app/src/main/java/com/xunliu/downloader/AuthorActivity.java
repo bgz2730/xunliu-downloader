@@ -13,10 +13,9 @@ import androidx.core.view.OnApplyWindowInsetsListener;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import android.widget.LinearLayout;
 
 import com.xunliu.downloader.log.Track;
-import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +36,13 @@ public class AuthorActivity extends AppCompatActivity {
     private StoreAdapter adapter;
     private View content;
     private String login;
+    /** 仓库行容器（不是 RecyclerView，见 onCreate 里的注释）。 */
+    private LinearLayout repoBox;
+    /** 正在逐帧塞行；还有新一批要画就记个脏标记，塞完再重画一次。 */
+    private final java.util.concurrent.atomic.AtomicBoolean rendering =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile boolean renderDirty = false;
+    private volatile int renderGen = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,11 +65,10 @@ public class AuthorActivity extends AppCompatActivity {
             return;
         }
 
-        RecyclerView list = findViewById(R.id.repoList);
-        list.setLayoutManager(new LinearLayoutManager(this));
-        list.setItemAnimator(null);
-        list.setHasFixedSize(true);
-        list.setNestedScrollingEnabled(false);
+        // 仓库行不再由 RecyclerView 托管：它 wrap_content 待在 ScrollView 里时只会量到「一屏」，
+        // 51 个仓库也只画 3 个 —— 改成往 LinearLayout 里逐行塞 View，行本身还是 StoreAdapter 造的，
+        // 样式/点击/图标加载全复用，滚动交给外层 ScrollView。
+        repoBox = findViewById(R.id.repoBox);
         adapter = new StoreAdapter(this, items, new StoreAdapter.Callback() {
             @Override
             public void onRepoClick(Repo repo) {
@@ -75,7 +80,8 @@ public class AuthorActivity extends AppCompatActivity {
                 // 已经在作者主页，点自己的头像不再跳
             }
         });
-        list.setAdapter(adapter);
+        // 首次进页先把空态画出来（数据回来后会再画一次）
+        renderRows();
 
         findViewById(R.id.back).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -270,7 +276,7 @@ public class AuthorActivity extends AppCompatActivity {
             @Override
             public void onBatch() {
                 try {
-                    adapter.notifyDataSetChanged();
+                    renderRows();   // 补到 tag 之后重画一次，卡片上的「可更新」才出得来
                 } catch (Throwable ignored) {
                 }
             }
@@ -350,7 +356,16 @@ public class AuthorActivity extends AppCompatActivity {
             else if ("软件 APK".equals(typeFilter) && looksLikeApp(r)) items.add(r);
             else if ("源码 · 库".equals(typeFilter) && !looksLikeApp(r)) items.add(r);
         }
-        adapter.notifyDataSetChanged();
+        renderRows();   // 静态行：每次筛完直接重画，不走 RecyclerView 的 notify
+        // 绑定过程里会异步补「本机装没装 / 有没有索引」，1.2 秒后再重画一次把这些状态补上
+        if (repoBox != null) {
+            repoBox.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) renderRows();
+                }
+            }, 1200);
+        }
         TextView label = findViewById(R.id.repoCount);
         if (label != null) {
             // 「全部」时直接报实际拉到多少个（不再上限 30、不再丢 fork），分类时才显示 x/总数
@@ -360,6 +375,56 @@ public class AuthorActivity extends AppCompatActivity {
                 label.setText("TA 的仓库（" + items.size() + "/" + allItems.size() + "）");
             }
         }
+    }
+
+    /**
+     * 把 items 里的仓库画成行，塞进 repoBox。
+     *
+     * 为什么不用 RecyclerView：它 wrap_content 待在 ScrollView 里时，只会按「父容器剩多少高」去量，
+     * 一屏刚好 3 行 —— 51 个仓库也只显示 3 个，而且因为没有自己的滚动区，还滚不动。
+     * 现在行是普通子 View，容器高度随内容长，滚动交给外层 ScrollView。
+     *
+     * 逐帧塞（每帧 8 行），避免 51 行一次 inflate 卡主线程；中途来了新数据就重画。
+     */
+    private void renderRows() {
+        if (repoBox == null || adapter == null) return;
+        if (!rendering.compareAndSet(false, true)) {
+            renderDirty = true;   // 正在画：记一笔，画完再画一次
+            return;
+        }
+        final int gen = ++renderGen;
+        renderDirty = false;
+        repoBox.removeAllViews();
+        final int[] i = {0};
+        final Runnable[] step = new Runnable[1];
+        step[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (gen != renderGen) {   // 又被重画了一次：这轮作废
+                    rendering.set(false);
+                    return;
+                }
+                int n = 0;
+                while (i[0] < items.size() && n < 8) {
+                    try {
+                        StoreAdapter.VH vh = adapter.onCreateViewHolder(repoBox, 0);
+                        adapter.onBindViewHolder(vh, i[0]);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        repoBox.addView(vh.itemView, lp);
+                    } catch (Throwable ignored) {
+                    }
+                    i[0]++;
+                    n++;
+                }
+                if (i[0] < items.size()) {
+                    repoBox.postDelayed(step[0], 8);
+                } else {
+                    rendering.set(false);
+                    if (renderDirty) renderRows();
+                }
+            }
+        };
+        step[0].run();
     }
 
     private void openConnections(boolean followers) {

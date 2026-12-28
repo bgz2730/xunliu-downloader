@@ -334,12 +334,14 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/repoList"
+            <!-- 仓库列表：不再用 RecyclerView（wrap_content + 处在 ScrollView 里只会量到一屏，
+                 51 个仓库也只能看到 3 个、还滚不动）。改成普通 LinearLayout，行子 View 由
+                 StoreAdapter 的 onCreateViewHolder / onBindViewHolder 复用生成，外层 ScrollView 负责滚动。 -->
+            <LinearLayout
+                android:id="@+id/repoBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:nestedScrollingEnabled="false"
-                android:overScrollMode="never" />
+                android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
 </FrameLayout>

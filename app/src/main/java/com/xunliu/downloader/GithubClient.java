@@ -380,7 +380,9 @@ public final class GithubClient {
 
     /** 版本列表每页条数 / 最多翻几页（防止失控翻页打爆额度）。 */
     private static final int RELEASE_PAGE = 50;
-    private static final int RELEASE_MAX_PAGES = 10;
+    // 页数上限 10 → 4：9 个后续页在 3 线程池里要排 3 波，一波≈一个 RTT，日志里打开面板
+    // networkMs 3041/3871/5095 就是这么叠出来的。4 页（最多 200 个版本）一波就能取完。
+    private static final int RELEASE_MAX_PAGES = 4;
 
     /** 作者主页：/users/{login}。 */
     public static void user(final String login, final Callback<Owner> cb) {

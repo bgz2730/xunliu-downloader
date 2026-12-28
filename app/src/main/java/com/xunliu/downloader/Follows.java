@@ -490,8 +490,46 @@ public final class Follows {
         }
     }
 
+    /**
+     * APK 解析缓存：同一个文件（路径 + 大小 + 修改时间不变）只解析一次。
+     *
+     * 为什么必须缓存：getPackageArchiveInfo 内部要起 PackageParser2，每次解析都会 binder 调
+     * PermissionManager.getSplitPermissions —— 2.20.5 日志里「主线程单条消息 337ms」的栈就是它
+     * （onResume → UpdateWatch.round → check → Follows.learn → apkInfo）。现在一手交给后台线程，
+     * 二手把结果缓存住，刷新一次不该重复解析十几个 APK。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, String[]> APK_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> APK_KEYS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 从本地 APK 文件读包名、版本名、应用名：{packageName, versionName, label}。 */
     public static String[] apkInfo(Context c, String path) {
+        if (path == null) return null;
+        String stamp = null;
+        try {
+            java.io.File f = new java.io.File(path);
+            stamp = path + "|" + f.length() + "|" + f.lastModified();
+            String old = APK_KEYS.get(path);
+            if (stamp.equals(old)) {
+                String[] hit = APK_CACHE.get(path);
+                if (hit != null) return hit;
+            }
+        } catch (Throwable ignored) {
+        }
+        String[] out = apkInfo0(c, path);
+        if (out != null && stamp != null) {
+            if (APK_KEYS.size() > 200) {
+                APK_KEYS.clear();
+                APK_CACHE.clear();
+            }
+            APK_KEYS.put(path, stamp);
+            APK_CACHE.put(path, out);
+        }
+        return out;
+    }
+
+    private static String[] apkInfo0(Context c, String path) {
         try {
             PackageManager pm = c.getPackageManager();
             PackageInfo pi = pm.getPackageArchiveInfo(path, 0);

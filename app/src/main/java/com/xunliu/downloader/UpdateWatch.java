@@ -121,24 +121,50 @@ public final class UpdateWatch {
         });
     }
 
+    private static final android.os.Handler MAIN =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /**
+     * 一轮检查。
+     *
+     * Follows.learn 会给下载目录里每个 APK 调 getPackageArchiveInfo —— 那里面要起 PackageParser2、
+     * 再 binder 调 PermissionManager.getSplitPermissions（2.20.5 日志里 onResume 上 337ms 就是它）。
+     * 这段以前直接跑在主线程，回到首页就卡一下。现在整个 learn 交给单线程后台，解析结果带缓存，
+     * 学完再回主线程继续走网络检查。
+     */
     public static void check(final Context ctx, final Done done) {
         final Context app = ctx.getApplicationContext();
         if (running) {
             if (done != null) done.onDone(0, null);
             return;
         }
-        try {
-            Follows.learn(app);
-        } catch (Throwable ignored) {
-        }
+        running = true;              // 先占位：learn 在后台跑，期间重复调用直接忽略
+        BOT.clear();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Follows.learn(app);
+                } catch (Throwable ignored) {
+                }
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        afterLearn(app, done);
+                    }
+                });
+            }
+        }, "follow-learn").start();
+    }
+
+    private static void afterLearn(final Context app, final Done done) {
         final List<Follows.Item> list = Follows.all(app);
         stamp(app);
         if (list.isEmpty()) {
+            running = false;
             if (done != null) done.onDone(0, null);
             return;
         }
-        running = true;
-        BOT.clear();
         // 每次检查前刷新一次已安装应用表，否则刚装完的版本号还是旧的
         Detect.invalidate();
         walk(app, list, 0, 0, 0, null, done);

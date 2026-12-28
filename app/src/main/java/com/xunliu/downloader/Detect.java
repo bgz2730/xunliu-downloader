@@ -338,6 +338,52 @@ public final class Detect {
         return r;
     }
 
+    /**
+     * 按「非字母数字」切词，等价于 split("[^A-Za-z0-9]+")，但不开正则。
+     *
+     * 为什么自己写：String.split 每次调用都会 Pattern.compile 一次（日志里 271ms 的栈是
+     * StoreAdapter.bind → Detect.of → of0 → candidates → pkg.split("[^a-z0-9]+")），
+     * 而这个函数在列表每绑一行时都要跑好几遍。手写一遍 O(n) 扫描，零分配正则对象。
+     */
+    static String[] splitAlnum(String s) {
+        if (s == null || s.isEmpty()) return new String[0];
+        List<String> out = new ArrayList<>(6);
+        int start = -1;
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            char ch = s.charAt(i);
+            boolean alnum = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+            if (alnum) {
+                if (start < 0) start = i;
+            } else if (start >= 0) {
+                out.add(s.substring(start, i));
+                start = -1;
+            }
+        }
+        if (start >= 0) out.add(s.substring(start, len));
+        return out.toArray(new String[0]);
+    }
+
+    /** 按空白切词，等价于 split("\\s+")，同样不开正则。 */
+    static String[] splitWs(String s) {
+        if (s == null || s.isEmpty()) return new String[0];
+        List<String> out = new ArrayList<>(6);
+        int start = -1;
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            char ch = s.charAt(i);
+            boolean space = ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\u3000';
+            if (!space) {
+                if (start < 0) start = i;
+            } else if (start >= 0) {
+                out.add(s.substring(start, i));
+                start = -1;
+            }
+        }
+        if (start >= 0) out.add(s.substring(start, len));
+        return out.toArray(new String[0]);
+    }
+
     private static Result of0(Context c, Repo repo, Follows.Item follow, String remoteTag) {
         // 清单没扫好就立刻返回空，并在后台扫：以前这里会同步扫一遍全机应用，
         // 列表滚动、切页时正好赶上缓存过期，就是那一下明显的卡顿。
@@ -519,7 +565,7 @@ public final class Detect {
 
             // ---------- ② 包名（比名字更硬，按段比，不做「包含」） ----------
             if (!pkg.isEmpty()) {
-                String[] segs = pkg.split("[^a-z0-9]+");
+                String[] segs = splitAlnum(pkg);
                 int sc = 0;
                 String w = "";
                 if (normPkg.equals(key) || (key.length() >= 4 && pkg.endsWith("." + key))) {
@@ -661,7 +707,7 @@ public final class Detect {
         try {
             String name = r.name == null ? "" : r.name;
             // 名字里出现独立的 ios（NinebotDebug-iOS / Foo_iOS / Bar-iOS-App）
-            String[] parts = name.split("[^A-Za-z0-9]+");
+            String[] parts = splitAlnum(name);
             for (String p : parts) {
                 if (p.equalsIgnoreCase("ios")) return true;
             }
@@ -717,7 +763,7 @@ public final class Detect {
         if (name == null) return new String[0];
         String s = SEP_P.matcher(CAMEL_P.matcher(name).replaceAll("$1 $2")).replaceAll(" ");
         List<String> out = new ArrayList<>();
-        for (String w : s.split("\\s+")) {
+        for (String w : splitWs(s)) {
             String t = norm(w);
             // 4 字起：GitHub 会被驼峰拆成 git/hub，3 字片段互相"命中"就会把 github* 全部认成 GitHub
             if (t.length() >= 4 && !NOISE.contains(t) && !PLATFORM.contains(t)) out.add(t);

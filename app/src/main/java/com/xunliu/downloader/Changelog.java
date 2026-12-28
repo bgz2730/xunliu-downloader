@@ -8,7 +8,10 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-"v2.22.0（本版）\n"
+"v2.22.1（本版）\n"
+                    + "· 设置页「账号」组不再显示「后端管理 App」这一行：后端入口不在主界面暴露，直接点桌面上的「迅流账号管理」图标进入。\n"
+                    + "· 账号组保留：当前账号、修改密码、退出登录。前端仍在后台向同签名的后端开放账号接口（signature 权限的 ContentProvider），只是不再显示入口。\n\n"
+                    + "v2.22.0\n"
                     + "· 后端独立成 App：新增「迅流账号管理」（包名 com.xunliu.downloader.admin），单独安装、单独图标；主 App 里原来的「账号管理」入口改为检测并拉起它。\n"
                     + "· 两端靠「同证书签名 + signature 级 ContentProvider」直连：前端开了 com.xunliu.downloader.xl.auth 这个 Provider，保护级别 signature，只有用同一张 keystore 签名的后端才读得到，别的 App 装上也读不出（系统在 IPC 层就拒）；数据不经过网络。\n"
                     + "· 对后端只暴露脱敏字段（账号、昵称、时间、状态、下载/搜索/浏览/关注/启动次数），盐和密码哈希永不出前端。\n"

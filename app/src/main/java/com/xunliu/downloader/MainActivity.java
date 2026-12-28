@@ -3027,20 +3027,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         settingsStatus(g, "当前账号",
                 "注册于 " + dateMs(me.created) + " · " + me.level()
                         + " · 启动 " + me.launch + " 次", me.user);
-        // 后端已独立成 App（同签名的「迅流账号管理」），这里只负责检测 + 拉起
-        final String adminVer = adminAppVersion();
-        settingsLink(g, "后端管理 App",
-                adminVer == null
-                        ? "未安装。装「迅流账号管理」（同证书签名的后端）才能管理账号；两个 App 共用一个 keystore 才连得上"
-                        : "已连接后端 v" + adminVer + " · 看账号统计、停用、重置密码、删除",
-                adminVer == null ? "未安装" : "打开",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        d.dismiss();
-                        openAdminApp();
-                    }
-                });
+        // 后端 App 的入口不在主界面暴露：只从桌面图标启动「迅流账号管理」。
+        // 这里不再渲染「后端管理 App」这一行（2.22.1 起隐藏）。
         settingsLink(g, "修改密码", "改完下次登录用新密码，已登录状态不掉线", "修改",
                 new Runnable() {
                     @Override
@@ -3057,55 +3045,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         confirmLogout();
                     }
                 });
-    }
-
-    /** 后端 App 的安装版本：没装返回 null。包名固定，跟着后端工程走。 */
-    private String adminAppVersion() {
-        try {
-            android.content.pm.PackageInfo pi = getPackageManager()
-                    .getPackageInfo("com.xunliu.downloader.admin", 0);
-            return pi.versionName == null ? "?" : pi.versionName;
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    /** 拉起后端 App；没装就提示去下载（不自动装，避免和「自更新」混淆）。 */
-    private void openAdminApp() {
-        try {
-            Intent i = getPackageManager().getLaunchIntentForPackage("com.xunliu.downloader.admin");
-            if (i != null) {
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                return;
-            }
-        } catch (Throwable ignored) {
-        }
-        final Dialog c = sheet(R.layout.dialog_confirm);
-        ((TextView) c.findViewById(R.id.title)).setText("还没装后端 App");
-        ((TextView) c.findViewById(R.id.message)).setText(
-                "「迅流账号管理」是独立的同签名后端，只能通过它管理账号。\n"
-                        + "去 Release 页下载它装上，再用同一个 keystore 签名才能连上本机账号库。");
-        ((TextView) c.findViewById(R.id.ok)).setText("去下载");
-        c.findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                c.dismiss();
-            }
-        });
-        c.findViewById(R.id.ok).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                c.dismiss();
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/bgz2730/xunliu-downloader/releases/latest")));
-                } catch (Throwable t) {
-                    Toast.makeText(MainActivity.this, "打不开浏览器", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        c.show();
     }
 
     private String dateMs(long ms) {

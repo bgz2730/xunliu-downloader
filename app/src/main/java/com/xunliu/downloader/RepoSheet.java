@@ -82,6 +82,9 @@ public final class RepoSheet {
      * 3 = 首屏能立刻看到 3 个版本，同时单条主线程消息只承担 3 行的 inflate 成本。
      */
     private static final int ROWS_PER_FRAME = 3;
+    /** 补帧用的主线程 Handler：不走 View.postDelayed，面板还没 show 时也一定能执行到。 */
+    private static final android.os.Handler MAIN =
+            new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**
      * 一次「打开面板」的各阶段耗时（都是毫秒，-1 = 没走到那一步）。
@@ -630,12 +633,16 @@ public final class RepoSheet {
         // main.msg 里就是一条 225ms（RepoSheet.build(475) → LayoutInflater.inflate → addView）。
         // 现在同样的活拆到多帧，单条消息降到几十毫秒，面板也能立刻显示出来。
         final int[] cursor = {0};
+        // 每帧建几行：正常 3 行；兜底那一枪会把它抬成「全部」，一次性补齐
+        final int[] perFrame = {ROWS_PER_FRAME};
+        final java.util.concurrent.atomic.AtomicBoolean rescued =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         final Runnable[] fill = new Runnable[1];
         fill[0] = new Runnable() {
             @Override
             public void run() {
                 int builtThisFrame = 0;
-                while (cursor[0] < rels.size() && builtThisFrame < ROWS_PER_FRAME) {
+                while (cursor[0] < rels.size() && builtThisFrame < perFrame[0]) {
             final int i = cursor[0]++;
             final Release rel = rels.get(i);
             // 关注了具体系统：这个版本里没有该系统的安装包，整条版本就不出现
@@ -897,7 +904,23 @@ public final class RepoSheet {
                     builtThisFrame++;
                 }
                 if (cursor[0] < rels.size()) {
-                    list.postDelayed(fill[0], 16);   // 还有行没建：下一帧再补一批
+                    // 还有行没建：下一帧再补一批。
+                    // 以前用 list.postDelayed：此时面板还没 d.show()，list 没挂到窗口上，
+                    // post 会压在 View 的 runqueue 里，个别机型 / 复用面板时这批就再也不跑 ——
+                    // 表现就是一个仓库明明有 10 个版本，面板里只出现 3 个（正好等于 ROWS_PER_FRAME）。
+                    // 现在改走主线程 Handler，一定会执行；并挂一枪 1.2 秒兜底，把剩下的全部建出来。
+                    MAIN.postDelayed(fill[0], 8);
+                    if (rescued.compareAndSet(false, true)) {
+                        MAIN.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (cursor[0] < rels.size()) {
+                                    perFrame[0] = Integer.MAX_VALUE;   // 一次建完，别再留尾巴
+                                    fill[0].run();
+                                }
+                            }
+                        }, 1200);
+                    }
                     return;
                 }
                 // 全部建完：一个版本都没有（且限定系统）时给提示

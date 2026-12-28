@@ -3324,6 +3324,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 showStoragePage();
             }
         });
+        // 一键清空下载目录：把下载的 APK/源码 zip、半截文件、解包出来的源码一起删掉
+        settingsLink(g4, "清空下载目录", "已下载的 APK / 源码 zip 与解包产物一起清", "一键清理",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        d.dismiss();
+                        confirmWipeDownload();
+                    }
+                });
 
         // ---------------------------------------------------------- 5 日志与诊断
         LinearLayout g5 = settingsGroup(body, "日志与诊断");
@@ -3620,6 +3629,37 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
         g3.addView(r4, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout r5 = new LinearLayout(this);
+        r5.setOrientation(LinearLayout.HORIZONTAL);
+        r5.setPadding(dp(12), 0, dp(12), dp(12));
+        memAction(r5, "清空下载目录（含解包）", true, new Runnable() {
+            @Override
+            public void run() {
+                confirm("清空下载目录",
+                        "会删掉下载目录里的全部内容：已下载的 APK / 源码 zip、没下完的半截文件，以及解包出来的源码。\n"
+                                + "任务列表一并清空，已安装到手机上的软件不受影响。",
+                        "全部删除", new Runnable() {
+                            @Override
+                            public void run() {
+                                new Thread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        final long freed = engine.wipeDownloadDir();
+                                        runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                toast("下载目录已清空，释放 " + Fmt.size(freed));
+                                                rebuildMem(holder, page);
+                                            }
+                                        });
+                                    }
+                                }, "wipe-dl").start();
+                            }
+                        });
+            }
+        });
+        g3.addView(r5, new LinearLayout.LayoutParams(-1, -2));
 
         TextView tip = new TextView(this);
         tip.setText("自动清理：系统内存紧张（onTrimMemory / onLowMemory）时只清图片与接口缓存；"
@@ -3978,6 +4018,46 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     /** 保存目录子页：三条路径各自可打开 / 复制，长路径不再铺在主设置页上。 */
+    /** 一键清空下载目录：先算多大，再二次确认，确认后连任务带文件一起清。 */
+    private void confirmWipeDownload() {
+        final File dir = engine.downloadDir();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final long size = MemDiag.dirSize(dir);
+                final int files = OutDir.count(dir);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        confirm("清空下载目录",
+                                "会删掉 " + dir.getName() + " 里的全部内容（约 " + Fmt.size(size) + "、" + files
+                                        + " 项）：已下载的 APK / 源码 zip、没下完的半截文件，以及解包出来的源码。\n"
+                                        + "任务列表也会一并清空，已安装到手机上的软件不受影响。",
+                                "全部删除", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        new Thread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                final long freed = engine.wipeDownloadDir();
+                                                runOnUiThread(new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        toast("下载目录已清空，释放 " + Fmt.size(freed));
+                                                        showStoragePage();
+                                                    }
+                                                });
+                                            }
+                                        }, "wipe-dl").start();
+                                    }
+                                });
+                    }
+                });
+            }
+        }, "wipe-size").start();
+    }
+
     private void showStoragePage() {
         final Dialog d = pageDialog("存储与缓存");
         LinearLayout card = d.findViewById(R.id.card);

@@ -281,19 +281,33 @@ public final class GithubClient {
         });
     }
 
-    /** 全部历史版本（最多 30 个，含预发布）。 */
+    /**
+     * 全部历史版本（含预发布）：**有多少拉多少**。
+     *
+     * 以前只问 {@code per_page=30}：作者发了 40 个版本，第 31 个之后永远看不到；
+     * 现在按页拉（每页 50、最多 10 页 = 500 个版本），按 tag 去重。
+     * 没有可下载资产的版本（isEmpty）仍然跳过 —— 那种版本点开是空的。
+     */
     public static void releases(final Repo repo, final Callback<List<Release>> cb) {
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String body = get("https://api.github.com/repos/" + repo.fullName
-                            + "/releases?per_page=30");
-                    JSONArray arr = new JSONArray(body);
                     List<Release> out = new ArrayList<>();
-                    for (int i = 0; i < arr.length(); i++) {
-                        Release r = parse(arr.optJSONObject(i));
-                        if (r != null && !r.isEmpty()) out.add(r);
+                    java.util.Set<String> seen = new java.util.HashSet<>();
+                    for (int page = 1; page <= RELEASE_MAX_PAGES; page++) {
+                        String body = get("https://api.github.com/repos/" + repo.fullName
+                                + "/releases?per_page=" + RELEASE_PAGE + "&page=" + page);
+                        JSONArray arr = new JSONArray(body);
+                        if (arr.length() == 0) break;
+                        for (int i = 0; i < arr.length(); i++) {
+                            Release r = parse(arr.optJSONObject(i));
+                            if (r == null || r.isEmpty()) continue;
+                            String key = r.tag == null || r.tag.isEmpty() ? r.name : r.tag;
+                            if (!seen.add(key.toLowerCase(java.util.Locale.US))) continue;
+                            out.add(r);
+                        }
+                        if (arr.length() < RELEASE_PAGE) break;   // 没满一页 = 到底了
                     }
                     ok(cb, out, null);
                 } catch (Exception e) {
@@ -302,6 +316,10 @@ public final class GithubClient {
             }
         });
     }
+
+    /** 版本列表每页条数 / 最多翻几页（防止失控翻页打爆额度）。 */
+    private static final int RELEASE_PAGE = 50;
+    private static final int RELEASE_MAX_PAGES = 10;
 
     /** 作者主页：/users/{login}。 */
     public static void user(final String login, final Callback<Owner> cb) {

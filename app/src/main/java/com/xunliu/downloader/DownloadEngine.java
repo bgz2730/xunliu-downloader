@@ -852,6 +852,60 @@ public class DownloadEngine {
         save();
     }
 
+    /**
+     * 一键清空下载目录（用户明确点「清空下载目录」才会走到这里，UI 层必须先二次确认）。
+     *
+     * 顺序：先把队列里所有任务撤掉（跑着的会 disconnect、删半截，并释放串行位），
+     * 再把这个目录里的文件与子目录（含「迅流输出/反编译源码」）一起删掉，
+     * 最后把任务列表写盘。目录本身保留，下次下载直接复用。
+     *
+     * @return 释放的字节数
+     */
+    public long wipeDownloadDir() {
+        long freed = 0;
+        File dir = downloadDir();
+        java.util.List<Task> all = new java.util.ArrayList<>(tasks);
+        for (Task t : all) {
+            try {
+                cancel(t, "wipe");
+            } catch (Throwable ignored) {
+            }
+        }
+        tasks.clear();
+        try {
+            rate.clear();
+            queuedAt.clear();
+            jobs.clear();
+            runningId = null;
+        } catch (Throwable ignored) {
+        }
+        File[] fs = dir == null ? null : dir.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                if (f == null) continue;
+                try {
+                    freed += f.isDirectory() ? dirLen(f) : f.length();
+                } catch (Throwable ignored) {
+                }
+                deleteQuietly(f);
+            }
+        }
+        notifyChanged();
+        save();
+        return freed;
+    }
+
+    /** 目录总字节（递归）。 */
+    private static long dirLen(File d) {
+        if (d == null || !d.exists()) return 0;
+        long n = 0;
+        File[] fs = d.listFiles();
+        if (fs != null) {
+            for (File f : fs) n += f.isDirectory() ? dirLen(f) : f.length();
+        }
+        return n;
+    }
+
     public int runningCount() {
         int n = 0;
         for (Task t : tasks) if (t.status == Task.RUNNING) n++;

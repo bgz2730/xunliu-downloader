@@ -2,7 +2,7 @@
 <!--
     关于页（目标稿结构）：
     居中 Logo → 品牌名（渐变字）→ 版本号 → 设备信息卡 → 链接卡 → 系统更新卡。
-    2.20.6：回首页不再卡（APK 解析移出主线程）、列表绑定不再编译正则；
+    2.21.0：账号体系（注册登录）+ 本机后端管理台；
     设备卡与链接卡的行在 AboutActivity 里按真实数据生成，这里只留容器。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:text="v2.20.6 (179)"
+                android:text="v2.21.0 (180)"
                 android:textColor="@color/ink_note"
                 android:textSize="13.5sp" />
 

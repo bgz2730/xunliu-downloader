@@ -32,6 +32,7 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!Auth.gate(this)) return;
         try {
             setup();
         } catch (Throwable t) {

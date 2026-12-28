@@ -141,7 +141,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     protected void onCreate(Bundle savedInstanceState) {
         long actStart = android.os.SystemClock.uptimeMillis();   // 启动分解：act_ms / inflate_ms 的起点
         super.onCreate(savedInstanceState);
+        if (!Auth.gate(this)) return;
         Prefs.apply(this);
+        Auth.touch(this);                       // 当前账号的启动次数 +1（管理台看活跃用）
         Anim.ON = Prefs.animOn(this);
 
         // Android 15+ 强制 edge-to-edge，这里显式接管系统栏，避免内容被状态栏/导航栏压住
@@ -3015,6 +3017,126 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return r;
     }
 
+    /** 设置页「账号」组：当前账号 + 后端管理台 + 改密码 + 退出登录。 */
+    private void accountRows(LinearLayout g, final Dialog d) {
+        final Auth.U me = Auth.me(this);
+        if (me == null) {
+            settingsStatus(g, "当前账号", "未登录，回到登录页重新进入", "-");
+            return;
+        }
+        settingsStatus(g, "当前账号",
+                "注册于 " + dateMs(me.created) + " · " + me.level()
+                        + " · 启动 " + me.launch + " 次", me.user);
+        settingsLink(g, "账号管理（后端）",
+                "看本机所有注册账号的功能使用统计，可停用 / 重置密码 / 删除", "进入",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        d.dismiss();
+                        startActivity(new Intent(MainActivity.this, AdminActivity.class));
+                    }
+                });
+        settingsLink(g, "修改密码", "改完下次登录用新密码，已登录状态不掉线", "修改",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        d.dismiss();
+                        askChangePass();
+                    }
+                });
+        settingsLink(g, "退出登录", "回到登录页；账号、下载记录、收藏都还在", "退出",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        d.dismiss();
+                        confirmLogout();
+                    }
+                });
+    }
+
+    private String dateMs(long ms) {
+        try {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+                    .format(new java.util.Date(ms));
+        } catch (Throwable t) {
+            return "-";
+        }
+    }
+
+    /** 改密码弹窗：新密码 + 再输一次。 */
+    private void askChangePass() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(R.layout.dialog_input);
+        Sheet.style(d, this, R.id.card);
+        Ui.clipRound(d.findViewById(R.id.card), 28f);
+
+        ((TextView) d.findViewById(R.id.inputTitle)).setText("修改密码");
+        ((TextView) d.findViewById(R.id.inputSub)).setText("给「" + Auth.current(this)
+                + "」设新密码，至少 6 位；改完下次登录用新密码");
+        final EditText i1 = d.findViewById(R.id.input1);
+        final EditText i2 = d.findViewById(R.id.input2);
+        i1.setHint("新密码");
+        i2.setHint("再输一次");
+        i1.setBackground(Ui.subtle(this, 14f));
+        i2.setBackground(Ui.subtle(this, 14f));
+        i1.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        i2.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        i2.setVisibility(View.VISIBLE);
+        final TextView tip = d.findViewById(R.id.inputTip);
+        TextView go = d.findViewById(R.id.inputGo);
+        go.setText("保存");
+        go.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String e = Auth.changePass(MainActivity.this,
+                        i1.getText().toString(), i2.getText().toString());
+                if (e == null) {
+                    d.dismiss();
+                    Toast.makeText(MainActivity.this, "密码已改", Toast.LENGTH_SHORT).show();
+                } else {
+                    tip.setVisibility(View.VISIBLE);
+                    tip.setText(e);
+                }
+            }
+        });
+        d.findViewById(R.id.inputCancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        d.show();
+    }
+
+    /** 退出登录：确认后回登录页（不清账号数据）。 */
+    private void confirmLogout() {
+        final Dialog d = sheet(R.layout.dialog_confirm);
+        ((TextView) d.findViewById(R.id.title)).setText("退出登录");
+        ((TextView) d.findViewById(R.id.message)).setText(
+                "退出后回到登录页；账号、下载记录、收藏和关注都还在，重新登录即可继续。");
+        ((TextView) d.findViewById(R.id.ok)).setText("退出");
+        d.findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        d.findViewById(R.id.ok).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+                Auth.logout(MainActivity.this);
+                startActivity(new Intent(MainActivity.this, LoginActivity.class));
+                finish();
+            }
+        });
+        d.show();
+    }
+
     /** 只读状态行：没有箭头、不能点。 */
     private SetRow settingsStatus(LinearLayout card, String title, String sub, String value) {
         return settingsRow(card, title, sub, false, value);
@@ -3088,6 +3210,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      */
     private void buildSettings(final LinearLayout body, final Dialog d) {
         body.removeAllViews();
+
+        // ---------------------------------------------------------- 0 账号（本机后端）
+        LinearLayout g0 = settingsGroup(body, "账号");
+        accountRows(g0, d);
 
         // ---------------------------------------------------------- 1 外观与交互
         LinearLayout g1 = settingsGroup(body, "外观与交互");

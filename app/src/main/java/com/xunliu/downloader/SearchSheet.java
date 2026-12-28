@@ -199,6 +199,7 @@ public final class SearchSheet {
                 } catch (Throwable ignored) {
                 }
                 com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.UX, "search.run", "搜索 " + q);
+                Auth.count(act, "search");   // 账号统计：搜索次数 +1
                 // flowId 一起传进去：请求跑在线程池里，ThreadLocal 的绑定带不过去，
                 // 这样 net.start / net.done 也能挂到这次搜索上（以前那 2 秒空窗就是没有这两条）
                 GithubClient.search(q, flow.id, new GithubClient.Callback<List<Repo>>() {

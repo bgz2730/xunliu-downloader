@@ -525,6 +525,7 @@ public class DownloadEngine {
 
     public void start(Task t) {
         if (jobs.containsKey(t.id)) return;
+        Auth.count(app, "dl");   // 账号统计：下载任务数 +1（重入被上面那行挡掉，不会重复计）
         if (Prefs.wifiOnly(app) && !onWifi()) {
             if (t.status != Task.PAUSED) {
                 t.status = Task.PAUSED;

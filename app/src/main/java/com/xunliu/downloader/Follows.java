@@ -248,6 +248,7 @@ public final class Follows {
         }
         com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.UX,
                 "follow.on", "关注 " + r.fullName);
+        Auth.count(c, "follow");   // 账号统计：关注动作 +1（取关不计）
         Item it = new Item();
         it.full = r.fullName;
         it.name = r.name;

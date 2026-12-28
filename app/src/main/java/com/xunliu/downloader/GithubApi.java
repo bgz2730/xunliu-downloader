@@ -298,6 +298,51 @@ public final class GithubApi {
         });
     }
 
+    /**
+     * 令牌体检：返回 "login|scopes|kind"，kind = classic / fine（细粒度）/ unknown。
+     *
+     * 删仓库 403 到底是「令牌没 delete_repo」还是「不是仓库管理员」，只能看这三点：
+     * 谁登录的、令牌有哪些 scope、是不是细粒度令牌（细粒度没有 X-OAuth-Scopes 头）。
+     */
+    public static void tokenCheck(final Context c, final Callback<String> cb) {
+        init(c);
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection hc = null;
+                try {
+                    String token = token(c);
+                    hc = (HttpURLConnection) new URL(API + "/user").openConnection();
+                    hc.setRequestMethod("GET");
+                    hc.setConnectTimeout(6000);
+                    hc.setReadTimeout(9000);
+                    hc.setRequestProperty("Accept", "application/vnd.github+json");
+                    hc.setRequestProperty("User-Agent", "XunLiu-Android/" + AppConfig.VERSION_NAME);
+                    if (token != null && !token.isEmpty()) {
+                        hc.setRequestProperty("Authorization", "Bearer " + token.trim());
+                    }
+                    int code = hc.getResponseCode();
+                    String scopes = hc.getHeaderField("X-OAuth-Scopes");
+                    String accepted = hc.getHeaderField("X-Accepted-OAuth-Scopes");
+                    String login = "";
+                    try {
+                        String text = read(code >= 400 ? hc.getErrorStream() : hc.getInputStream());
+                        login = new JSONObject(text).optString("login");
+                    } catch (Exception ignored) {
+                    }
+                    String kind = scopes == null && code == 200 ? "fine" : "classic";
+                    if (code == 401) kind = "unknown";
+                    deliver(cb, login + "|" + (scopes == null ? "" : scopes)
+                            + "|" + kind + "|" + (accepted == null ? "" : accepted), null);
+                } catch (Exception e) {
+                    deliver(cb, null, msg(e));
+                } finally {
+                    if (hc != null) hc.disconnect();
+                }
+            }
+        });
+    }
+
     /** 读 Token 实际拥有的权限范围（X-OAuth-Scopes 响应头）。 */
     public static void scopes(final Context ctx, final Callback<String> cb) {
         init(ctx);

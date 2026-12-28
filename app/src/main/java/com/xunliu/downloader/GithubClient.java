@@ -641,8 +641,16 @@ public final class GithubClient {
             // 本身就慢，省下的额度换来的是每次点开都要等三秒。现在官方（带 token）和备用接口
             // （不带 token，只取公开数据）竞速，谁先回合法 JSON 用谁；
             // token 依旧只在 fetchRaw 里发给 api.github.com，不会落到第三方。
+            android.content.Context ctx = null;
+            try {
+                ctx = GithubApi.AppHolder.ctx();
+            } catch (Throwable ignored) {
+            }
             for (String host : API_HOSTS) {
                 if (url.startsWith(host)) continue;
+                // 备用接口被判定坏掉（证书/SNI 出错、连续超时）就不再拿它发车，
+                // 日志里 api.kkgithub.com 那 54 条 TLSV1_ALERT_UNRECOGNIZED_NAME 就是白连。
+                if (ctx != null && Mirrors.isBad(ctx, host)) continue;
                 lines.add(host + url.substring("https://api.github.com".length()));
             }
         } else {
@@ -684,6 +692,7 @@ public final class GithubClient {
                         }
                     } catch (Exception e) {
                         lastErr.compareAndSet(null, e);
+                        markBadLine(line, e);
                     }
                 }
             });
@@ -699,6 +708,36 @@ public final class GithubClient {
         }
         Exception e = lastErr.get();
         return fallback(url, e == null ? new Exception("网络不太行，稍后再试") : e);
+    }
+
+    /** 线路失败超过阈值就记进「坏线路」表：下次不再白连（SSL/证书/超时算，404 不算）。 */
+    private static void markBadLine(String line, Exception e) {
+        if (line == null || e == null) return;
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        boolean broken = m.contains("SSL") || m.contains("TLS") || m.contains("UNRECOGNIZED_NAME")
+                || m.contains("Certificate") || e instanceof java.net.UnknownHostException
+                || m.contains("timeout") || m.contains("timed out");
+        if (!broken) return;
+        try {
+            android.content.Context ctx = GithubApi.AppHolder.ctx();
+            if (ctx != null) Mirrors.markBad(ctx, line);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 失败日志去重：同一 URL + 同一错误 60 秒内只记一条（并发重试/竞速会把同一条刷几十遍）。 */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> FAIL_LOGGED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long FAIL_LOG_WINDOW = 60 * 1000L;
+
+    private static boolean shouldLogFail(String url, String msg) {
+        String k = url + "|" + msg;
+        long now = System.currentTimeMillis();
+        Long at = FAIL_LOGGED.get(k);
+        if (at != null && now - at < FAIL_LOG_WINDOW) return false;
+        FAIL_LOGGED.put(k, now);
+        if (FAIL_LOGGED.size() > 400) FAIL_LOGGED.clear();
+        return true;
     }
 
     /**
@@ -735,7 +774,9 @@ public final class GithubClient {
             // 真实状态码：404 / 403 / 429 / 5xx 才有值，DNS 失败、超时这种是 0（表示没拿到响应）
             int hc = (e instanceof com.xunliu.downloader.log.HttpError)
                     ? ((com.xunliu.downloader.log.HttpError) e).httpCode : 0;
-            com.xunliu.downloader.log.Logx.net(url, System.currentTimeMillis() - t0, 0, m, hc);
+            if (shouldLogFail(url, m)) {
+                com.xunliu.downloader.log.Logx.net(url, System.currentTimeMillis() - t0, 0, m, hc);
+            }
             throw e;
         }
     }

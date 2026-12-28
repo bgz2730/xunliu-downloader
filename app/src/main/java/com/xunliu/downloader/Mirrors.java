@@ -584,7 +584,7 @@ public final class Mirrors {
         }
     }
 
-    private static boolean isBad(Context ctx, String prefix) {
+    public static boolean isBad(Context ctx, String prefix) {
         SharedPreferences sp = prefs(ctx);
         if (sp == null) return false;
         long ts = sp.getLong(KEY_BAD + prefix.hashCode(), 0L);

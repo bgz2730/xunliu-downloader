@@ -317,8 +317,14 @@ final class RepoManager {
                             @Override
                             public void onResult(String ok, String error) {
                                 if (error != null) {
-                                    // 403 的说明已经在 GithubApi 里写明该勾哪个 scope
-                                    Tip.show(a, "删除失败：" + error, true);
+                                    // 403 一律进「体检 + 指路」弹窗：toast 装不下这么多说明，
+                                    // 用户只看到「没有权限」会以为是登录没生效（本机令牌能读能传，
+                                    // 唯独删仓库要 delete_repo / Administration，这是 GitHub 的硬规则）。
+                                    if (error.contains("403") || error.contains("权限")) {
+                                        deleteFailDialog(a, repo, error, onDeleted);
+                                    } else {
+                                        Tip.show(a, "删除失败：" + error, true);
+                                    }
                                     return;
                                 }
                                 Tip.show(a, "已删除 " + repo.fullName);
@@ -331,6 +337,113 @@ final class RepoManager {
                         });
                     }
                 });
+    }
+
+    /**
+     * 删仓库 403 的专门弹窗：先跑一次令牌体检，把「你是谁 / 令牌什么类型 / 有哪些 scope」
+     * 摆出来，再给三条能走通的路——不然用户永远以为是「明明登录了还没权限」。
+     */
+    private static void deleteFailDialog(final Activity a, final Repo repo, final String error,
+                                         final Runnable onDeleted) {
+        final LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout body = new LinearLayout(a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        TextView loading = new TextView(a);
+        loading.setText("正在核对这个令牌的权限…");
+        loading.setTextSize(12f);
+        loading.setTextColor(Ui.textSecondary(a));
+        body.addView(loading);
+        box.addView(body);
+        final Dialog[] holder = new Dialog[1];
+        final LinearLayout acts = rowLine(a);
+        acts.addView(btn(a, "关闭", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+            }
+        }));
+        acts.addView(btn(a, "复制说明", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copy(a, "应用版本 " + AppConfig.VERSION_NAME + "\n仓库 " + repo.fullName
+                        + "\n返回：" + error, "说明已复制");
+            }
+        }));
+        acts.addView(btn(a, "去 Token 设置", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openUrl(a, "https://github.com/settings/tokens");
+            }
+        }));
+        box.addView(acts);
+        holder[0] = dialog(a, box);
+
+        GithubApi.tokenCheck(a, new GithubApi.Callback<String>() {
+            @Override
+            public void onResult(final String result, final String err) {
+                a.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        body.removeAllViews();
+                        String login = "", scopes = "", kind = "", accepted = "";
+                        if (result != null) {
+                            String[] p = result.split("\\|", -1);
+                            login = p.length > 0 ? p[0] : "";
+                            scopes = p.length > 1 ? p[1] : "";
+                            kind = p.length > 2 ? p[2] : "";
+                            accepted = p.length > 3 ? p[3] : "";
+                        }
+                        boolean hasDelete = scopes.toLowerCase(java.util.Locale.US).contains("delete_repo");
+                        boolean fine = "fine".equals(kind);
+                        String fix;
+                        if (hasDelete) {
+                            fix = "scope 已经够了，那 403 只能是「不是这个仓库的管理员」：\n"
+                                    + "· 仓库在别人名下 / 你只是协作者 → 只有 owner 能删；\n"
+                                    + "· 仓库已转移到组织，且令牌没有该组织的访问授权 → 组织 Settings → "
+                                    + "Third-party Access 里批准这个令牌。";
+                        } else if (fine) {
+                            fix = "细粒度令牌要单独给权限，步骤：\n"
+                                    + "· 打开 Settings → Developer settings → Fine-grained tokens，编辑这个令牌；\n"
+                                    + "· Repository access 里把 " + repo.name + " 加进 Selected repositories；\n"
+                                    + "· Permissions → Repository permissions → Administration 选 Read and write；\n"
+                                    + "· 保存后回这里重试（令牌内容不用换）。";
+                        } else {
+                            fix = "经典令牌要勾 delete_repo，步骤：\n"
+                                    + "· 打开 Settings → Developer settings → Personal access tokens（Tokens (classic)）；\n"
+                                    + "· 编辑当前这个令牌，勾上 delete_repo（在 repo 下面那一组）；\n"
+                                    + "· 保存后回这里直接重试，不用重新登录。";
+                        }
+                        String detail = "GitHub 返回：" + error
+                                + "\n\n当前登录：" + (login.isEmpty() ? "（读不到，可能令牌无效）" : login)
+                                + "\n令牌类型：" + (fine ? "细粒度令牌（fine-grained）" : "经典令牌（classic）")
+                                + "\n令牌 scope：" + (scopes.isEmpty() ? "无（细粒度令牌不显示 scope）" : scopes)
+                                + (accepted.isEmpty() ? "" : "\n该接口要求的 scope：" + accepted)
+                                + "\n\n" + fix;
+                        body.addView(head(a,
+                                hasDelete ? "令牌有 delete_repo，但还是 403" : "令牌没有删除仓库的权限",
+                                detail));
+                        LinearLayout again = rowLine(a);
+                        again.addView(btn(a, "重新检测并删除", true, new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                if (holder[0] != null) holder[0].dismiss();
+                                deleteWithScopeCheck(a, repo, onDeleted);
+                            }
+                        }));
+                        body.addView(again);
+                    }
+                });
+            }
+        });
+    }
+
+    private static void openUrl(Activity a, String url) {
+        try {
+            a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Throwable ignored) {
+        }
     }
 
     // ---------------------------------------------------------------- 仓库文件

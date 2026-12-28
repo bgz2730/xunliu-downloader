@@ -40,7 +40,10 @@ public class FollowActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_follow);
         Backdrop.install(this);
-        Anim.pageIn(this);   // 页面进场：内容逐层浮上来
+        // 这页不做整页浮入：build() 会反复 removeAllViews，进场 alpha 动画一旦中途被打断，
+        // 内容就永远停在 alpha=0，用户看到的就是「关注页偶发整页空白」（2.20.0 修过一次又复现）。
+        // 内容直接就位，只保留一次隐性兜底：600ms 后把这块里所有子 View 的 alpha/位移强制复位。
+        revealGuard();
         Ui.bars(this, Prefs.dark(this));
 
         final View bar = findViewById(R.id.bar);
@@ -409,17 +412,124 @@ public class FollowActivity extends AppCompatActivity {
     }
 
     private String lastSig = "";
+    /** 识别没就绪时的自轮询：warm 的回调不保证回来，靠自己按 250ms 看缓存。 */
+    private boolean warmPolling = false;
+
+    /** 识别没就绪：每 250ms 看一次缓存，最多 24 次（≈6 秒），好了就重画。 */
+    private void pollWarm(final int round) {
+        if (isFinishing()) {
+            warmPolling = false;
+            return;
+        }
+        if (Detect.cached()) {
+            warmPolling = false;
+            build();
+            return;
+        }
+        if (round >= 24) {
+            warmPolling = false;
+            if (list.getChildCount() == 1) {
+                list.removeAllViews();
+                TextView fail = new TextView(this);
+                fail.setText("读不到已安装应用列表：请确认已授予「查询已安装应用」权限，或下拉刷新重试。");
+                fail.setTextSize(12.5f);
+                fail.setTextColor(Ui.textSecondary(this));
+                fail.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), 0, Ui.dp(this, 10));
+                list.addView(fail);
+            }
+            return;
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                pollWarm(round + 1);
+            }
+        }, 250);
+    }
+
+    /**
+     * 显形兜底：把 content 里所有子孙的 alpha / 位移 / 缩放强制复位。
+     *
+     * 关注页会反复 build()，任何一次进场动画被打断（窗口还没 attach、动画被 cancel、
+     * 重建时子 View 被换掉）都可能把内容留在 alpha=0 —— 表现就是「点进关注偶尔一片空白」。
+     * 这里不依赖动画的 withEndAction，直接两段延时硬复位，并把「复位时确实有东西是隐藏的」
+     * 记进日志（follow.reveal.fix），下次再有类似问题日志能直接指认。
+     */
+    private void revealGuard() {
+        final View content = findViewById(android.R.id.content);
+        if (content == null) return;
+        final int[] delays = {260, 620, 1500};
+        for (final int delay : delays) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing()) return;
+                    int fixed = reveal(content);
+                    if (fixed > 0) {
+                        try {
+                            org.json.JSONObject d = new org.json.JSONObject();
+                            d.put("fixed", fixed);
+                            d.put("atMs", delay);
+                            d.put("rows", list == null ? -1 : list.getChildCount());
+                            com.xunliu.downloader.log.Logx.eventWarn("ux", "follow.reveal.fix",
+                                    "关注页有 " + fixed + " 个 View 停在半透明/位移状态，已复位", d);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }, delay);
+        }
+    }
+
+    /** 递归复位，返回被修过的 View 个数。 */
+    private static int reveal(View v) {
+        if (v == null) return 0;
+        int n = 0;
+        try {
+            // 只复位「透明度/位移/缩放」，不动 visibility：empty 这类占位 View 本来就要 GONE
+            if (v.getAlpha() < 0.999f) {
+                v.animate().cancel();
+                v.setAlpha(1f);
+                n++;
+            }
+            if (v.getTranslationY() != 0f) {
+                v.setTranslationY(0f);
+                n++;
+            }
+            if (v.getScaleX() != 1f || v.getScaleY() != 1f) {
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+                n++;
+            }
+            if (v instanceof android.view.ViewGroup) {
+                android.view.ViewGroup g = (android.view.ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) n += reveal(g.getChildAt(i));
+            }
+        } catch (Throwable ignored) {
+        }
+        return n;
+    }
 
     private void build() {
         // 应用清单还没读好就先别急着画：否则每条都会去主线程扫包，列表还会显示「本机未找到」
         if (!Detect.cached()) {
             summary.setText("正在识别本机已安装应用与下载目录里的安装包…");
-            Detect.warm(getApplicationContext(), new Runnable() {
-                @Override
-                public void run() {
-                    if (!isFinishing()) build();
-                }
-            });
+            // 以前这里直接 return：列表是空的、empty 也是 GONE，整页就只剩背景（日志里
+            // page.enter FollowActivity 之后没有任何列表事件，就是这条路径）。先铺个占位。
+            if (list.getChildCount() == 0) {
+                TextView wait = new TextView(this);
+                wait.setText("正在读取本机已安装的应用…");
+                wait.setTextSize(12.5f);
+                wait.setTextColor(Ui.textSecondary(this));
+                wait.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), 0, Ui.dp(this, 14));
+                list.addView(wait);
+            }
+            // warm 的回调不保证一定回来（并发 warm 可能被合并），所以自己再按 250ms 轮询最多 24 次
+            if (!warmPolling) {
+                warmPolling = true;
+                pollWarm(0);
+            }
+            Detect.warm(getApplicationContext(), null);
             return;
         }
         List<Follows.Item> items = sorted();
@@ -467,8 +577,6 @@ public class FollowActivity extends AppCompatActivity {
         int i = 0;
         for (final Follows.Item it : items) {
             View r = row(it);
-            // 错峰浮入：一屏关注一次性「啪」地出现太生硬
-            if (firstPaint && i < 8) Anim.riseIn(r, 35L * i);
             if (i > 0) {
                 // 卡内行之间 1dp #33B4C6D7 细线（不是每条一张卡，也没有大间距）
                 View line = new View(this);
@@ -479,6 +587,16 @@ public class FollowActivity extends AppCompatActivity {
             }
             list.addView(r);
             i++;
+        }
+        // 整页内容就位后由 revealGuard 统一保底显形；这里只记录一行，方便日志核对有没有画出来
+        revealGuard();
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("rows", list.getChildCount());
+            d.put("total", items.size());
+            com.xunliu.downloader.log.Logx.event("ux", "follow.render",
+                    "关注页渲染 " + list.getChildCount() + " 行", d);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -679,7 +797,13 @@ public class FollowActivity extends AppCompatActivity {
         card.setOnLongClickListener(new android.view.View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                menu(it);
+                // 没匹配上本机应用时，长按直接给「搜索 + 挑应用」——这是最常做的一件事；
+                // 匹配上了才弹原来的菜单（手动指定 / 取消关注）。
+                if (!ios && !insSure) {
+                    pickApp(it);
+                } else {
+                    menu(it);
+                }
                 return true;
             }
         });
@@ -699,7 +823,7 @@ public class FollowActivity extends AppCompatActivity {
     private void menu(final Follows.Item it) {
         MenuSheet.show(this, it.name,
                 new String[]{"手动指定本机已安装的应用", "取消关注"},
-                new String[]{"应用名和仓库名对不上时用这个", "从关注列表移除"},
+                new String[]{"带搜索，应用名和仓库名对不上时用这个", "从关注列表移除"},
                 new MenuSheet.Pick() {
                     @Override
                     public void onPick(int which) {
@@ -749,39 +873,41 @@ public class FollowActivity extends AppCompatActivity {
         return true;
     }
 
-    /** 从本机应用里手动挑一个（只列第三方应用，按名字排）。 */
+    /**
+     * 从本机应用里挑一个（只列第三方应用）：带搜索框，输入应用名或包名就能定位。
+     *
+     * 场景：仓库叫 NinebotDebug、本机应用叫「九号出行」，名字对不上，自动识别永远认不出。
+     * 以前只能在一长串应用里翻，现在两个字就能筛出来；选完写进 PkgIndex（src=manual），
+     * 以后按包名精确比版本，不再靠猜。
+     */
     private void pickApp(final Follows.Item it) {
-        List<Detect.App> apps = Detect.apps(this);
-        final List<Detect.App> pick = new ArrayList<>();
-        for (Detect.App a : apps) {
-            if (a.system) continue;
-            pick.add(a);
+        String bound = "";
+        try {
+            bound = PkgIndex.pkg(this, it.full);
+            if (!"manual".equals(PkgIndex.src(this, it.full))) bound = "";
+        } catch (Throwable ignored) {
         }
-        java.util.Collections.sort(pick, new java.util.Comparator<Detect.App>() {
-            @Override
-            public int compare(Detect.App x, Detect.App y) {
-                return x.label.compareToIgnoreCase(y.label);
-            }
-        });
-        if (pick.isEmpty()) {
-            Tip.show(this, "读不到已安装应用，请先给「查询已安装应用」权限", true);
-            return;
-        }
-        final String[] labels = new String[pick.size()];
-        final String[] descs = new String[pick.size()];
-        for (int i = 0; i < pick.size(); i++) {
-            Detect.App a = pick.get(i);
-            labels[i] = (TextUtils.isEmpty(a.label) ? a.pkg : a.label)
-                    + "  v" + (TextUtils.isEmpty(a.ver) ? "?" : a.ver);
-            descs[i] = a.pkg;
-        }
-        MenuSheet.show(this, "选择本机的 " + it.name, labels, descs, new MenuSheet.Pick() {
-            @Override
-            public void onPick(int which) {
-                Follows.bind(FollowActivity.this, it.full, pick.get(which).pkg);
-                build();
-            }
-        });
+        PickAppSheet.show(this, it.full, it.name, bound,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        build();          // 绑定已写入，重画列表即可
+                    }
+                },
+                bound.isEmpty() ? null : new Runnable() {
+                    @Override
+                    public void run() {
+                        Tip.show(FollowActivity.this, "已恢复自动识别");
+                        build();
+                    }
+                },
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        Follows.remove(FollowActivity.this, it.full);
+                        build();
+                    }
+                });
     }
 
     /** 圆形头像：网络图按 centerCrop 填满再圆裁剪；缩放后仍清晰（filterBitmap）。 */

@@ -408,6 +408,15 @@ public final class HomePanel {
         host.setVisibility(View.GONE);
     }
 
+    /**
+     * 净化模式落到面板上（2.30.26）：GitHub 面板没有入口了，正开着就收回去。
+     * 只碰可见性 / 只收回当前面板，别的面板、数据、逻辑一律不动。
+     */
+    public void applyPurify(boolean on) {
+        if (!on) return;
+        if (tab == TAB_GH || tab == TAB_MSG) close();
+    }
+
     public void rebuild() {
         if (tab == TAB_FOLLOW) {
             if (followPage != null) followPage.onShow();

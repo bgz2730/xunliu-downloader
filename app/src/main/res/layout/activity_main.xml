@@ -65,6 +65,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:letterSpacing="0.01"
+                            android:id="@+id/brandName"
                             android:text="迅流下载"
                             android:textColor="@color/ink_brand"
                             android:textSize="15sp"

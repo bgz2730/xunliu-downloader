@@ -340,6 +340,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         safe("home.searchFab", new Runnable() {
             @Override public void run() { attachSearchFab(); }
         });
+        // 2.30.26：净化模式最后落一次（快捷入口 / 悬浮钮此时都已建好，收起来才干净）
+        safe("home.purify", new Runnable() {
+            @Override public void run() { applyPurify(); }
+        });
         safe("home.enterAnim", new Runnable() {
             @Override public void run() { enterAnimation(); }
         });
@@ -436,7 +440,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new Runnable() { public void run() {
                     startActivity(new android.content.Intent(MainActivity.this, LogActivity.class)); } }
         };
-        for (int i = 0; i < 4; i++) {
+        // 2.30.26 净化模式：只留「下载任务 / 关注更新」，上传源码与日志诊断这两块收起来
+        int count = Prefs.purify(this) ? 2 : 4;
+        for (int i = 0; i < count; i++) {
             final Runnable act = acts[i];
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -2777,6 +2783,49 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private HomePanel panel;
 
     /**
+     * 净化模式落地（2.30.26）。
+     *
+     * 原则：**只改可见性 / 只改展示文字**，一条功能都没删。所有入口的点击逻辑、下载引擎、
+     * 自更新、令牌读写全部原样在，关掉净化立刻回来。
+     */
+    private void applyPurify() {
+        final boolean on = Prefs.purify(this);
+        int[] hide = {R.id.navMsg, R.id.navMe};
+        for (int id : hide) {
+            View v = findViewById(id);
+            if (v != null) v.setVisibility(on ? View.GONE : View.VISIBLE);
+        }
+        TextView brand = findViewById(R.id.brandName);
+        if (brand != null) brand.setText(Prefs.brand(this));
+        // 首页副信息（已关注/可更新/版本号）：净化时整行收掉，画面只剩标题和入口
+        TextView sub = findViewById(R.id.subtitle);
+        if (sub != null) sub.setVisibility(on ? View.GONE : View.VISIBLE);
+        // 悬浮搜索圆钮（极光风格才有，液态玻璃本来就没有）
+        View fab = null;
+        View root = findViewById(R.id.root);
+        if (root instanceof android.view.ViewGroup) {
+            fab = ((android.view.ViewGroup) root).findViewWithTag("homeSearchFab");
+        }
+        if (fab != null) fab.setVisibility(on ? View.GONE : View.VISIBLE);
+        // 快捷入口整块重建（4 个 ↔ 2 个）
+        LinearLayout quick = findViewById(R.id.quickBox);
+        if (quick != null) {
+            quick.removeAllViews();
+            buildQuickEntries();
+        }
+        // 面板：GitHub 面板正开着就收回去，别留一个没入口的页面
+        if (panel != null) panel.applyPurify(on);
+    }
+
+    /** 把一整组设置（标题 + 玻璃卡）收起来。 */
+    private void hideGroup(LinearLayout card) {
+        if (card == null) return;
+        Object tag = card.getTag();
+        if (tag instanceof View) ((View) tag).setVisibility(View.GONE);
+        card.setVisibility(View.GONE);
+    }
+
+    /**
      * 切到「关注」面板（不做 toggle）：别的页面点完「关注」回到这里时用。
      * 以前这一步是 startActivity(FollowActivity) —— 那是个长得不一样的独立页面，
      * 看着就像「点了关注跳到了另一个我的关注」。
@@ -3404,6 +3453,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.auroraCard(this, 24f));   // 玻璃分组卡：#CCFFFFFF + 24dp 圆角 + 1dp 白色高光边
         body.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        card.setTag(h);            // 净化时要把标题一起收：靠这个 tag 找回来
         return card;
     }
 
@@ -3609,6 +3659,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // ---------------------------------------------------------- 0.5 资源平台
         // 搜索页现在要"选平台"，Gitee 那边没有令牌搜不出东西，所以入口必须放在能找到的地方
         LinearLayout gp = settingsGroup(body, "资源平台");
+        if (Prefs.purify(this)) hideGroup(gp);   // 净化：令牌入口整组收起（令牌值不动，接口照常用）
         final SetRow[] geRow = new SetRow[1];
         geRow[0] = settingsLink(gp, "Gitee 私人令牌",
                 "已内置：开箱就能搜 Gitee、下源码包；填自己的会覆盖内置",
@@ -3634,6 +3685,25 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 });
 
         // ---------------------------------------------------------- 1 外观与交互
+        // 2.30.26：净化模式开关放在最上面 —— 净化开着的时候它自己必须还在，不然关不回去
+        LinearLayout g0 = settingsGroup(body, "界面净化");
+        settingsToggle(g0, "净化模式",
+                "隐藏：消息 / GitHub / 资源平台令牌 / 关于更新与反馈 / 上传源码 / 日志诊断；只改界面，功能一个没删，关掉全回来",
+                Prefs.purify(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                        Prefs.setPurify(MainActivity.this, on);
+                        applyPurify();
+                        // 设置弹窗本身也按新状态重建（令牌 / 关于更新那几组要跟着走）
+                        body.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                buildSettings(body, d);
+                            }
+                        });
+                    }
+                }, true);
+
         LinearLayout g1 = settingsGroup(body, "外观与交互");
         // 界面风格：极光玻璃 / 液态玻璃，切换即重建页面（只换绘制层，不动布局与逻辑）
         // 2.24.4：原来这里先 d.dismiss() 再拿 dialog 里的 body 当锚点弹 SortPop，
@@ -3980,8 +4050,20 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 6 关于与更新
         LinearLayout g6 = settingsGroup(body, "关于与更新");
+        final boolean pure = Prefs.purify(this);
 
         // 版本号连点 5 次 = 高级模式（2 秒内算连点），和上面那个入口等价
+        if (pure) {
+            // 净化：只留「关于软件」一行（版本、介绍、许可还能看），应用更新 / 反馈 / 我的 GitHub 收起
+            settingsLink(g6, "关于软件", "介绍 · 本版更新 · 开源许可 · 签名与通道", null, new Runnable() {
+                @Override
+                public void run() {
+                    d.dismiss();
+                    startActivity(new Intent(MainActivity.this, AboutActivity.class));
+                }
+            });
+            return;
+        }
         final int[] taps = {0};
         final long[] lastTap = {0};
         final SetRow verRow = settingsLink(g6, "应用更新", null,

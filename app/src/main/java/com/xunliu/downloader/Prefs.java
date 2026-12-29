@@ -25,6 +25,25 @@ public final class Prefs {
      * 2.23.5 起默认 **false**：完成后留在列表里，能回看这条下到哪、点了能打开/安装，
      * 想清掉用下载页右上角「清空完成」，别替用户做主把记录抹掉。
      */
+    /**
+     * 净化模式（2.30.26）：只把界面上的次要入口收起来，**不删任何代码、不改任何业务**。
+     * 净化的东西：主页「消息」入口、GitHub（我的）入口、快捷入口里的上传源码/日志诊断、
+     * 设置里的资源平台令牌、关于与更新里的反馈与 GitHub、首页副信息与悬浮搜索钮；
+     * 品牌文字统一显示 git.app。关掉即原样回来。
+     */
+    public static boolean purify(Context c) {
+        return sp(c).getBoolean("purify_mode", false);
+    }
+
+    public static void setPurify(Context c, boolean on) {
+        sp(c).edit().putBoolean("purify_mode", on).apply();
+    }
+
+    /** 界面上显示的产品名：净化时叫 git.app（只改展示文字，包名 / 仓库 / 自更新地址一律不动）。 */
+    public static String brand(Context c) {
+        return purify(c) ? "git.app" : "迅流下载";
+    }
+
     public static boolean autoClearDone(Context c) {
         return sp(c).getBoolean("auto_clear_done", false);
     }

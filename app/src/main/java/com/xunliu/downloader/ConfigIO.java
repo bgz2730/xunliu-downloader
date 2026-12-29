@@ -151,7 +151,7 @@ final class ConfigIO {
             if (st.has("autoUnpack")) { Prefs.setAutoUnpack(c, st.optBoolean("autoUnpack")); n++; }
             if (st.has("threads")) {
                 int t = st.optInt("threads", 0);
-                if (t >= 1 && t <= 16) { Prefs.setThreads(c, t); n++; }
+                if (t >= 1 && t <= 32) { Prefs.setThreads(c, t); n++; }
             }
             if (st.has("dlMax")) {
                 int d = st.optInt("dlMax", 0);

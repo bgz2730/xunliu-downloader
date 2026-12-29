@@ -57,7 +57,22 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         TextView action = v.findViewById(R.id.action);
         TextView delete = v.findViewById(R.id.delete);
         TextView pct = v.findViewById(R.id.pct);
-        fill(ctx, name, meta, badge, iconBox, bar, status, action, delete, pct, t);
+        fill(ctx, root, name, meta, badge, iconBox, bar, status, action, delete, pct, t);
+        // 2.30.18：线程明细展开/收起（跟参考软件一样，默认展开、点一下收起）
+        final View threadBox = v.findViewById(R.id.threadBox);
+        TextView toggle = v.findViewById(R.id.threadToggle);
+        if (toggle != null && threadBox != null) {
+            toggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    boolean open = threadBox.getVisibility() == View.VISIBLE;
+                    threadBox.setVisibility(open ? View.GONE : View.VISIBLE);
+                    // 2.30.19：记下「用户手动收起了」，否则页面每 500ms 刷新一次又会替用户展开
+                    threadBox.setTag(open ? Boolean.TRUE : Boolean.FALSE);
+                    ((TextView) x).setText(open ? "展开线程" : "收起线程");
+                }
+            });
+        }
         Anim.press(root, 0.985f);
         root.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -91,7 +106,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
     public static void update(Context ctx, View v, Task t) {
         if (v == null || t == null) return;
         try {
-            fill(ctx, (TextView) v.findViewById(R.id.name),
+            fill(ctx, v, (TextView) v.findViewById(R.id.name),
                     (TextView) v.findViewById(R.id.meta),
                     (TextView) v.findViewById(R.id.badge),
                     v.findViewById(R.id.iconBox),
@@ -105,14 +120,116 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         }
     }
 
-    private static void fill(Context ctx, TextView name, TextView meta, TextView badge, View iconBox,
+    /**
+     * 2.30.18：画「线程 N · 下载中 · 本块 x/y MB · 累计 z MB」明细，一条线程一行一条细进度条。
+     * 只有分片下载且在跑的时候才画；单连接 / 已完成 / 已暂停一律收起（不占版面）。
+     * 线程表本身每秒被改成 setText / setProgress，不重建 View：16 行每秒 inflate 一遍会掉帧。
+     */
+    private static void renderThreads(Context ctx, View root, Task t) {
+        if (root == null) return;
+        View head = root.findViewById(R.id.threadHead);
+        android.widget.LinearLayout box = root.findViewById(R.id.threadBox);
+        if (head == null || box == null) return;
+        java.util.List<DownloadEngine.ThreadView> vs = t.views;
+        boolean running = t.status == Task.RUNNING;
+        // 2.30.20：单连接（服务器不支持 Range / 排障开关）也要显示明细，否则用户看到的就是「没有」。
+        // 这时合成一行「线程 1 · 单连接」，本块 = 整个文件，进度直接用总进度。
+        boolean synth = running && (vs == null || vs.isEmpty());
+        if (synth) {
+            DownloadEngine.ThreadView one = new DownloadEngine.ThreadView();
+            one.no = 1;
+            one.state = t.ranged ? "准备中"
+                    : (t.rangeWhy != null && !t.rangeWhy.trim().isEmpty() ? "单连接（" + t.rangeWhy + "）" : "单连接");
+            one.blockDone = t.done;
+            one.blockSize = t.size > 0 ? t.size : 0;
+            one.total = t.done;
+            java.util.List<DownloadEngine.ThreadView> l = new java.util.ArrayList<>(1);
+            l.add(one);
+            vs = l;
+        }
+        boolean show = running && vs != null && !vs.isEmpty();
+        head.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            box.setVisibility(View.GONE);
+            return;
+        }
+        Object tag = box.getTag();
+        boolean userClosed = tag instanceof Boolean && (Boolean) tag;
+        box.setVisibility(userClosed ? View.GONE : View.VISIBLE);
+        TextView toggle = root.findViewById(R.id.threadToggle);
+        if (toggle != null) toggle.setText(userClosed ? "展开线程" : "收起线程");
+        TextView summary = root.findViewById(R.id.threadSummary);
+        if (summary != null) {
+            long block = vs.get(0).blockSize;
+            summary.setText((t.ranged ? vs.size() + " 线程" : "单连接")
+                    + " · 本块 "
+                    + (block > 0 ? Fmt.size(block) : "—") + " · 谁空谁领下一块");
+        }
+        // 行数变了（换了文件/线程数变了）才重建
+        if (box.getChildCount() != vs.size()) {
+            box.removeAllViews();
+            for (int i = 0; i < vs.size(); i++) {
+                android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
+                row.setOrientation(android.widget.LinearLayout.VERTICAL);
+                row.setPadding(0, dp(ctx, 4), 0, dp(ctx, 2));
+                TextView tv = new TextView(ctx);
+                tv.setTextSize(11f);
+                tv.setSingleLine(true);
+                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tv.setTextColor(Ui.textSoft(ctx));
+                row.addView(tv, new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+                ChunkBar b = new ChunkBar(ctx);
+                android.widget.LinearLayout.LayoutParams lp =
+                        new android.widget.LinearLayout.LayoutParams(
+                                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 3));
+                lp.topMargin = dp(ctx, 3);
+                row.addView(b, lp);
+                box.addView(row, new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+        }
+        for (int i = 0; i < vs.size() && i < box.getChildCount(); i++) {
+            DownloadEngine.ThreadView vw = vs.get(i);
+            android.widget.LinearLayout row = (android.widget.LinearLayout) box.getChildAt(i);
+            TextView tv = (TextView) row.getChildAt(0);
+            ChunkBar b = (ChunkBar) row.getChildAt(1);
+            StringBuilder sb = new StringBuilder();
+            sb.append("线程 ").append(vw.no).append(" · ").append(vw.state);
+            if (vw.blockSize > 0) {
+                sb.append(" · 本块 ").append(pctText(vw.blockDone, vw.blockSize));
+            }
+            if (vw.total > 0) sb.append(" · 累计 ").append(Fmt.size(vw.total));
+            tv.setText(sb.toString());
+            b.setProgress(vw.blockSize > 0 ? (float) vw.blockDone / vw.blockSize : 0f);
+            b.setFailed(false);
+            b.setFlow(false);
+        }
+    }
+
+    /** 「104 KB / 2.2 MB」这种短写法（不写百分比，跟参考软件的「本块 x/y」同口径）。 */
+    private static String pctText(long done, long size) {
+        return Fmt.size(done) + " / " + Fmt.size(size);
+    }
+
+    private static int dp(Context c, int v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    private static void fill(Context ctx, View root, TextView name, TextView meta, TextView badge, View iconBox,
                              ChunkBar bar, TextView status, TextView action, TextView delete,
                              TextView pct, Task t) {
+        renderThreads(ctx, root, t);
         name.setText(t.name == null ? "" : t.name);
         String sizeText = t.size > 0 ? Fmt.size(t.size) : "未知大小";
         String m = Fmt.host(t.url != null ? t.url : t.sourceUrl) + " · " + sizeText;
         if (t.ranged && t.chunkDone != null && t.chunkDone.length > 1) {
-            m += " · " + t.chunkDone.length + " 线程";
+            m += " · " + t.chunkDone.length + " 块 · " + t.chunkDone.length + " 线程明细";
+        } else if (t.status == Task.RUNNING) {
+            m += " · 单连接";
+            if (t.rangeWhy != null && !t.rangeWhy.trim().isEmpty()) m += "（" + t.rangeWhy + "）";
         }
         meta.setText(m);
         String ext = t.ext();

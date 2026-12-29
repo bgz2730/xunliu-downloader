@@ -71,6 +71,19 @@ public class DownloadEngine {
      * 现在规则是「每 2 秒 **或** 进度涨了 15% 就记一条」，两头的毛病都能治：
      * 快下载靠百分比触发（能打出 0/15/30/…），慢下载靠时间触发（每 2 秒一条）。
      */
+    /**
+     * 一条下载线程的实时状态（UI 用）。字段全 volatile：写的是下载线程，读的是主线程。
+     * 参考软件（GitApps）把 16 条线程的「本块 / 总块 / 累计」都摊给用户看，这里照同一口径。
+     */
+    public static final class ThreadView {
+        public volatile int no;
+        public volatile String state = "等待";
+        public volatile long blockDone;      // 本块已下字节
+        public volatile long blockSize;       // 本块总字节
+        public volatile long total;           // 这条线程累计下多少字节
+        public volatile int blockNo = -1;     // 本块序号（-1 = 还没领到）
+    }
+
     private static final long PROGRESS_MS = 2000;
     /** 进度涨了这么多（百分点）就强制记一条，不管离上次多久。 */
     private static final int PROGRESS_PCT_STEP = 15;
@@ -133,7 +146,7 @@ public class DownloadEngine {
     /** HTTP 状态码前缀，完整值形如 http_403 / http_404。 */
     static final String R_HTTP = "http_";
     /** 首跳测速：最多拿前几条线路做对比。 */
-    private static final int SPEED_PICK_LINES = 4;
+    private static final int SPEED_PICK_LINES = 12;  // 2.30.16：6 → 12，33 条前缀池里挑 12 条参选
     /** 首跳测速每条线路拉多少字节做样本（96KB：小到不浪费流量，大到能看出速度差别）。 */
     private static final int SPEED_SAMPLE_BYTES = 320 * 1024;
     /** 首跳测速最多等多久（毫秒）。到点就用测出来的最好那条（没读完的按已跑时长折算）。 */
@@ -206,7 +219,7 @@ public class DownloadEngine {
     private final java.util.HashMap<String, Long> queuedAt = new java.util.HashMap<>();
     private volatile int threads = 4;
     private volatile boolean ghProxy = true;
-    private final int maxThreads = 16;
+    private final int maxThreads = 32;
     private final Object ioLock = new Object();
 
     /** pool.state 的节流：ticker 是 500ms，这里 20 轮（约 10 秒）才记一条。 */
@@ -955,6 +968,19 @@ public class DownloadEngine {
         final Task t;
         final java.util.List<String> lines;
         /**
+         * 2.30.15：**测过速且真的能出字节**的线路池（speedProbe 收尾时填）。
+         *
+         * 为什么要它：2.30.14 跨线路分片直接拿 lines 全集 idx % size 轮转，把块扔给
+         * 没测过的死线（cdn.gh-proxy.org 这种 21.8KB/s 的），整任务被拖成龟速 ——
+         * 这是我自己造的回归。跨线路只允许在「验过活」的小池子里轮转，除此一律单线。
+         */
+        volatile java.util.List<String> gauge;
+        /**
+         * 2.30.18：每条下载线程的实时快照（给下载页画「线程 N · 本块 x/y · 累计 z」明细）。
+         * null = 这条任务没在跑分片。UI 每 500ms 读一次，只读不写。
+         */
+        volatile java.util.List<ThreadView> views;
+        /**
          * 这一次下载的 flow（使用性日志流）。开始一条 flow.download.start，
          * 结束（完成 / 失败 / 暂停）时由 logOk / fail 补一条 flow.download.end。
          * 线程：只在下载线程里用。
@@ -1267,6 +1293,20 @@ public class DownloadEngine {
             }
         }
 
+        /** VPN（tun）是否在拦流量：拦的话所有应用一起慢，与代码无关，必须能从日志里一眼看出来。 */
+        private boolean vpnActive() {
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                        app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.Network n = cm.getActiveNetwork();
+                if (n == null) return false;
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                return nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+            } catch (Throwable e) {
+                return false;
+            }
+        }
+
         /** dl.pick：候选线路清单（前 3 条域名）+ 当前用的是第几条。纯日志，不影响下载。 */
         private void logPick() {
             try {
@@ -1281,6 +1321,10 @@ public class DownloadEngine {
                 d.put("rel", Mirrors.isReleaseAsset(t.sourceUrl == null || t.sourceUrl.isEmpty()
                         ? t.url : t.sourceUrl));
                 d.put("src", hostOf(t.sourceUrl == null || t.sourceUrl.isEmpty() ? t.url : t.sourceUrl));
+            // 2.30.17：这次下载到底是在什么网络形态下跑的 —— 排查「为什么同接口别人快」时第一眼看这里
+            d.put("sys_proxy", Mirrors.proxySummary(app));   // "" = 直连；global:/pac: = 有系统代理（我们现在强制 NO_PROXY）
+            d.put("vpn", vpnActive() ? 1 : 0);               // 1 = 有 VPN tun 在拦（所有应用都受影响，不只是我们）
+            d.put("net", onWifi() ? "wifi" : "mobile");
                 d.put("done", t.done);
                 com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
                         com.xunliu.downloader.log.LogEvents.DL_PICK, "候选线路 " + lines.size() + " 条", d);
@@ -1338,7 +1382,37 @@ public class DownloadEngine {
                     logState(t, this, "failed", "取不到文件信息：" + (t.error == null ? "" : t.error), "exit");
                     return;
                 }
+                // 2.30.22：分段能力用实测说话 —— 对当前线路发 3 个带 Range 的小请求（头 1KB / 尾 1KB / 第二块首 1KB），
+                // 三个都回 206 才算能分段。猜 header、猜状态码都不靠谱：云主机上实测 ghproxy.vip / edgeone /
+                // gh-proxy.org / hk.gh-proxy.org / ghproxy.net 对 bytes=0-0 全部回 206，服务器本身是支持 Range 的。
+                if (!Prefs.dlSingle(app) && t.size > BLOCK_MIN_SIZE) {
+                    t.ranged = verifyRanged(t);
+                    if (!t.ranged && lines.size() > 1) {
+                        // 这条线实测不分段：换一条再从测速池里挑，挑到能分段的就走多线程
+                        int keep = lineIdx;
+                        String keepUrl = t.url;
+                        probeAny();
+                        t.ranged = verifyRanged(t);
+                        if (!t.ranged && t.url != null && !t.url.equals(keepUrl)) {
+                            // 换来的线也不分段、还更慢：退回原来最快的单连接
+                            lineIdx = keep;
+                            t.url = keepUrl;
+                        }
+                    }
+                }
                 if (t.chunkDone == null) initChunks(t);
+                else if (t.size > 0) {
+                    // 2.30.12：块规划改由大小决定。老版本存下来的 chunkDone 是「片数=线程数」时代的
+                    // 下标，直接拿来续传会写错位置（进度涨、文件坏）。口径不符就弃旧重下，宁可慢一次。
+                    long expectBlock = planChunkSize(t.size);
+                    long expectN = (t.size + expectBlock - 1) / expectBlock;
+                    if (t.chunkSize != expectBlock || t.chunkDone.length != expectN) {
+                        t.chunkDone = null;
+                        t.chunkSize = 0;
+                        t.done = 0;
+                        initChunks(t);
+                    }
+                }
 
                 if (t.path == null || t.path.trim().isEmpty()) {
                     t.dir = downloadDir().getAbsolutePath();
@@ -1659,6 +1733,9 @@ public class DownloadEngine {
                 }
             });
             final int best = score(order[0], bytes, code) >= 0 ? order[0] : -1;
+            // 2.30.22 记账：采样请求是**普通 GET**（见 sampleSpeed 的注释：Range 会让中转先拉整段），
+            // 所以这里的 code 恒为 200，拿它判「能不能分段」永远 false —— 2.30.21 就栽在这。
+            // 分段能力改成在 run() 里用 verifyRanged() 实测，这里不猜。
             final long probeMs = System.currentTimeMillis() - tAll;
             // dl.speedtest（INFO）：每条候选一行 —— 延迟 / 是否可用 / 排名 / 是否选中
             int okN = 0;
@@ -1739,10 +1816,37 @@ public class DownloadEngine {
             } catch (Throwable ignored) {
             }
             probedN = n;                  // 记下「前 n 条已经测过速」，后面 hop 到 n 之外的线路就是「盲切」
-            if (best < 0) return false;   // 全都测不出来：交给原来的 probeAny（它会试更多线路）
+            if (best < 0) {
+                gauge = null;             // 全测不出来：不许跨线，交给 probeAny 继续试
+                return false;
+            }
             lineIdx = best;
             t.url = lines.get(best);
+            // 2.30.15：把「测过速且真的读到字节、并且过了可用门槛」的线路收进跨线池。
+            // 门槛就是 SPEED_USABLE_KBPS（50KB/s）—— 比这还慢的线拿来分摊分片只会拖后腿。
+            java.util.List<String> ok = new java.util.ArrayList<>();
+            for (int k = 0; k < n; k++) {
+                int i = order[k];
+                if (bytes[i] > 0 && kbps[i] >= SPEED_USABLE_KBPS) ok.add(lines.get(i));
+            }
+            if (ok.isEmpty()) ok.add(lines.get(best));       // 一条都不达标：至少守住最快那条，单线跑
+            gauge = ok;
             if (t.size <= 0 && size[best] > 0) t.size = size[best];
+            // 能不能分段不在这里定案（采样 code 恒 200，判了也白判），交给 run() 的 verifyRanged() 实测
+            t.ranged = false;
+            try {
+                org.json.JSONObject d2 = new org.json.JSONObject();
+                d2.put("task", t.id);
+                d2.put("chosen_http", code[best]);      // 选中线路回的码：206 = 可分段，200 = 忽略 Range
+                d2.put("ranged", t.ranged);             // 本任务是否走分片（决定明细里是 N 行还是「单连接」）
+                d2.put("size", t.size);                 // 文件总字节
+                d2.put("block", t.ranged ? planChunkSize(t.size) : t.size);   // 每块大小
+                com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                        com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                        "分段能力 " + (t.ranged ? "可分段 " + (planChunkSize(t.size) / 1024) + "KB/块"
+                                : "不可分段（HTTP " + code[best] + "，服务器忽略 Range）") + " · " + hostOf(lines.get(best)), d2);
+            } catch (Throwable ignored) {
+            }
             return t.size > 0;
         }
 
@@ -1891,6 +1995,15 @@ public class DownloadEngine {
             final int n = Math.min(4, lines.size());
             final java.util.concurrent.atomic.AtomicInteger best =
                     new java.util.concurrent.atomic.AtomicInteger(-1);
+            // 2.30.20：区分「支持 Range（206）」和「忽略 Range（200）」两类成功。
+            // 原来先到先得，谁先回谁定方案 —— 一条返回 200 的线会把整任务锁成单连接，
+            // 16 线程明细自然没得显示（用户 21:14 那次 8.1MB/s 就是单连接跑出来的）。
+            final java.util.concurrent.atomic.AtomicInteger firstRanged =
+                    new java.util.concurrent.atomic.AtomicInteger(-1);
+            final java.util.concurrent.atomic.AtomicInteger firstOk =
+                    new java.util.concurrent.atomic.AtomicInteger(-1);
+            final java.util.concurrent.atomic.AtomicInteger finished =
+                    new java.util.concurrent.atomic.AtomicInteger(0);
             final Task[] results = new Task[lines.size()];
             final CountDownLatch win = new CountDownLatch(1);
             ExecutorService ex = Executors.newFixedThreadPool(n);
@@ -1908,11 +2021,25 @@ public class DownloadEngine {
                         scratch.url = lines.get(idx);
                         try {
                             probe(scratch);
-                            if ((scratch.size > 0 || scratch.unknownSize) && win.getCount() > 0) {
+                            if (scratch.size > 0 || scratch.unknownSize) {
                                 results[idx] = scratch;
-                                if (best.compareAndSet(-1, idx)) win.countDown();
+                                if (scratch.ranged) {
+                                    // 支持分段：这条能开多线程，优先它，先到先得
+                                    if (firstRanged.compareAndSet(-1, idx) && win.getCount() > 0) {
+                                        best.compareAndSet(-1, idx);
+                                        win.countDown();
+                                    }
+                                } else {
+                                    firstOk.compareAndSet(-1, idx);
+                                }
                             }
                         } catch (Throwable ignored) {
+                        } finally {
+                            // 全部试完还没找到支持 Range 的：用第一条能下的线（单连接），别干等 9 秒
+                            if (finished.incrementAndGet() >= lines.size() && win.getCount() > 0) {
+                                int ok = firstRanged.get() >= 0 ? firstRanged.get() : firstOk.get();
+                                if (ok >= 0 && best.compareAndSet(-1, ok)) win.countDown();
+                            }
                         }
                     }
                 });
@@ -2001,14 +2128,46 @@ public class DownloadEngine {
             // 大小未知（chunked）时分段没有意义：没有总长就切不出段，也没有 Range 可用
             if (single || t.unknownSize || t.size <= 0) return runSingle();
             final int n = t.chunkDone.length;
-            final CountDownLatch latch = new CountDownLatch(n);
-            for (int i = 0; i < n; i++) {
-                final int idx = i;
+            // 2.30.12：块是队列里的活，线程是领活的工人 —— 谁先下完谁领下一块。
+            // 原来「一片一条线程、片数=线程数」是静态等分：慢的那条拖着整段 1MB 在爬，
+            // 其余线程早早空转结束，进度卡在 99% 半天不动（GitApps 1.6.3.0 也是这个病，
+            // 它用「块数=连接数×8 + 队列领取」修掉，这里照抄思路）。
+            int capWorkers = onWifi() ? 32 : 16;   // 2.30.16：对齐 GitApps 的 16 连接默认口径，Wi-Fi 放到 32
+            int workers = Math.max(1, Math.min(Math.min(threads, capWorkers), n));
+            final java.util.concurrent.atomic.AtomicInteger cursor =
+                    new java.util.concurrent.atomic.AtomicInteger(0);
+            final CountDownLatch latch = new CountDownLatch(workers);
+            final java.util.List<ThreadView> vs = new java.util.ArrayList<>();
+            for (int w = 0; w < workers; w++) {
+                ThreadView tv = new ThreadView();
+                tv.no = w + 1;
+                vs.add(tv);
+            }
+            views = vs;                     // 交给 UI 读（只在分片模式有值）
+            t.views = vs;                   // 同一个对象挂到 Task 上，下载页拿 t 就能画明细
+            for (int w = 0; w < workers; w++) {
+                final ThreadView tv = vs.get(w);
                 chunkPool.execute(new Runnable() {
                     @Override
                     public void run() {
                         try {
-                            fetchChunk(Job.this, idx);
+                            while (true) {
+                                if (cancelled || paused || abort) {
+                                    tv.state = "已停";
+                                    return;
+                                }
+                                int idx = cursor.getAndIncrement();
+                                if (idx >= n) {
+                                    tv.state = "空闲";
+                                    return;
+                                }
+                                long start = (long) idx * t.chunkSize;
+                                tv.blockNo = idx;
+                                tv.blockSize = Math.min(t.chunkSize, t.size - start);
+                                tv.blockDone = 0;
+                                tv.state = "下载中";
+                                fetchChunk(Job.this, idx, tv);
+                            }
                         } catch (Exception e) {
                             if (!cancelled && !paused) {
                                 abort = true;
@@ -2056,6 +2215,16 @@ public class DownloadEngine {
      *
      * @param src 从哪儿打开的，比如 "downloads"（下载页）/ "notify"（通知栏点进来）
      */
+    /** 2.30.18：这条任务当前的分片线程快照（没在跑 / 单连接模式返回 null）。UI 只读。 */
+    public java.util.List<ThreadView> viewsOf(Task t) {
+        try {
+            Job j = t == null ? null : jobs.get(t.id);
+            return j == null ? null : j.views;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     public void logTaskStates(String src) {
         try {
             int n = 0;
@@ -2560,23 +2729,39 @@ public class DownloadEngine {
             t.chunkDone = new long[]{0};
             return;
         }
-        // 网络自适应：蜂窝网络再开 16 路只会互相抢带宽、把整机网络拖卡，这里按网络类型封顶
-        // 2.23.6：Wi-Fi 8 → 10、蜂窝 5 → 6。国内反代普遍给单连接限速但允许并发，
-        // 多两条连接对大文件（30MB+）能多摊一部分限速；再往上收益递减、失败面变大，手机不值得。
-        int cap = onWifi() ? 10 : 6;
-        int want = Math.min(threads, cap);
-        // 大文件多开几路（单段太小反而多花握手时间），小文件单路直下最省事
-        int n = t.ranged ? Math.max(1, want) : 1;
-        if (t.size > 200L * 1024 * 1024) n = Math.min(cap, Math.max(n, want + 2));
-        else if (t.size > 60L * 1024 * 1024) n = Math.min(cap, Math.max(n, want + 1));
-        if (t.size < 2L * 1024 * 1024) n = 1;
-        // 每段至少 1MB，段太多反而拖慢
-        if (t.size / Math.max(1, n) < 1024 * 1024) {
-            n = Math.max(1, (int) (t.size / (1024 * 1024)));
+        // 2.30.12（照 GitApps 1.6.3.0 的 planChunks 口径改）：块规划**只由文件大小决定**，
+        // 与「线程数」解耦 —— 原来的片数 = 线程数，用户把线程数从 4 调到 12，片规划跟着变，
+        // 续传的 chunkDone 下标就对不上，只能整盘重下；解耦后线程数随便调，续传永远对得上。
+        //
+        // 块做小、块数做多，线程当「领块的工人」：谁先下完谁领下一块，快连接多干、慢连接少干，
+        // 尾部最多只剩一小块在爬（这就是原来「下到 99% 还要等半天」的根治办法）。
+        if (t.size < BLOCK_MIN_SIZE) {                        // 1MB 以下：单块单连接，切碎只会多付握手
+            t.chunkSize = Math.max(t.size, 1);
+            t.chunkDone = new long[1];
+            return;
         }
-        n = Math.min(n, cap);
-        t.chunkSize = (t.size + n - 1) / n;
-        t.chunkDone = new long[n];
+        t.chunkSize = planChunkSize(t.size);                   // 纯由大小决定：续传校验才对得上
+        t.chunkDone = new long[(int) ((t.size + t.chunkSize - 1) / t.chunkSize)];
+    }
+
+    /** 小于这个大小就单连接（切成两块省下的那点时间，不够两次握手）。 */
+    private static final long BLOCK_MIN_SIZE = 1024 * 1024;
+    /** 块数封顶：2.30.18 改成 128（对齐参考软件 planChunks 的 连接数×8 口径，279MB 文件正好 2.2MB/块）。 */
+    private static final int MAX_BLOCKS = 128;
+
+    /**
+     * 块长规划：**只看文件大小**，与线程数、与设置无关。
+     * 这样用户中途把线程数从 4 调到 16，续传的 chunkDone 下标依然一一对应；
+     * 块长变了（老版本留下的 chunkDone）就整盘重置，绝不拿旧下标去拼新文件。
+     */
+    private static long planChunkSize(long size) {
+        if (size <= 0) return 1;
+        if (size < BLOCK_MIN_SIZE) return size;                // 1MB 以下：单块
+        long block = 1024 * 1024;                              // 每块至少 1MB
+        // 2.30.18：块数按 128 封顶而不是「1MB 一切到底」。279MB 的文件就是 128 块 × 2.2MB，
+        // 和参考软件「16 连接 × 8 块」的块长一致 —— 块太小的话每块都要重付一次响应头延迟。
+        long n = Math.min(MAX_BLOCKS, Math.max(1, (size + block - 1) / block));
+        return (size + n - 1) / n;                             // 均分回填，保证 n 块刚好铺满 size
     }
 
     /**
@@ -2587,11 +2772,11 @@ public class DownloadEngine {
      * 一次瞬时错误白扔掉一条本来最快的线路。现在片内先续传重试（Range 从 start+chunkDone 接），
      * 只有主线程判定卡住（abort/hopNow）、用户暂停取消、服务器明确不支持分段，才立刻上抛。
      */
-    private void fetchChunk(Job job, int idx) throws IOException {
+    private void fetchChunk(Job job, int idx, ThreadView tv) throws IOException {
         int attempt = 0;
         while (true) {
             try {
-                fetchChunkOnce(job, idx);
+                fetchChunkOnce(job, idx, lineForBlock(job, idx, attempt), tv);
                 return;
             } catch (IOException e) {
                 if (job.abort || job.hopNow || job.paused || job.cancelled) throw e;
@@ -2609,7 +2794,23 @@ public class DownloadEngine {
     /** 一片最多额外重试几次（首次 + 2 次）。 */
     private static final int CHUNK_TRY = 2;
 
-    private void fetchChunkOnce(Job job, int idx) throws IOException {
+    /**
+     * 2.30.14：块级跨线路（照 GitApps 的线路池思路，但更进一步）。
+     *
+     * 为什么：反代普遍按「单 IP / 单域名」限速，一个文件所有分片打同一条线，
+     * 加到 24 路也只是把那条线的限额切得更细 —— 这就是「它 10MB/s、我们 2MB/s」的
+     * 天花板所在。把块按 idx 轮转摊到多条候选线上，每条线只要出 1MB/s，
+     * 10 条线就能叠到 10MB/s。重试时换下一条线，不整轮 abort。
+     */
+    private String lineForBlock(Job job, int idx, int attempt) {
+        java.util.List<String> pool = job.gauge;
+        // 没测速 / 只有一条活线 / 干脆全死了 → 一律单线走当前线路（2.30.13 之前的稳行为）
+        if (pool == null || pool.size() <= 1) return job.t.url;
+        int k = (idx + attempt) % pool.size();
+        return pool.get(Math.max(0, Math.min(pool.size() - 1, k)));
+    }
+
+    private void fetchChunkOnce(Job job, int idx, String url, ThreadView tv) throws IOException {
         final Task t = job.t;
         long start = idx * t.chunkSize;
         long end = Math.min(t.size - 1, start + t.chunkSize - 1);
@@ -2617,7 +2818,7 @@ public class DownloadEngine {
         long pos = start + t.chunkDone[idx];
         if (pos > end) return;
 
-        HttpURLConnection c = open(t, t.url, pos, end);
+        HttpURLConnection c = open(t, url, pos, end);
         // 关键（2.12.0）：**打开就登记**。原来要等 getResponseCode() 返回才 conns.add，
         // 于是握手/等响应头阶段主线程手里根本没有连接可掐 —— 5 秒就判了「零进展要换线路」，
         // 却只能干等连接超时（9s）甚至重定向再来一轮，日志上就是「判定很快、换线路 28 秒后才发生」。
@@ -2675,8 +2876,10 @@ public class DownloadEngine {
         ensureParent(t.path);
         RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
         raf.seek(pos);
-        // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
-        byte[] buf = new byte[16 * 1024];
+        // 2.30.11：16KB → 128KB。走反代时 RTT 常在 200ms 以上，缓冲区越小、
+        // 每个 read 前后那点锁与统计开销越多，实际吞吐被拖在「每包一次系统调用」的量级上。
+        // 128KB × 最多 16 片 = 2MB 堆，可接受。
+        byte[] buf = new byte[128 * 1024];
         long lastSave = System.currentTimeMillis();
         try {
             int r;
@@ -2689,10 +2892,14 @@ public class DownloadEngine {
                     t.chunkDone[idx] += n;
                     t.done += n;
                 }
+                if (tv != null) {                  // UI 明细（只读字段，写在这里最省事）
+                    tv.blockDone = t.chunkDone[idx];
+                    tv.total += n;
+                }
                 long now = System.currentTimeMillis();
                 job.lastByteAt = now;                       // 有进展就刷新「最后活动时间」
                 job.logProgress();                           // 5 秒一条，跑在下载线程里
-                if (now - lastSave > 2000) {
+                if (now - lastSave > 5000) {
                     lastSave = now;
                     save();
                 }
@@ -2704,16 +2911,31 @@ public class DownloadEngine {
             if (!job.cancelled && !job.paused && !job.abort && pos <= end) {
                 throw new IOException("片未下满（还差 " + (end - pos + 1) + " 字节）");
             }
+            // 2.30.13：正常下满一片**不断连**。原来这里无条件 c.disconnect()，
+            // 每片都强制关 socket，keep-alive 池白建 —— 1MB 一块、20MB 的文件就是
+            // 20 次 DNS+TCP+TLS（走反代每次 0.5~1.5 秒），2.30.12 把块切小之后
+            // 这笔开销跟着翻倍，这就是「改完还是慢」的账。
+            // 现在只关流、连接交回池里，下一块同域名直接用现成连接。
+        } catch (IOException e) {
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+            c.disconnect();                       // 真出错才扔掉这条连接
+            job.conns.remove(c);
+            throw e;
         } finally {
             try {
                 raf.close();
             } catch (Exception ignored) {
             }
             try {
-                in.close();
+                in.close();                       // 读完 body 才回池（不 disconnect）
             } catch (Exception ignored) {
             }
-            c.disconnect();
+            if (job.abort || job.cancelled || job.hopNow) {
+                c.disconnect();                   // 被主线程掐掉/换线路：必须硬关
+            }
             job.conns.remove(c);
         }
     }
@@ -2772,7 +2994,7 @@ public class DownloadEngine {
                 // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
                 // 2.23.4：未知大小（Gitee 的 chunked 归档）只有这一条连接在跑，读缓冲给到 64KB，
                 // 同样的流量少一半 read 次数；已知大小的分片走 16KB 不变。
-                byte[] buf = new byte[t.unknownSize ? 64 * 1024 : 16 * 1024];
+                byte[] buf = new byte[128 * 1024];
                 while (skip > 0) {
                     // 续传跳过 2.4MB 也可能要几百毫秒到几秒：中途被判定换线路就别跳了，直接退出
                     if (job.abort || job.cancelled || job.paused) return;
@@ -2794,7 +3016,7 @@ public class DownloadEngine {
                     long now = System.currentTimeMillis();
                     job.lastByteAt = now;
                     job.logProgress();
-                    if (now - lastSave > 2000) {
+                    if (now - lastSave > 5000) {
                         lastSave = now;
                         save();
                     }
@@ -2852,7 +3074,8 @@ public class DownloadEngine {
             t.size = total;
             // 2.23.6：512KB → 2MB。小文件分段只会把握手时间翻几倍（8 条连接 = 8 次 DNS+TCP+TLS），
             // 收益远小于开销；2MB 以上分段才开始明显快。
-            t.ranged = ranged && total > 2 * 1024 * 1024;
+            // 2.30.12：2MB → 1MB，与 initChunks 的单进程门槛（BLOCK_MIN_SIZE）对齐
+            t.ranged = ranged && total > BLOCK_MIN_SIZE;
             t.unknownSize = false;
         }
 
@@ -2870,6 +3093,85 @@ public class DownloadEngine {
         }
     }
 
+    /**
+     * 实测这条线路到底能不能分段（2.30.22）。
+     *
+     * 为什么不信 header / 状态码：{@link #sampleSpeed} 的首跳采样是普通 GET（刻意不带 Range，
+     * 否则中转会先向上游拉齐整段，采样窗口内一字节都收不到），它回的 200 跟「服务器支不支持 Range」
+     * 半毛钱关系都没有。唯一可靠的办法是自己发几个真带 Range 的请求，看回 206 还是 200。
+     *
+     * 取三个点：文件头 1KB、文件尾 1KB、第二块起点 1KB。三个都 206 才认。中途 302 由
+     * HttpURLConnection 自己跟（setInstanceFollowRedirects(true)），拿到的仍是最终响应码。
+     *
+     * @return true = 可以按块并行下载
+     */
+    private boolean verifyRanged(Task t) {
+        if (t == null || t.url == null || t.size <= 0) return false;
+        long block = planChunkSize(t.size);
+        long[] starts = {0L, Math.max(0L, t.size - 1024L), Math.max(0L, block)};
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (long st : starts) {
+            if (st >= t.size) continue;
+            if (!seen.add(st)) continue;                       // 小文件里三个点可能重合，只测一次
+            long en = Math.min(t.size - 1L, st + 1023L);
+            HttpURLConnection c = null;
+            try {
+                c = open(t, t.url, st, en);
+                c.setConnectTimeout(9000);     // 首跳可能 302 到签名 URL，6 秒在移动网络下不够
+                c.setReadTimeout(12000);
+                int code = c.getResponseCode();
+                if (code != 206) {
+                    t.rangeWhy = "HTTP " + code;
+                    try {
+                        org.json.JSONObject d = new org.json.JSONObject();
+                        d.put("task", t.id);
+                        d.put("host", hostOf(t.url));
+                        d.put("code", code);                  // 实际回的码：200 = 忽略 Range，其他 = 异常
+                        d.put("start", st);                   // 试探的起点字节
+                        d.put("end", en);                     // 试探的终点字节
+                        com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                                com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                                "分段实测 不可分段 · HTTP " + code + " · " + hostOf(t.url), d);
+                    } catch (Throwable ignored) {
+                    }
+                    return false;
+                }
+            } catch (Throwable e) {
+                String m = String.valueOf(e.getMessage());
+                t.rangeWhy = m.length() > 40 ? m.substring(0, 40) : m;
+                try {
+                    org.json.JSONObject d = new org.json.JSONObject();
+                    d.put("task", t.id);
+                    d.put("host", hostOf(t.url));
+                    d.put("start", st);
+                    d.put("err", String.valueOf(e.getMessage()));
+                    com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                            com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                            "分段实测 探测异常 · " + hostOf(t.url), d);
+                } catch (Throwable ignored) {
+                }
+                return false;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        t.rangeWhy = null;
+        try {
+            org.json.JSONObject d = new org.json.JSONObject();
+            d.put("task", t.id);
+            d.put("host", hostOf(t.url));
+            d.put("block", block);                             // 每块大小
+            d.put("blocks", (t.size + block - 1) / block);      // 总块数
+            d.put("size", t.size);
+            com.xunliu.downloader.log.Logx.event(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_SPEEDTEST,
+                    "分段实测 可分段 " + (block / 1024) + "KB/块 · " + ((t.size + block - 1) / block)
+                            + " 块 · " + hostOf(t.url), d);
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
     /** 下载请求统一 UA（日志里也会原样记下来，方便对比 403 现场）。 */
     static final String UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 XunLiu/1.0";
@@ -2879,7 +3181,12 @@ public class DownloadEngine {
         if (t != null && t.needAuth && Mirrors.isProxyUrl(url)) {
             throw new IOException("认证请求不走第三方中转：" + hostOf(url));
         }
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        // 2.30.17：**显式不走系统代理**（GitApps 那套 Dart HttpClient 的默认行为就是这个）。
+        // Android 的 HttpURLConnection 默认读 ProxySelector：手机上只要设了 WiFi 代理 / 全局
+        // HTTP 代理（Clash 的 HTTP 模式、AdGuard、PAC 之类），我们的每个分片都会被塞进那条
+        // 本地代理再出海，等于「反代 + 本地代理」两次绕行，速度被压到十几 KB/s 太正常。
+        // 对端本来就是国内的 gh-proxy 前缀域名，走代理没有任何收益，只有损耗。
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
         c.setConnectTimeout(9000);
         c.setReadTimeout(READ_TIMEOUT_MS);   // 15 秒一个字节都收不到就超时，别干等 30 秒
         c.setInstanceFollowRedirects(true);

@@ -246,11 +246,14 @@ public final class Prefs {
 
     /** 下载线程数：1~16，默认 4。大文件分段并发，代理站不稳时也更容易跑满。 */
     public static int threads(Context c) {
-        return Math.max(1, Math.min(16, sp(c).getInt("dl_threads", 4)));
+        // 2.30.16：默认直接对齐参考软件 GitApps 1.6.3.0 的 defaultConnections = 16
+        // （downloader.dart:687）。上限放到 32（它 128，手机没必要且必被反代限流），
+        // 设置里 1~32 手调，蜂窝网络由引擎封到 16。
+        return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 16)));
     }
 
     public static void setThreads(Context c, int n) {
-        sp(c).edit().putInt("dl_threads", Math.max(1, Math.min(16, n))).apply();
+        sp(c).edit().putInt("dl_threads", Math.max(1, Math.min(32, n))).apply();
     }
 
     /** 最多同时下载的任务数：1~3，默认 1（串行最稳）。key 新增，老字段一律不动。 */

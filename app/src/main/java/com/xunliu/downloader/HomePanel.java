@@ -246,9 +246,25 @@ public final class HomePanel {
         return tab != TAB_STORE;
     }
 
+    /**
+     * 面板的「实际可见性」——和 {@link #tab} 不一定同步。
+     *
+     * 2.30.24 修「切页后回到关注页、点商店没反应」：收面板的动画一旦被下一次 show() 的
+     * animate().cancel() 打断，withEndAction 就不执行，host 会停在 alpha 中间值上、visibility
+     * 仍是 VISIBLE ——tab 已经是 STORE，可那层半透明的面板还盖在首页上，点底部导航就被它吃了。
+     * 所以外面判断「要不要收」时必须看这个，不能只看 tab。
+     */
+    public boolean isShowing() {
+        return host != null && host.getVisibility() == View.VISIBLE && host.getAlpha() > 0f;
+    }
+
     public void show(int which) {
         int prev = tab;
         tab = which;
+        // 2.30.24：上一次收面板的动画可能被 cancel 在半途（alpha 停在 0.4 之类），
+        // 这里先把壳的 alpha 拉回 1，再交给下面的淡入管 —— 否则新面板会「半透明地」浮上来。
+        host.animate().cancel();
+        host.setAlpha(1f);
         // 关注 / 消息 / GitHub 三个面板是「同一层级的兄弟视图」，切换用 Fade Through：
         // 旧的 alpha 1→0 + scale 1→0.98（35% 时长），新的 alpha 0→1 + scale 0.98→1（65% 时长），
         // 总 220ms、FastOutSlowIn。以前是直接 setVisibility 硬切，看起来像「闪一下」。
@@ -347,17 +363,49 @@ public final class HomePanel {
 
     public void close() {
         tab = TAB_STORE;
-        if (followPage != null) followPage.onHide();
-        if (host.getVisibility() == View.VISIBLE) {
-            // 收起用 Fade Through 的反向：整层 alpha 1→0 + scale 1→0.98，220ms（不再用 160ms 的硬淡出）
-            Motion.fadeThrough(host, null, Motion.D_EXIT, "tab");
-            host.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (tab == TAB_STORE && host.getVisibility() != View.VISIBLE) host.setVisibility(View.GONE);
-                }
-            }, Motion.D_EXIT + 20);
+        if (pendingBuild != null) {
+            host.removeCallbacks(pendingBuild);
+            pendingBuild = null;
         }
+        if (followPage != null) followPage.onHide();
+        if (host.getVisibility() != View.VISIBLE) {
+            // 本来就是收起的：只把动画残留的 alpha/scale 复位，别留个「透明但还在」的壳
+            host.setAlpha(1f);
+            host.setScaleX(1f);
+            host.setScaleY(1f);
+            host.setVisibility(View.GONE);
+            return;
+        }
+        // 收起用 Fade Through 的反向：整层 alpha 1→0 + scale 1→0.98，220ms
+        Motion.fadeThrough(host, null, Motion.D_EXIT, "tab");
+        // 2.30.24：兜底必须无条件 —— 以前这里写 `if (host.getVisibility() != View.VISIBLE)`，
+        // 动画被 cancel 掉（endAction 不执行）时永远不成立，host 就永久半透明地挂着吃点击。
+        host.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (tab == TAB_STORE) {
+                    host.setAlpha(1f);
+                    host.setScaleX(1f);
+                    host.setScaleY(1f);
+                    host.setVisibility(View.GONE);
+                }
+            }
+        }, Motion.D_EXIT + 20);
+    }
+
+    /** 硬收：不管动画走到哪，立刻把面板摘掉（点商店/返回键走这个兜底路径）。 */
+    public void forceClose() {
+        tab = TAB_STORE;
+        if (pendingBuild != null) {
+            host.removeCallbacks(pendingBuild);
+            pendingBuild = null;
+        }
+        if (followPage != null) followPage.onHide();
+        host.animate().cancel();
+        host.setAlpha(1f);
+        host.setScaleX(1f);
+        host.setScaleY(1f);
+        host.setVisibility(View.GONE);
     }
 
     public void rebuild() {

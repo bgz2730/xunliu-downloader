@@ -2731,8 +2731,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 Track.click("MainActivity", "底部导航 · 商店");
                 Anim.bounce(findViewById(R.id.navStoreIcon));
                 // 关注 / 消息是盖在首页上的面板，点商店就收起来，回到原来的滚动位置
-                if (panel != null && panel.isOpen()) {
-                    panel.close();
+                // 2.30.24：条件从 isOpen() 换成 isOpen() || isShowing()。
+                // isOpen() 只看 tab，收面板动画被 cancel 时 tab 已经是 STORE、壳却还半透明挂着，
+                // 这条 if 直接跳过 → 面板继续盖着首页 → 点商店像没反应（用户报的就是这个）。
+                if (panel != null && (panel.isOpen() || panel.isShowing())) {
+                    panel.forceClose();
                     Motion.showQuiet(content, Motion.D_TAB);   // 面板收起、首页内容跟着淡回来（同一次切换，只记一条 anim.end）
                 }
                 setNavTab(HomePanel.TAB_STORE);
@@ -2879,8 +2882,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     @Override
     public void onBackPressed() {
-        if (panel != null && panel.isOpen()) {
-            panel.close();
+        if (panel != null && (panel.isOpen() || panel.isShowing())) {
+            panel.forceClose();
             Motion.showQuiet(content, Motion.D_TAB);
             setNavTab(HomePanel.TAB_STORE);
             return;
@@ -3747,8 +3750,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             public void onClick(View v) {
                 // 4-8 是甜点区；12/16 只在高级模式里出现（大文件才划算，代理站容易被限）
                 String[] opts = advancedOn()
-                        ? new String[]{"1 线程（最稳）", "2 线程", "4 线程（推荐）", "6 线程",
-                        "8 线程", "12 线程", "16 线程（最快，高级）"}
+                        ? new String[]{"1 线程（最稳）", "2 线程", "4 线程", "6 线程",
+                        "8 线程", "12 线程", "16 线程（推荐）", "24 线程", "32 线程（最快，高级）"}
                         : new String[]{"1 线程（最稳）", "2 线程", "4 线程（推荐）", "6 线程",
                         "8 线程"};
                 pick("下载线程（4-8 最划算）", opts,

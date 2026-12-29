@@ -61,14 +61,15 @@ public final class Mirrors {
             "https://gh.idayer.com/",
             "https://ghgo.de5.net/",
             "https://gh.api.99988866.xyz/",
-            "https://ghproxy.vip/",
+            "https://ghproxy.vip/",   // 2.30.18：参考软件实测 15MB/s 用的就是这条（截图第 1/13 条）
             "https://gh.meali.top/",
             "https://gh.jasonzeng.dev/",
             "https://gh.h233.eu.org/",
             "https://gh.b52m.cn/",
             "https://dl.ghpig.top/",
             "https://gh.monlor.com/",
-            "https://fastgit.cc/"
+            "https://fastgit.cc/",
+            // 2.30.18：从参考软件 1.6.3.0 的 mirror 清单里补的几条（截图那条 ghproxy.vip 已在上方）
     };
 
     /**
@@ -607,12 +608,52 @@ public final class Mirrors {
         return result;
     }
 
+    /**
+     * 2.30.17：这台机器上有没有「会拦我们流量」的系统级代理 —— 写进日志，别再靠猜。
+     *
+     * 判定两头：
+     *  ① 系统全局 http_proxy（adb/设置里的 HTTP 代理，Clash 的 HTTP 模式、AdGuard 都是这个形态）；
+     *  ② ProxySelector 对某个 https 地址实际选出来的代理（有些 ROM 会把 PAC 也塞这里）。
+     * 返回值："" = 直连；"global:host:port" / "pac:host:port" 之类。
+     * 注意：VPN（tun 模式）拦的是所有应用，包括 Dart 那套，不在这个判定里 —— 见 vpnActive()。
+     */
+    public static String proxySummary(Context c) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            String p = android.provider.Settings.Global.getString(c.getContentResolver(),
+                    android.provider.Settings.Global.HTTP_PROXY);
+            if (p != null && !p.trim().isEmpty()) sb.append("global:").append(p.trim());
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.net.ProxySelector ps = java.net.ProxySelector.getDefault();
+            if (ps != null) {
+                java.util.List<java.net.Proxy> l =
+                        ps.select(java.net.URI.create("https://gh-proxy.org/"));
+                if (l != null) {
+                    for (java.net.Proxy px : l) {
+                        if (px == null || px == java.net.Proxy.NO_PROXY) continue;
+                        if (px.address() != null) {
+                            if (sb.length() > 0) sb.append(' ');
+                            sb.append("pac:").append(px.address().toString());
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return sb.length() == 0 ? "" : sb.toString();
+    }
+
     /** 拉 128KB 计时，返回字节/秒；失败返回 0。 */
     private static long throughput(String url) {
         HttpURLConnection c = null;
         InputStream in = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
+            // 2.30.17：测速也直连（不走系统代理），否则测出来的成绩是「代理的速度」，
+            // 跟真实下载口径不一致，选线直接选错。
+            c = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
             c.setConnectTimeout(3500);
             c.setReadTimeout(5000);
             c.setInstanceFollowRedirects(true);

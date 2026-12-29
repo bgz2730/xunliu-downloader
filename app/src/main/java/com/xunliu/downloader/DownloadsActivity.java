@@ -262,9 +262,21 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         return "*/*";
     }
 
+    /** 2.30.18：线程明细要「动起来」，靠引擎通知（2 秒一条）不够，页面自己 500ms 刷一次。 */
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            sync();
+            ui.postDelayed(this, 500);
+        }
+    };
+
     @Override
     protected void onResume() {
         super.onResume();
+        ui.removeCallbacks(tick);
+        ui.postDelayed(tick, 500);
         if (engine != null) {
             engine.setListener(this);
             rebuild();
@@ -277,6 +289,7 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
     @Override
     protected void onPause() {
         super.onPause();
+        ui.removeCallbacks(tick);
         if (engine != null) engine.setListener(null);
     }
 

@@ -62,6 +62,15 @@ public class Task {
     public boolean skipAutoInstall = false;
     public long chunkSize = 0;
     public long[] chunkDone;
+    /**
+     * 2.30.18：分片线程的实时快照（引擎在跑分片时挂上来，UI 只读）。
+     * transient 语义：**不进 tasks.json**，重启后没有意义；引擎跑完会置 null。
+     */
+    public transient java.util.List<DownloadEngine.ThreadView> views;
+
+    /** 为什么走单连接（"HTTP 200" / "timeout" / 异常摘要）。直接显示在任务行上，
+     *  免得每次都要翻日志才知道是「服务器忽略 Range」还是「探测超时」。transient：不落盘。 */
+    public transient String rangeWhy;
 
     public int progress() {
         if (size <= 0) return 0;

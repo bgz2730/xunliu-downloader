@@ -310,6 +310,18 @@ public final class SelfUpdate {
         final Dialog d = new Dialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCancelable(!force);
+        if (force) {
+            // 双保险：少数 ROM（含 MIUI 手势返回）对 setCancelable(false) 的 Dialog 仍会透传 BACK，
+            // 这里显式吞掉返回键；触摸外部也一并吃掉。
+            d.setCanceledOnTouchOutside(false);
+            d.setOnKeyListener(new DialogInterface.OnKeyListener() {
+                @Override
+                public boolean onKey(DialogInterface dialog, int keyCode, android.view.KeyEvent event) {
+                    return keyCode == android.view.KeyEvent.KEYCODE_BACK
+                            || keyCode == android.view.KeyEvent.KEYCODE_ESCAPE;
+                }
+            });
+        }
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -448,10 +460,25 @@ public final class SelfUpdate {
                     setIgnored(act, info.versionCode, info.versionName);
                     logPopupIgnore(act, info, "update");
                 }
-                d.dismiss();
+                if (force) {
+                    // 2.30.25：强制版点下去**不关窗**。以前这里 d.dismiss()，等于用户点一下就回到了
+                    // 桌面照常用旧版本 —— 所谓「不能取消」就形同虚设。现在按钮变成进度态，
+                    // 弹窗一直挂着，直到下载完弹安装器；中途没有任何可关的出口。
+                    go.setText("正在下载更新包…");
+                    go.setEnabled(false);
+                    go.setAlpha(0.75f);
+                } else {
+                    d.dismiss();
+                }
                 if (info.url == null || info.url.isEmpty()) {
                     logDownloadFail(act, info, "", "no_asset", 0);
                     openRelease(act, info);
+                    if (force) {
+                        // 没有 APK 资产只能去 Release 页：弹窗留着，用户回来还得点
+                        go.setText("去 Release 页下载更新包");
+                        go.setEnabled(true);
+                        go.setAlpha(1f);
+                    }
                 } else {
                     startDownload(act, info);
                 }

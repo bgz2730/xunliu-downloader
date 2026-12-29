@@ -1393,6 +1393,11 @@ public class DownloadEngine {
                         String keepUrl = t.url;
                         probeAny();
                         t.ranged = verifyRanged(t);
+                        if (t.ranged) {
+                            // 换了线路：原来的测速池不一定包含它，也别把「刚换成这条」的速度优势摊给没验证的线
+                            gauge = new java.util.ArrayList<>();
+                            if (t.url != null) gauge.add(t.url);
+                        }
                         if (!t.ranged && t.url != null && !t.url.equals(keepUrl)) {
                             // 换来的线也不分段、还更慢：退回原来最快的单连接
                             lineIdx = keep;
@@ -2802,10 +2807,30 @@ public class DownloadEngine {
      * 天花板所在。把块按 idx 轮转摊到多条候选线上，每条线只要出 1MB/s，
      * 10 条线就能叠到 10MB/s。重试时换下一条线，不整轮 abort。
      */
+    /**
+     * 把跨线池补够（2.30.25）。
+     *
+     * 原来 pool 只有「测速读到字节且 ≥50KB/s」的那几条，常见只剩 1 条 → lineForBlock 直接返回
+     * 单线路，16 个 worker 全挤在同一个 host 上。HttpURLConnection 到同一 host 的并发连接是有限
+     * 的（系统连接池就那么几条），再多线程也是排队 —— 这才是「线程数调上去了速度不涨」的真因。
+     * GitApps 那张截图写的是「第 1/13 条线路」，它本来就是十几条线一起拉。
+     *
+     * 所以这里把池子补到 want 条（默认 4~8，看线程数），优先已测速的，不够按镜像历史优先级补。
+     */
+    private void ensureGauge(java.util.List<String> pool, java.util.List<String> all, int threads) {
+        if (pool == null || all == null || all.isEmpty()) return;
+        int want = Math.max(4, Math.min(8, Math.max(4, threads / 4)));
+        for (int i = 0; i < all.size() && pool.size() < want; i++) {
+            String u = all.get(i);
+            if (u != null && !pool.contains(u)) pool.add(u);
+        }
+    }
+
     private String lineForBlock(Job job, int idx, int attempt) {
         java.util.List<String> pool = job.gauge;
         // 没测速 / 只有一条活线 / 干脆全死了 → 一律单线走当前线路（2.30.13 之前的稳行为）
         if (pool == null || pool.size() <= 1) return job.t.url;
+        ensureGauge(pool, job.lines, threads);
         int k = (idx + attempt) % pool.size();
         return pool.get(Math.max(0, Math.min(pool.size() - 1, k)));
     }

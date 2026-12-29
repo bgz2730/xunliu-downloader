@@ -78,6 +78,11 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // 缓存自动治理（2.28.0）：后台线程、20 小时最多一次，不占启动关键路径
+        try {
+            CacheCleaner.maybeRun(this);
+        } catch (Throwable ignored) {
+        }
         APP_ONCREATE_START = android.os.SystemClock.uptimeMillis();   // 启动分解：App 段从这里起算
         // 日志系统必须是第一个装的：后面任何初始化崩了、卡了，都要能留下证据
         try {
@@ -128,6 +133,7 @@ public class App extends Application {
                 }
             } catch (Throwable ignored) {
             }
+            ImageLoader.init(this);  // 图标磁盘缓存：第二次进页面不再走网络
             RepoVer.attach(this);   // 恢复「这些仓库没有 Release」的结论，搜索时直接跳过
             Mirrors.warm(this);
         } catch (Throwable ignored) {

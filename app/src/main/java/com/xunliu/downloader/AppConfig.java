@@ -17,11 +17,11 @@ public final class AppConfig {
      */
     public static final String SELF_REPO = "bgz2730/xunliu-downloader";
 
-    public static final String BUILD_DATE = "2026-12-27";
+    public static final String BUILD_DATE = "2026-12-29";
 
     /** 版本信息写在这里，不依赖 AGP 生成的 BuildConfig（CodeAssist 等非 Gradle 环境也能编）。 */
-    public static final String VERSION_NAME = "2.23.5";
-    public static final int VERSION_CODE = 188;
+    public static final String VERSION_NAME = "2.30.10";
+    public static final int VERSION_CODE = 218;
 
     private AppConfig() {
     }

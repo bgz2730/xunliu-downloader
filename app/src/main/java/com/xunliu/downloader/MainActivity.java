@@ -68,7 +68,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private EditText searchInput;
     private TextView storeLabel;
     private TextView storeHint;
-    private RecyclerView repoList;
+    /** 旧列表容器（首页列表开关关闭时才有值）：普通 LinearLayout，行 View 逐帧塞入。 */
+    private LinearLayout repoList;
+    /** 新列表容器（默认）：整页唯一滚动者，头部 / 仓库行 / 尾部都是它的 item。 */
+    private androidx.recyclerview.widget.RecyclerView homeList;
+    private androidx.recyclerview.widget.ConcatAdapter listAdapter;
+    private View headerView, footerView;
+    /** 新版走 RecyclerView：「换一批 / 加载更多」只改数据 + notify，不手工 addView。 */
+    private boolean useRv = false;
+    /** 正在逐帧塞行（这期间不再触发「触底续页」，否则会重复请求）。 */
+    private boolean rendering = false;
+    /** 已塞进容器的行 ViewHolder（异步状态回来时按顺序重绑，不用整表重建）。 */
+    private final java.util.List<StoreAdapter.VH> rowVHs = new java.util.ArrayList<>();
     private StoreAdapter storeAdapter;
     private final java.util.List<Repo> repos = new java.util.ArrayList<>();
     /** 真正交给 RecyclerView 渲染的窗口，随滚动分批追加，避免一次铺几百个 View 卡死。 */
@@ -81,7 +92,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /** 「换一批」最多补几轮，防止一直空转（3 次已经能覆盖 100 条/页取不到的情况）。 */
     private static final int REC_FILL = 3;
     /** 换一批 + 加载更多累计最多留这么多条。 */
-    private static final int REC_MAX = 30;
+    private static final int REC_MAX = 120;
     private boolean searchingMode = false;
     private int recPage = 0;
     private String recQuery = null;
@@ -118,13 +129,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private View historyScroll;
     private String currentCat = "全部";
     private boolean loadingStore = false;
+    /** 发现排序（Discover.SORT_*）：只在「全部」这个分类下生效，「换一批」用它换主榜。 */
+    private String recSort = Discover.SORT_MIX;
+    /** 发现轮次：每「换一批」+1，Discover 用它轮换 1~3 页，避免每次同一屏。 */
+    private int recRound = 0;
+    /** 首页「推荐排序」小入口（只在「全部」分类显示）。 */
+    private TextView sortEntry;
+    /** 推荐区标题（「发现开源应用 / 热门仓库 / 某分类」）。 */
+    private TextView storeTitle;
     private View repoSkeleton;
 
     /** 骨架延迟显示的时长（2.16.4）：200ms 内数据回来就一次都不显示。 */
     private static final long SKELETON_DELAY_MS = 200;
 
     /** 「换一批 / 加载更多」连点节流间隔（2.16.4）。 */
-    private static final long TAP_GAP_MS = 600;
+    private static final long TAP_GAP_MS = 250;   // 2.30.8：原 600，连点被吞得太明显
 
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable skeletonRunnable;      // 还没到点的骨架显示任务（null = 没有）
@@ -141,9 +160,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     protected void onCreate(Bundle savedInstanceState) {
         long actStart = android.os.SystemClock.uptimeMillis();   // 启动分解：act_ms / inflate_ms 的起点
         super.onCreate(savedInstanceState);
-        if (!Auth.gate(this)) return;
         Prefs.apply(this);
-        Auth.touch(this);                       // 当前账号的启动次数 +1（管理台看活跃用）
         Anim.ON = Prefs.animOn(this);
 
         // Android 15+ 强制 edge-to-edge，这里显式接管系统栏，避免内容被状态栏/导航栏压住
@@ -155,7 +172,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 w.setStatusBarColor(0x00000000);
                 w.setNavigationBarColor(0x00000000);
             }
-            w.setBackgroundDrawableResource(R.drawable.bg_aurora_glass);
+            w.setBackgroundDrawable(Ui.pageBg(this));
         } catch (Throwable ignored) {
         }
 
@@ -248,7 +265,23 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         scroll = findViewById(R.id.scroll);
         content = findViewById(R.id.content);
-        content.setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(150));
+        // 2.30.7：整页 RecyclerView 的首页方案整体下线，首页只保留 ScrollView + 手写行这一套。
+        // 那套做法的死结：把同一个固定 View 当 RecyclerView 的 item（ConcatAdapter 里的 OneView）。
+        // 列表复用/预取（GapWorker）会把这个 View 从旧 holder 挪到新 holder，ConcatAdapter 的
+        // wrapper 记账跟不上，于是手滑/抛滑时随机炸：
+        //   IllegalStateException: Cannot find wrapper for ViewHolder ... not bound by this adapter
+        //   at ConcatAdapterController.getWrapper / onFailedToRecycleView
+        // 启动那一下套壳能兜住（2.30.6 已证），但滚动这条路在原理上兜不住：单实例 View 天生不能当
+        // 可复用 item。要新版整页列表，得让头/尾是真正独立的 item View（重新 inflate、监听器重挂），
+        // 那不是开关能解决的，留到以后重做。
+        // R.id.homeList 仍在布局里，但永远 GONE；Prefs.homeRv() 还能读，只是不再影响首页。
+        useRv = false;
+        if (content == null) content = scroll;
+        if (useRv) {
+            homeList.setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(150));
+        } else {
+            content.setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(150));
+        }
 
         navBar = findViewById(R.id.navBar);
 
@@ -258,7 +291,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 目标稿是整屏极光底：不再把主界面塞进一块圆角白卡里（那层白会盖掉蓝→薄荷渐变）
         View rootView = findViewById(R.id.root);
         if (rootView != null) {
-            rootView.setBackgroundResource(R.drawable.bg_aurora_glass);
+            rootView.setBackground(Ui.pageBg(this));
             rootView.setPadding(0, 0, 0, 0);
         }
 
@@ -291,7 +324,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         refresh();
         // 首屏只做「看得见的那一块」：分类行 / 趋势条 / 推荐列表都放到下一帧再建，
         // 这样启动时第一帧能先出来（之前实测启动有一次 766ms、600ms 的单帧卡顿，就发生在这几段里）。
-        scroll.post(new Runnable() {
+        // 2.30.4：整条尾巴套护栏，异常不再把进程带走，类名+行号写进 cat=crash。
+        safePost("home.post", new Runnable() {
             @Override
             public void run() {
                 buildCatRow();
@@ -300,9 +334,62 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 loadRecommend(true);
             }
         });
-        buildQuickEntries();
-        attachSearchFab();
-        enterAnimation();
+        safe("home.quickEntries", new Runnable() {
+            @Override public void run() { buildQuickEntries(); }
+        });
+        safe("home.searchFab", new Runnable() {
+            @Override public void run() { attachSearchFab(); }
+        });
+        safe("home.enterAnim", new Runnable() {
+            @Override public void run() { enterAnimation(); }
+        });
+        // 从别处（仓库详情点了「关注」）带过来的意图：进页面后直接盖到「关注」面板
+        if (getIntent() != null && getIntent().getBooleanExtra("tab_follow", false)) {
+            safePost("home.tabFollow", new Runnable() {
+                @Override public void run() { openFollowTab(); }
+            });
+        }
+    }
+
+    /**
+     * 首页尾巴的护栏：异常不带走进程，类名 + 首行行号写进 cat=crash，
+     * 下次进「日志诊断」直接能看到是哪一句，比等着用户口述"又闪退了"快得多。
+     */
+    private void safe(String tag, Runnable r) {
+        if (r == null) return;
+        try {
+            r.run();
+        } catch (Throwable t) {
+            String at = "?";
+            try {
+                StackTraceElement[] st = t.getStackTrace();
+                if (st != null && st.length > 0) {
+                    at = st[0].getClassName() + "." + st[0].getMethodName() + ":" + st[0].getLineNumber();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                org.json.JSONObject d = new org.json.JSONObject();
+                d.put("tag", tag);
+                d.put("at", at);
+                d.put("stage", "home.tail");
+                com.xunliu.downloader.log.Logx.eventError(
+                        com.xunliu.downloader.log.Logx.CRASH, "home_tail",
+                        tag + " " + t.getClass().getSimpleName() + " @" + at, d);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 投到当前滚动者上执行，宿主取不到就地跑，不对 null 调 post。 */
+    private void safePost(final String tag, final Runnable body) {
+        if (body == null) return;
+        Runnable wrapped = new Runnable() {
+            @Override public void run() { safe(tag, body); }
+        };
+        View host = pageHost();
+        if (host != null) host.post(wrapped);
+        else safe(tag, body);
     }
 
     /**
@@ -387,6 +474,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     /** 右侧独立 54dp 圆形搜索按钮（悬浮在导航胶囊右边）。 */
     private void attachSearchFab() {
+        // 液态玻璃（GitApps 风格）：底部只有居中 tab 胶囊，首页顶部已经有搜索框，这个圆钮不再叠上去
+        if (Ui.isLiquid(this)) return;
         if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
         final android.view.ViewGroup decor = (android.view.ViewGroup) findViewById(R.id.root);
         if (decor.findViewWithTag("homeSearchFab") != null) return;
@@ -501,7 +590,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         android.view.ViewGroup box = (android.view.ViewGroup) content;
         // 兜底：即使某些机型/窗口模式没把极光铺满，露出来的也是主题色，不会是黑块
         View rootView = findViewById(R.id.root);
-        if (rootView != null) rootView.setBackgroundResource(R.drawable.bg_aurora_glass);
+        if (rootView != null) rootView.setBackground(Ui.pageBg(this));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -768,7 +857,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         storeHint = findViewById(R.id.storeHint);
         repoList = findViewById(R.id.repoList);
         // 滚动期间的掉帧单独统计（滚动往往只有 1~2 秒，摊进全局 5 秒窗口会被稀释）
-        ScrollWatch.attach(repoList, "MainActivity");
+        if (repoList != null) ScrollWatch.attach(repoList, "MainActivity");
+        if (useRv && homeList != null) ScrollWatch.attach(homeList, "MainActivity");
 
         // 2 号图：搜索框是白玻璃胶囊（背景写在 XML），左侧图标也在 XML 里，这里只留输入本身
         searchInput.setBackground(null);
@@ -800,6 +890,32 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
+        storeTitle = findViewById(R.id.storeTitle);
+
+        sortEntry = findViewById(R.id.sortEntry);
+        if (sortEntry != null) {
+            sortEntry.setBackground(Ui.subtle(this, 12f));
+            sortEntry.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SortPop.show(MainActivity.this, sortEntry, "排序方式", Discover.SORT_NAMES,
+                            Discover.sortIndex(recSort), new SortPop.Pick() {
+                                @Override
+                                public void onPick(int index) {
+                                    if (index < 0 || index >= Discover.SORTS.length) return;
+                                    recSort = Discover.SORTS[index];
+                                    Prefs.setRecSort(MainActivity.this, recSort);
+                                    syncSortEntry();
+                                    recRound = 0;
+                                    loadRecommend(true);
+                                }
+                            });
+                }
+            });
+            recSort = Prefs.recSort(this);
+            syncSortEntry();
+        }
+
         TextView dlEntry = findViewById(R.id.dlEntry);
         dlEntry.setVisibility(View.GONE);   // 2.18.3：下载任务入口收敛到「快捷入口」卡
         dlEntry.setBackground(Ui.subtle(this, 12f));
@@ -811,20 +927,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
-        repoList.setLayoutManager(new LinearLayoutManager(this));
-        repoList.setItemAnimator(null);
-        repoList.setNestedScrollingEnabled(false);
-        repoList.setItemViewCacheSize(24);
-        // 不能写死尺寸：推荐区高度是 wrap_content，数据从 3 条变 10 条时
-        // 写死尺寸会让 RecyclerView 不再重新测量，于是只显示最初那几条（这就是「只出 3 个」的根因）
-        repoList.setHasFixedSize(false);
-        repoList.setItemAnimator(null);
-        repoList.setItemAnimator(null);   // 换排序时不做默认动画，直接就位
-        repoList.setRecycledViewPool(new androidx.recyclerview.widget.RecyclerView.RecycledViewPool() {
-            {
-                setMaxRecycledViews(0, 16);
-            }
-        });
+        // 首页列表改成普通纵向容器：外层 ScrollView 是唯一滚动者。
+        // 原来 RecyclerView wrap_content 嵌在 fillViewport 的 ScrollView 里，会被量成「一屏」，
+        // 数据再多也只画前几行 —— 这才是「永远只显示三个」的真正原因（不是接口没给够）。
+        if (repoList != null) repoList.setOrientation(LinearLayout.VERTICAL);
+        // 液态玻璃：列表底换成「纯白 + 20dp 圆角 + 1dp 浅灰边」的大卡（照 GitApps）；
+        // 极光风格继续用原来那层半透明玻璃
+        if (repoList != null) {
+            repoList.setBackground(Ui.isLiquid(this)
+                    ? Ui.auroraCard(this, 22f)
+                    : androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_glass_card));
+        }
         storeAdapter = new StoreAdapter(this, shownRepos, new StoreAdapter.Callback() {
             @Override
             public void onRepoClick(Repo repo) {
@@ -832,10 +945,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void onStart(Asset a, Task t) {
                         openDownloads();
-                        scroll.post(new Runnable() {
+                        pageHost().post(new Runnable() {
                             @Override
                             public void run() {
-                                scroll.smoothScrollTo(0, scroll.getHeight());
+                                pageBottom();
                             }
                         });
                     }
@@ -850,8 +963,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 startActivity(i);
             }
         });
-        repoList.setAdapter(storeAdapter);
-
+        // storeAdapter 只当「行 View 工厂」用（onCreateViewHolder / onBindViewHolder），
+        // 不再 setAdapter —— 容器是 LinearLayout，行直接 addView 进去。
+        // 「已装 / 可更新」是异步补上的，补到后由这里重绑已有行（不然状态会停在「可下载」）
+        storeAdapter.onNeedRefresh = new Runnable() {
+            @Override
+            public void run() {
+                rebindRows();
+            }
+        };
         findViewById(R.id.searchBtn).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -932,6 +1052,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 public void onClick(View v) {
                     if (cat.equals(currentCat)) return;
                     currentCat = cat;
+                    syncSortEntry();
                     styleCats();
                     syncTrendChips();
                     if ("热门仓库".equals(cat)) loadTrending();
@@ -1144,6 +1265,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             loadTrending();
             return;
         }
+        if (isDiscoverCat(currentCat)) {
+            // 「全部」走发现榜单（GitApps 的 trending / most-popular / new-releases），
+            // 具体分类仍走分词搜索；榜单拿不到东西时 finishRec 会照旧兜底
+            loadDiscover(reset);
+            return;
+        }
         if (!reset && loadingStore) return;
         final int myReq = ++reqSeq;
         loadingStore = true;
@@ -1175,6 +1302,84 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         };
         uiHandler.postDelayed(recFuse, REC_CHAIN_MS + 1500);
         runChain(myReq, buildChain(cat), acc, 0, System.currentTimeMillis(), reset, silent);
+    }
+
+    /** 哪些分类走「发现」榜单：目前只有默认的「全部」。 */
+    private boolean isDiscoverCat(String cat) {
+        return cat == null || cat.isEmpty() || "全部".equals(cat);
+    }
+
+    /** 推荐区头部：标题跟着分类走，排序入口只在走榜单的分类里出现。 */
+    private void syncSortEntry() {
+        if (storeTitle != null) {
+            if ("热门仓库".equals(currentCat)) {
+                storeTitle.setText("热门仓库");
+            } else if (isDiscoverCat(currentCat)) {
+                storeTitle.setText("发现开源应用");
+            } else {
+                storeTitle.setText(currentCat == null || currentCat.isEmpty() ? "发现开源应用" : currentCat);
+            }
+        }
+        if (sortEntry == null) return;
+        sortEntry.setVisibility(isDiscoverCat(currentCat) ? View.VISIBLE : View.GONE);
+        sortEntry.setText("排序：" + Discover.sortShort(recSort));
+    }
+
+    /**
+     * 发现取数：用榜单替掉「随机词 + 随机页」。
+     *
+     * <p>同一套 loading / reqSeq / 骨架 / DiffUtil 收尾全部复用 {@link #finishRec}，
+     * 所以这里只负责「把榜单结果攒进 acc 然后收工」，失败（榜单全挂）时 acc 为空，
+     * finishRec 会走原来的宽松过滤 + 本地兜底，首页不会白。
+     */
+    private void loadDiscover(final boolean reset) {
+        if (!reset && loadingStore) return;
+        final int myReq = ++reqSeq;
+        loadingStore = true;
+        setSearchMode(false);
+        buildHistoryRow();
+        final boolean silent = silentNext;
+        silentNext = false;
+
+        if (reset) {
+            recFill = 0;
+            recExhausted = false;
+            if (!silent && shownRepos.isEmpty()) showSkeleton(true);
+            if (btnMore != null) btnMore.setVisibility(View.GONE);
+        } else if (btnMore != null) {
+            btnMore.setText("加载中…");
+        }
+        if (storeHint != null && !silent) storeHint.setText("正在取资源…");
+
+        final int round = recRound++;   // 「换一批」和「加载更多」都换页，避免同一屏重复
+        final java.util.List<Repo> acc = new java.util.ArrayList<>();
+        recFuse = new Runnable() {
+            @Override
+            public void run() {
+                finishRec(myReq, acc, reset, silent);
+            }
+        };
+        // Discover 自己有 5.2s 截止，这里再多给一点余量，防止回调丢了挂住 loading
+        uiHandler.postDelayed(recFuse, 13500);   // Discover 自己 12s 截止，这里只做兜底
+
+        Discover.board(recSort, round, new Discover.Callback() {
+            @Override
+            public void onBoard(Discover.Board b) {
+                if (!recAlive(myReq)) return;
+                if (b != null && b.repos != null) {
+                    for (Repo r : b.repos) {
+                        if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
+                        if (containsName(acc, r.fullName) || alreadyHave(r)) continue;
+                        if (r.category == null || r.category.isEmpty()) r.category = Classifier.detect(r);
+                        acc.add(r);
+                    }
+                }
+                if (storeHint != null && acc.isEmpty()) {
+                    storeHint.setText("这次没换到新的，先把上一批留着 · 再点换一批重试");
+                }
+                finishRec(myReq, acc, reset, silent);
+            }
+        });
     }
 
     /** 候选链：3 个分类种子词（去重）+ 固定兜底词，整体打乱，每次「换一批」顺序都不同。 */
@@ -1363,6 +1568,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         if (!shownRepos.isEmpty()) okPull(reset, shownRepos.size());
         resetRecUi();
+        // 首屏没铺满一屏：先让现有的上屏，再静默续一页补量（只补一次，避免慢网下反复空转）
+        if (reset && shownRepos.size() < Math.min(SHOW_CHUNK, 8) && !recExhausted
+                && isDiscoverCat(currentCat)) {
+            uiHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (loadingStore || isFinishing()) return;
+                    loadRecommend(false);
+                }
+            }, 400);
+        }
     }
 
     /** 收工后统一复位：loading 标记、按钮文案、下拉胶囊。 */
@@ -1478,7 +1694,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     repos.addAll(data);
                     shownRepos.clear();
                     shownRepos.addAll(repos);
-                    storeAdapter.notifyDataSetChanged();
+                    if (useRv) {
+                        if (storeAdapter != null) storeAdapter.notifyDataSetChanged();
+                    } else {
+                        repoList.removeAllViews();
+                        rowVHs.clear();
+                        renderRows(0);
+                    }
                     int todayS = 0;
                     for (Repo r : repos) todayS += r.todayStars;
                     storeHint.setText(trendHint(repos.size(), todayS));
@@ -1541,6 +1763,100 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
 
     /** 主题选择：每套给一条真实渐变预览，选完立刻重建界面。 */
+    /**
+     * 界面风格二选一。照「主题配色」的做法：自己弹一层 dialog 列表，
+     * 不依赖已经被 dismiss 的锚点（那是上一个版本点不开的原因）。
+     */
+    private void showStylePicker() {
+        final Dialog d = new Dialog(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Ui.sheetBg(this, 24f));
+        int p = dp(18);
+        box.setPadding(p, dp(16), p, dp(12));
+
+        TextView title = new TextView(this);
+        title.setText("界面风格");
+        title.setTextSize(16f);
+        title.setTextColor(Ui.textPrimary(this));
+        title.getPaint().setFakeBoldText(true);
+        box.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("只换绘制层，布局与功能不变；切换后页面会重建一次");
+        sub.setTextSize(10.5f);
+        sub.setTextColor(Ui.textTertiary(this));
+        sub.setPadding(0, dp(3), 0, dp(10));
+        box.addView(sub);
+
+        String now = Prefs.style(this);
+        String[] ids = {"aurora", "liquid"};
+        String[] names = {"极光玻璃", "液态玻璃 · GitApps"};
+        String[] descs = {"蓝绿极光流动底 + 半透明玻璃卡（原来的样子）",
+                "浅灰底 + 纯白大圆角卡 + 浅蓝选中的底部胶囊"};
+        int[][] swatch = {{0xFF7BE0C8, 0xFF4C8DF6}, {0xFFF2F4F7, 0xFFDDE2EA}};
+
+        for (int i = 0; i < ids.length; i++) {
+            final int index = i;
+            final String id = ids[i];
+            boolean on = id.equals(now);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(10), dp(10), dp(10));
+            row.setBackground(Ui.subtle(this, 16f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(7);
+            row.setLayoutParams(lp);
+            Anim.press(row, 0.98f);
+
+            View sw = new View(this);
+            sw.setBackground(Ui.gradient(this, 999f, swatch[i][0], swatch[i][1]));
+            row.addView(sw, new LinearLayout.LayoutParams(dp(40), dp(24)));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
+            clp.leftMargin = dp(11);
+            row.addView(col, clp);
+
+            TextView nm = new TextView(this);
+            nm.setText(names[i] + (on ? " · 当前" : ""));
+            nm.setTextSize(12.5f);
+            nm.setTextColor(on ? Ui.col(this, R.color.accent) : Ui.textPrimary(this));
+            nm.getPaint().setFakeBoldText(true);
+            col.addView(nm);
+
+            TextView ds = new TextView(this);
+            ds.setText(descs[i]);
+            ds.setTextSize(9.5f);
+            ds.setTextColor(Ui.textTertiary(this));
+            ds.setPadding(0, dp(2), 0, 0);
+            col.addView(ds);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if (id.equals(Prefs.style(MainActivity.this))) return;
+                    Prefs.setStyle(MainActivity.this, id);
+                    Ui.clearShapes();
+                    Tip.show(MainActivity.this, "已切到「" + names[index] + "」", true);
+                    recreate();
+                }
+            });
+            box.addView(row);
+        }
+
+        d.setContentView(box);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            d.getWindow().setLayout(Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(40)), -2);
+        }
+        d.show();
+        Anim.popIn(box);
+    }
+
     private void showThemePicker() {
         final Dialog d = new Dialog(this);
         LinearLayout box = new LinearLayout(this);
@@ -1659,22 +1975,148 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
+    /**
+     * 新版首页把头部/尾部搬进了 RecyclerView：它们在 layout 之前不属于 attach 的层级，
+     * {@code super.findViewById} 会找不到。这里统一兜底去 headerView / footerView 里找，
+     * 这样几十处 findViewById 调用一行都不用改，也不会因为「已经移进列表」而拿到 null。
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends View> T findViewById(int id) {
+        View v = super.findViewById(id);
+        if (v == null && headerView != null) v = headerView.findViewById(id);
+        if (v == null && footerView != null) v = footerView.findViewById(id);
+        return (T) v;
+    }
+
+    /** 当前模式下的滚动者（新版 homeList / 旧版 scroll）。绝不为 null。 */
+    private View pageHost() {
+        View v = (useRv && homeList != null) ? homeList : scroll;
+        if (v != null) return v;
+        if (content != null) return content;
+        View r = findViewById(R.id.root);
+        if (r != null) return r;
+        // 最后兜底：decor 一定存在，任何 .post/.setOnTouchListener 都能落地
+        return getWindow() != null ? getWindow().getDecorView() : this.getWindow().getDecorView();
+    }
+
+    private void pageTop() {
+        if (useRv && homeList != null) {
+            if (homeList.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+                ((androidx.recyclerview.widget.LinearLayoutManager) homeList.getLayoutManager())
+                        .scrollToPositionWithOffset(0, 0);
+            } else {
+                homeList.scrollToPosition(0);
+            }
+        } else if (scroll != null) {
+            scroll.smoothScrollTo(0, 0);
+        }
+        if (repoList != null) repoList.scrollTo(0, 0);
+    }
+
+    private void pageBottom() {
+        if (useRv && homeList != null && listAdapter != null) {
+            homeList.scrollToPosition(Math.max(0, listAdapter.getItemCount() - 1));
+        } else if (scroll != null) {
+            scroll.smoothScrollTo(0, scroll.getHeight());
+        }
+    }
+
     /** 把 repos 分批灌进 shownRepos，只渲染看得见的那一段。 */
+    /**
+     * 把「该显示的窗口」铺进容器。
+     *
+     * <p>换一批（reset）：清空容器 + 从第一条重铺；加载更多：只在尾部追加。
+     * 行 View 仍然由 {@link StoreAdapter} 的 onCreate/onBind 生成，逐帧塞入（每帧 8 行），
+     * 一次性 add 十几行会掉帧——这也是「UI 不流畅」的来源之一。
+     */
     private void showRepos(boolean reset) {
-        if (reset) {
-            // 2.16.4：换一批不再 notifyDataSetChanged 整表重绑。
-            // 旧写法会把每一行都重新 inflate 一遍 → 滚动位置跳、掉帧、卡片闪。
-            // 现在用 DiffUtil 算最小更新（id = fullName），只动真正变了的行，剩下的原地不动。
-            java.util.List<Repo> next = new java.util.ArrayList<>(
-                    repos.subList(0, Math.min(repos.size(), SHOW_CHUNK)));
-            applyDiff(shownRepos, next);
+        if (useRv) {
+            // 新版：只改数据 + 通知，行 View 由 RecyclerView 自己回收复用（不再有「每帧 add 8 行」）
+            if (storeAdapter == null) return;
+            if (reset) shownRepos.clear();
+            int from = shownRepos.size();
+            int to = Math.min(repos.size(), from + SHOW_CHUNK);
+            if (to <= from) {
+                if (reset) storeAdapter.notifyDataSetChanged();
+                return;
+            }
+            shownRepos.addAll(new java.util.ArrayList<>(repos.subList(from, to)));
+            if (reset) storeAdapter.notifyDataSetChanged();
+            else storeAdapter.notifyItemRangeInserted(from, to - from);
             return;
+        }
+        if (repoList == null) return;
+        if (reset) {
+            repoList.removeAllViews();
+            rowVHs.clear();
+            shownRepos.clear();
         }
         int from = shownRepos.size();
         int to = Math.min(repos.size(), from + SHOW_CHUNK);
         if (to <= from) return;
-        shownRepos.addAll(repos.subList(from, to));
-        storeAdapter.notifyItemRangeInserted(from, to - from);
+        shownRepos.addAll(new java.util.ArrayList<>(repos.subList(from, to)));
+        renderRows(from);
+    }
+
+    /** 异步状态（已装 / 可更新 / 最新版）回来时，只重绑已经画出来的行。 */
+    private void rebindRows() {
+        if (useRv) {
+            if (storeAdapter == null || shownRepos.isEmpty()) return;
+            // 只通知这一段，RecyclerView 只重绑当前可见的那几行（不可见的等滚上来再绑）
+            try {
+                storeAdapter.notifyItemRangeChanged(0, shownRepos.size());
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        if (storeAdapter == null || rowVHs.isEmpty()) return;
+        for (int i = 0; i < rowVHs.size() && i < shownRepos.size(); i++) {
+            try {
+                storeAdapter.onBindViewHolder(rowVHs.get(i), i);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 从 shownRepos[from] 开始，逐帧把行 View 塞进容器。 */
+    private void renderRows(final int from) {
+        if (useRv) return;                     // 新版不需要手工铺行
+        if (repoList == null) return;
+        final int total = shownRepos.size();
+        if (from >= total) return;
+        rendering = true;
+        uiHandler.post(new Runnable() {
+            private int cursor = from;
+
+            @Override
+            public void run() {
+                if (repoList == null || isFinishing()) {
+                    rendering = false;
+                    return;
+                }
+                int n = 0;
+                while (cursor < total && n < 8) {
+                    try {
+                        StoreAdapter.VH vh = storeAdapter.onCreateViewHolder(repoList, 0);
+                        storeAdapter.onBindViewHolder(vh, cursor);
+                        repoList.addView(vh.itemView, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT));
+                        rowVHs.add(vh);
+                    } catch (Throwable ignored) {
+                        // 单行失败不能拖垮整页：跳过这一行，继续下一行
+                    }
+                    cursor++;
+                    n++;
+                }
+                if (cursor < total) {
+                    uiHandler.post(this);
+                } else {
+                    rendering = false;
+                }
+            }
+        });
     }
 
     /**
@@ -1761,10 +2203,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     /** 滚动到底：已拿到的都铺完了，就再去 GitHub 要下一页（不再是空实现）。 */
     private void onNearBottom() {
-        if (loadingStore || "热门仓库".equals(currentCat)) return;
+        if (loadingStore || rendering || "热门仓库".equals(currentCat)) return;
         if (shownRepos.size() >= repos.size()) {
-            // 本地已经全铺完了：还有额度就去拿新的一页，拿不到就到此为止
-            if (repos.size() < REC_MAX && !recExhausted) loadRecommend(false);
+            // 本地已经全铺完了：还有额度就去拿新的一页，拿不到就到此为止。
+            // 发现模式（「全部」）的榜单是分页的，一直能往后翻，所以不设「到顶」开关
+            if (isDiscoverCat(currentCat) || repos.size() < REC_MAX) {
+                if (!recExhausted) loadRecommend(false);
+            }
             return;
         }
         // 本地还有没铺的：先铺出来（不请求网络）
@@ -1800,7 +2245,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // 顶部提示不再贴在状态栏/刘海下：插进内容流里，位置在标题区之后、搜索框之前，
         // 顶部 WindowInsets 由 content 的 paddingTop 承担，这里不用自己算状态栏高度
-        LinearLayout contentLL = findViewById(R.id.content);
+        LinearLayout contentLL = (content instanceof LinearLayout) ? (LinearLayout) content : null;
         // 贴在「推荐列表」上方：下拉/刷新时它出现在列表顶部，而不是夹在标题和搜索框之间
         View anchor = findViewById(R.id.repoList);
         if (anchor == null) anchor = findViewById(R.id.searchRow);
@@ -1823,9 +2268,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             root.addView(pullBar, lp);
         }
 
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        repoList.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setOnTouchListener(new View.OnTouchListener() {
+        if (repoList != null) repoList.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // 下拉手势装在当前模式的滚动者上（新版 = homeList，旧版 = scroll）
+        final View gestureHost = pageHost();
+        if (gestureHost == null) return;
+        gestureHost.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        gestureHost.setOnTouchListener(new View.OnTouchListener() {
             float downY;
             boolean pulling;
 
@@ -1834,7 +2282,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         downY = e.getRawY();
-                        pulling = scroll.getScrollY() <= 0;
+                        pulling = !gestureHost.canScrollVertically(-1);
                         break;
                     case MotionEvent.ACTION_MOVE:
                         if (!pulling) return false;
@@ -1885,6 +2333,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
+        if (useRv || scroll == null) return;   // 新版触底在 setAdapter 时挂在 homeList 上；旧版容器缺失就直接跳过
         scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
             @Override
             public void onScrollChange(View v, int x, int y, int ox, int oy) {
@@ -2181,8 +2630,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                 WindowInsetsCompat.Type.systemBars()
                                         | WindowInsetsCompat.Type.displayCutout());
                         // 底部留白 = 140dp + 系统导航栏 inset：最后一条推荐能完整露在悬浮胶囊上面
-                        content.setPadding(dp(20), bars.top + dp(14), dp(20),
-                                bars.bottom + dp(140));
+                        if (useRv && homeList != null) {
+                            homeList.setPadding(dp(20), bars.top + dp(14), dp(20),
+                                    bars.bottom + dp(140));
+                        } else {
+                            content.setPadding(dp(20), bars.top + dp(14), dp(20),
+                                    bars.bottom + dp(140));
+                        }
                         if (navBar != null) {
                             ViewGroup.MarginLayoutParams lp =
                                     (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
@@ -2204,6 +2658,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ViewCompat.requestApplyInsets(rootView);
     }
 
+    /** 设置页里显示当前风格名。 */
+    private String styleName() {
+        return "liquid".equals(Prefs.style(this)) ? "液态玻璃 · GitApps" : "极光玻璃";
+    }
+
     private void setupNav() {
         // 导航条原本是半透明玻璃，下面的列表文字会透上来糊成一团，改成近乎不透明的卡
         // HyperGO：悬浮胶囊 #E8FFFFFF / 32dp 圆角 / 62dp 高，右侧另有独立 54dp 圆形搜索按钮
@@ -2211,10 +2670,31 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         navBar.setElevation(dp(6));
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
-        lp.bottomMargin = navigationBarHeight() + dp(14);
-        // 目标稿：导航胶囊右边还站着一个独立圆形搜索钮，胶囊右端要让出 54dp + 间距
-        lp.leftMargin = dp(16);
-        lp.rightMargin = dp(16 + 58 + 10);
+        boolean liq = Ui.isLiquid(this);
+        lp.bottomMargin = navigationBarHeight() + dp(liq ? 12 : 14);
+        if (liq) {
+            // GitApps 那种底部标签栏：胶囊不铺满屏宽、水平居中，五个 tab 等宽排在里面
+            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.leftMargin = 0;
+            lp.rightMargin = 0;
+            if (lp instanceof android.widget.FrameLayout.LayoutParams) {
+                ((android.widget.FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            }
+            navBar.setPadding(dp(8), 0, dp(8), 0);
+            int[] navIds = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
+            for (int id : navIds) {
+                View it = findViewById(id);
+                if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
+                LinearLayout.LayoutParams ilp = (LinearLayout.LayoutParams) it.getLayoutParams();
+                ilp.width = dp(60);
+                ilp.weight = 0;
+                it.setLayoutParams(ilp);
+            }
+        } else {
+            // 极光版：胶囊铺满，右边留出独立搜索圆钮的位置
+            lp.leftMargin = dp(16);
+            lp.rightMargin = dp(16 + 58 + 10);
+        }
         navBar.setLayoutParams(lp);
 
         ImageView iStore = findViewById(R.id.navStoreIcon);
@@ -2229,7 +2709,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView tMe = findViewById(R.id.navMeText);
 
         int inactive = Ui.col(this, R.color.nav_inactive_text);
-        int active = Ui.col(this, R.color.nav_active_text);
+        // 液态玻璃下选中项是「浅蓝胶囊 + 蓝字」（照参考稿），极光版仍是深墨字
+        int active = Ui.isLiquid(this) ? ACCENT : Ui.col(this, R.color.nav_active_text);
         findViewById(R.id.navStore).setBackground(Ui.navActive(this, ACCENT));
         iStore.setColorFilter(active);
         tStore.setTextColor(active);
@@ -2255,10 +2736,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     Motion.showQuiet(content, Motion.D_TAB);   // 面板收起、首页内容跟着淡回来（同一次切换，只记一条 anim.end）
                 }
                 setNavTab(HomePanel.TAB_STORE);
-                scroll.smoothScrollTo(0, 0);
-                if (repoList != null) {
-                    repoList.smoothScrollToPosition(0);
-                }
+                pageTop();
             }
         });
         findViewById(R.id.navFollow).setOnClickListener(new View.OnClickListener() {
@@ -2294,6 +2772,29 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private HomePanel panel;
+
+    /**
+     * 切到「关注」面板（不做 toggle）：别的页面点完「关注」回到这里时用。
+     * 以前这一步是 startActivity(FollowActivity) —— 那是个长得不一样的独立页面，
+     * 看着就像「点了关注跳到了另一个我的关注」。
+     */
+    public void openFollowTab() {
+        try {
+            if (panel == null) {
+                panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
+            }
+            if (panel.tab() != HomePanel.TAB_FOLLOW) {
+                boolean wasOpen = panel.isOpen();
+                panel.show(HomePanel.TAB_FOLLOW);
+                if (!wasOpen) Motion.hideQuiet(content, Motion.D_TAB);
+                setNavTab(HomePanel.TAB_FOLLOW);
+            }
+            panel.rebuild();
+        } catch (Throwable t) {
+            com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.UX,
+                    "openFollowTab", String.valueOf(t), null);
+        }
+    }
 
     /** 页内切换：关注 / 消息不再开新页面，直接盖一层在当前页上，返回键收起即可。 */
     private void openPanel(int which) {
@@ -2342,7 +2843,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
         navSel = which;
         int inactive = Ui.col(this, R.color.nav_inactive_text);
-        int active = Ui.col(this, R.color.nav_active_text);
+        // 液态玻璃下选中项是「浅蓝胶囊 + 蓝字」（照参考稿），极光版仍是深墨字
+        int active = Ui.isLiquid(this) ? ACCENT : Ui.col(this, R.color.nav_active_text);
         if (navActiveBg == null) navActiveBg = Ui.navActive(this, ACCENT);
         int[] ids = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe};
         int[] icons = {R.id.navStoreIcon, R.id.navFollowIcon, R.id.navMsgIcon, R.id.navMeIcon};
@@ -2363,6 +2865,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             tx.setTextColor(on ? active : inactive);
             tx.getPaint().setFakeBoldText(on);
             tx.invalidate();   // 只有 4 个小 TextView，且只在真切换时发生
+            if (on) {
+                // 切换动效（GitApps 那种「选中胶囊浮起来」）：缩一下再弹回，新选中的那个才动
+                item.setScaleX(0.86f);
+                item.setScaleY(0.86f);
+                item.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(180)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                        .start();
+            }
         }
     }
 
@@ -3017,119 +3528,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return r;
     }
 
-    /** 设置页「账号」组：当前账号 + 后端管理台 + 改密码 + 退出登录。 */
-    private void accountRows(LinearLayout g, final Dialog d) {
-        final Auth.U me = Auth.me(this);
-        if (me == null) {
-            settingsStatus(g, "当前账号", "未登录，回到登录页重新进入", "-");
-            return;
-        }
-        settingsStatus(g, "当前账号",
-                "注册于 " + dateMs(me.created) + " · " + me.level()
-                        + " · 启动 " + me.launch + " 次", me.user);
-        // 后端 App 的入口不在主界面暴露：只从桌面图标启动「迅流账号管理」。
-        // 这里不再渲染「后端管理 App」这一行（2.22.1 起隐藏）。
-        settingsLink(g, "修改密码", "改完下次登录用新密码，已登录状态不掉线", "修改",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        d.dismiss();
-                        askChangePass();
-                    }
-                });
-        settingsLink(g, "退出登录", "回到登录页；账号、下载记录、收藏都还在", "退出",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        d.dismiss();
-                        confirmLogout();
-                    }
-                });
-    }
-
-    private String dateMs(long ms) {
-        try {
-            return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
-                    .format(new java.util.Date(ms));
-        } catch (Throwable t) {
-            return "-";
-        }
-    }
-
-    /** 改密码弹窗：新密码 + 再输一次。 */
-    private void askChangePass() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(R.layout.dialog_input);
-        Sheet.style(d, this, R.id.card);
-        Ui.clipRound(d.findViewById(R.id.card), 28f);
-
-        ((TextView) d.findViewById(R.id.inputTitle)).setText("修改密码");
-        ((TextView) d.findViewById(R.id.inputSub)).setText("给「" + Auth.current(this)
-                + "」设新密码，至少 6 位；改完下次登录用新密码");
-        final EditText i1 = d.findViewById(R.id.input1);
-        final EditText i2 = d.findViewById(R.id.input2);
-        i1.setHint("新密码");
-        i2.setHint("再输一次");
-        i1.setBackground(Ui.subtle(this, 14f));
-        i2.setBackground(Ui.subtle(this, 14f));
-        i1.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        i2.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        i2.setVisibility(View.VISIBLE);
-        final TextView tip = d.findViewById(R.id.inputTip);
-        TextView go = d.findViewById(R.id.inputGo);
-        go.setText("保存");
-        go.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
-        go.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String e = Auth.changePass(MainActivity.this,
-                        i1.getText().toString(), i2.getText().toString());
-                if (e == null) {
-                    d.dismiss();
-                    Toast.makeText(MainActivity.this, "密码已改", Toast.LENGTH_SHORT).show();
-                } else {
-                    tip.setVisibility(View.VISIBLE);
-                    tip.setText(e);
-                }
-            }
-        });
-        d.findViewById(R.id.inputCancel).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-        d.show();
-    }
-
-    /** 退出登录：确认后回登录页（不清账号数据）。 */
-    private void confirmLogout() {
-        final Dialog d = sheet(R.layout.dialog_confirm);
-        ((TextView) d.findViewById(R.id.title)).setText("退出登录");
-        ((TextView) d.findViewById(R.id.message)).setText(
-                "退出后回到登录页；账号、下载记录、收藏和关注都还在，重新登录即可继续。");
-        ((TextView) d.findViewById(R.id.ok)).setText("退出");
-        d.findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-        d.findViewById(R.id.ok).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-                Auth.logout(MainActivity.this);
-                startActivity(new Intent(MainActivity.this, LoginActivity.class));
-                finish();
-            }
-        });
-        d.show();
-    }
-
+    /** 2.27.0：登录下线后，「账号 / 改密码 / 退出登录」三块整组删掉，设置页直接从「资源平台」开始。 */
     /** 只读状态行：没有箭头、不能点。 */
     private SetRow settingsStatus(LinearLayout card, String title, String sub, String value) {
         return settingsRow(card, title, sub, false, value);
@@ -3143,7 +3542,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final View card = d.findViewById(R.id.card);
         final View settingsScroll = d.findViewById(R.id.settingsScroll);
         if (settingsScroll != null) {
-            settingsScroll.setBackgroundResource(R.drawable.bg_aurora_glass);
+            settingsScroll.setBackground(Ui.pageBg(this));
             Ui.clipRound(settingsScroll, 0f);
         }
         if (card != null) {
@@ -3204,10 +3603,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void buildSettings(final LinearLayout body, final Dialog d) {
         body.removeAllViews();
 
-        // ---------------------------------------------------------- 0 账号（本机后端）
-        LinearLayout g0 = settingsGroup(body, "账号");
-        accountRows(g0, d);
-
         // ---------------------------------------------------------- 0.5 资源平台
         // 搜索页现在要"选平台"，Gitee 那边没有令牌搜不出东西，所以入口必须放在能找到的地方
         LinearLayout gp = settingsGroup(body, "资源平台");
@@ -3237,8 +3632,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 1 外观与交互
         LinearLayout g1 = settingsGroup(body, "外观与交互");
-        // 界面风格只有「极光玻璃」一套 → 只读，不做可点入口（点了也没别的可选）
-        settingsStatus(g1, "界面风格", "极光玻璃（唯一风格）", "玻璃");
+        // 界面风格：极光玻璃 / 液态玻璃，切换即重建页面（只换绘制层，不动布局与逻辑）
+        // 2.24.4：原来这里先 d.dismiss() 再拿 dialog 里的 body 当锚点弹 SortPop，
+        // anchor 已经脱离窗口 → 浮层跑到屏幕顶上、只剩一项能点（用户截图就是那个状态）。
+        // 改成和「主题配色」同一套：在 dialog 里直接弹一层列表再选。
+        settingsValueRow(g1, "界面风格", "极光玻璃（蓝绿流动底）/ 液态玻璃（照 GitApps：近白灰底 + 纯白卡 + 居中胶囊导航）",
+                styleName(), "⇅", new Runnable() {
+                    @Override
+                    public void run() {
+                        showStylePicker();
+                    }
+                });
         settingsValueRow(g1, "主题配色", null, Theme.name(this), "⇅", new Runnable() {
             @Override
             public void run() {
@@ -3279,6 +3683,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         Prefs.setVibrateDone(MainActivity.this, on);
                     }
                 }, true);
+        // 2.30.7：「首页列表（新版·实验）」开关整条撤掉。
+        // 整页 RecyclerView 首页方案在原理上不成立（单实例 View 当可复用 item，
+        // ConcatAdapter wrapper 记账会崩），留着开关只会让人点进去再炸一次。
+        // Prefs.homeRv 的读写方法仍保留（旧备份恢复不会报错），但首页不再读它。
 
         // ---------------------------------------------------------- 2 下载与安装
         LinearLayout g2 = settingsGroup(body, "下载与安装");
@@ -3463,6 +3871,75 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
         Anim.press(cacheRow.root, 0.99f);
+        // 2.28.0：缓存自动治理（照 GitApps 的 cache_cleaner）：只清能重建的头像/网页缓存，
+        // 超过 24MB 就按最后使用时间清到 70%，绝不碰下载好的 APK 与关注数据。
+        final SetRow autoRow = settingsRow(g4, "自动清理缓存",
+                "当前缓存 " + Fmt.size(CacheCleaner.used(this)) + " · 上限 24MB，超了自动按最久没用清",
+                true, null);
+        autoRow.sw.setChecked(Prefs.autoCache(this));
+        autoRow.root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.autoCache(MainActivity.this);
+                Prefs.setAutoCache(MainActivity.this, on);
+                autoRow.sw.setChecked(on);
+                Anim.popIn(autoRow.sw);
+                toast(on ? "已开启：缓存超 24MB 时后台自动清到 70%" : "已关闭：缓存只在你手动点「图标 / 头像缓存」时清");
+            }
+        });
+        autoRow.root.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                long freed = CacheCleaner.trimNow(MainActivity.this);
+                autoRow.sub.setText("当前缓存 " + Fmt.size(CacheCleaner.used(MainActivity.this))
+                        + " · 上限 24MB，超了自动按最久没用清");
+                toast(freed > 0 ? "已清出 " + Fmt.size(freed) : "没超上限，不用清");
+                return true;
+            }
+        });
+        Anim.press(autoRow.root, 0.99f);
+        // 2.29.0：配置导出 / 导入（含 Obtainium 的 {"apps":[...]}），换机不用一个个重新关注
+        settingsLink(g4, "导出配置", "偏好设置 + 关注列表，写到 Download/gitapp-config.json，同时复制到剪贴板",
+                "导出", new Runnable() {
+                    @Override
+                    public void run() {
+                        String path = ConfigIO.writeFile(MainActivity.this);
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                    "gitapp-config", ConfigIO.exportJson(MainActivity.this)));
+                        } catch (Throwable ignored) {
+                        }
+                        if (path == null) {
+                            toast("写到 Download 目录失败，内容已复制到剪贴板");
+                        } else {
+                            toast("已导出到 " + path + "（也已复制到剪贴板）");
+                        }
+                    }
+                });
+        settingsLink(g4, "导入配置", "从剪贴板读 JSON：本软件的配置，或 Obtainium 导出的 apps 列表",
+                "粘贴导入", new Runnable() {
+                    @Override
+                    public void run() {
+                        String txt = "";
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(CLIPBOARD_SERVICE);
+                            if (cm.hasPrimaryClip() && cm.getPrimaryClip() != null
+                                    && cm.getPrimaryClip().getItemCount() > 0) {
+                                txt = String.valueOf(cm.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this));
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        String rep = ConfigIO.importJson(MainActivity.this, txt);
+                        if (rep == null) {
+                            toast("剪贴板里没有可识别的配置 JSON");
+                            return;
+                        }
+                        toast(rep);
+                    }
+                });
         settingsLink(g4, "保存目录", null, "Download", new Runnable() {
             @Override
             public void run() {
@@ -3899,75 +4376,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private String darkModeName() {
         boolean dark = Prefs.dark(this);
         return dark ? "深色" : "浅色";
-    }
-
-    /** 界面风格：目前只有玻璃极光一种（不新增存储 key），点开只是一个说明性的选择器。 */
-    private void showStylePicker() {
-        final Dialog d = new Dialog(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(this, 24f));
-        int p = dp(18);
-        box.setPadding(p, dp(16), p, dp(10));
-
-        TextView title = new TextView(this);
-        title.setText("界面风格");
-        title.setTextSize(16f);
-        title.setTextColor(Ui.textPrimary(this));
-        title.getPaint().setFakeBoldText(true);
-        box.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("当前只有「玻璃」一套：极光底 + 玻璃卡片，和预览稿一致");
-        sub.setTextSize(10.5f);
-        sub.setTextColor(Ui.textTertiary(this));
-        sub.setPadding(0, dp(3), 0, dp(10));
-        box.addView(sub);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(12), dp(12), dp(12));
-        row.setBackground(Ui.subtle(this, 16f));
-        TextView name = new TextView(this);
-        name.setText("玻璃");
-        name.setTextSize(13.5f);
-        name.setTextColor(Ui.textPrimary(this));
-        name.getPaint().setFakeBoldText(true);
-        name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(name);
-        TextView cur = new TextView(this);
-        cur.setText("使用中");
-        cur.setTextSize(11f);
-        cur.setTextColor(Ui.col(this, R.color.accent_dark));
-        row.addView(cur);
-        box.addView(row);
-
-        TextView ok = new TextView(this);
-        ok.setText("知道了");
-        ok.setTextSize(13f);
-        ok.setGravity(Gravity.CENTER);
-        ok.setTextColor(0xFFFFFFFF);
-        ok.getPaint().setFakeBoldText(true);
-        ok.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
-        ok.setPadding(0, dp(12), 0, dp(12));
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
-        olp.topMargin = dp(14);
-        box.addView(ok, olp);
-
-        d.setContentView(box);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(dp(320),
-                    getResources().getDisplayMetrics().widthPixels - dp(56)), -2);
-        }
-        ok.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-        d.show();
     }
 
     /** 高级模式与排障子页：单线程 / 源码解包这些低频项都搬进来。 */

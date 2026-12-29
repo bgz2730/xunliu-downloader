@@ -31,7 +31,6 @@ public class TokenWebActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!Auth.gate(this)) return;
         Ui.bars(this, false);
 
         LinearLayout col = new LinearLayout(this);

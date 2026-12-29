@@ -33,6 +33,32 @@ public final class Prefs {
         sp(c).edit().putBoolean("auto_clear_done", on).apply();
     }
 
+    /**
+     * 界面风格：aurora = 极光玻璃（默认，蓝绿流动底 + 玻璃卡）；
+     * liquid = 液态玻璃（照 GitApps 的观感：浅灰底 + 纯白大圆角卡 + 蓝胶囊）。
+     * 只影响绘制层（背景 / 卡片 / 弹层），不动任何业务逻辑与布局层级。
+     */
+    public static String style(Context c) {
+        String s = sp(c).getString("ui_style", "aurora");
+        return "liquid".equals(s) ? "liquid" : "aurora";
+    }
+
+    public static void setStyle(Context c, String style) {
+        sp(c).edit().putString("ui_style", "liquid".equals(style) ? "liquid" : "aurora").apply();
+    }
+
+    /**
+     * 首页「发现」的排序方式（Discover.SORT_*）：综合 / 星标最多 / 最近更新 / 新项目。
+     * 只在「全部」分类下生效；默认综合（三榜合并）。
+     */
+    public static String recSort(Context c) {
+        return sp(c).getString("rec_sort", "mix");
+    }
+
+    public static void setRecSort(Context c, String mode) {
+        sp(c).edit().putString("rec_sort", mode == null ? "mix" : mode).apply();
+    }
+
     /** 下完安装包是否自动弹系统安装器（默认开；后台时不弹，交给完成通知）。 */
     public static boolean autoInstall(Context c) {
         return sp(c).getBoolean("auto_install", true);
@@ -162,6 +188,15 @@ public final class Prefs {
 
     public static void setNotifyFollow(Context c, boolean on) {
         sp(c).edit().putBoolean("notify_follow", on).apply();
+    }
+
+    /** 缓存自动治理（2.28.0）：超过 24MB 就按最后使用时间清到 70%，只清能重建的东西。 */
+    public static boolean autoCache(Context c) {
+        return sp(c).getBoolean("auto_cache", true);
+    }
+
+    public static void setAutoCache(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_cache", on).apply();
     }
 
     /** 只在 Wi-Fi 下开下载（移动网络时任务先挂起）。 */
@@ -296,5 +331,26 @@ public final class Prefs {
 
     public static void setTheme(Context c, int id) {
         sp(c).edit().putInt("theme", id).apply();
+    }
+
+    /**
+     * 首页列表容器：true = 新版（整页唯一 RecyclerView），false = 旧版（ScrollView + 手写行）。
+     *
+     * <p>2.30.5 起默认 false：2.30.0～2.30.4 的整页 RecyclerView 在部分机型启动即崩
+     * （`View.getVisibility() on null`，绑行阶段），旧版一路上没问题，先回退保证能开。
+     * 升级时强制重置一次，避免沿用旧版本写进去的 true。
+     */
+    public static boolean homeRv(Context c) {
+        android.content.SharedPreferences p = sp(c);
+        if (p.getInt("home_rv_v", 0) < 2) {
+            p.edit().putBoolean("home_rv", false).putInt("home_rv_v", 2).apply();
+            return false;
+        }
+        return p.getBoolean("home_rv", false);
+    }
+
+    public static void setHomeRv(Context c, boolean v) {
+        // 手动切过的写 v=2，免得下次启动又被上面的迁移重置回 false
+        sp(c).edit().putBoolean("home_rv", v).putInt("home_rv_v", 2).apply();
     }
 }

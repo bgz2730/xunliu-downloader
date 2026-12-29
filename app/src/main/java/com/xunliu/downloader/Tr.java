@@ -8,19 +8,37 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 英文更新说明自动翻中文：先给原文，再异步替换成中文，翻过的会缓存，第二次秒开。
- * 线路顺序：translate.googleapis.com（gtx，质量最好）→ mymemory（免费备用）。
+ * 英文内容翻中文：详情页描述 / 更新说明 / README 都用这一条链。
+ *
+ * <p>引擎链与参数移植自 GitApps v1.6.3（lhjyxy99，GPL-3.0）的 translate.dart，
+ * 按 Java 重写。目标语是中文，所以**国内能直连的排前面**：
+ * <ol>
+ *   <li>必应国内版 cn.bing.com（会话参数缓存 10 分钟，只 POST 翻译，900 字一段）</li>
+ *   <li>有道 fanyi.youdao.com 免钥匙端点（800 字一段）</li>
+ *   <li>Google translate_a/single（gtx，国内多半不通，留作海外/代理网络下的备胎）</li>
+ *   <li>MyMemory（最后兜底，450 字一段）</li>
+ * </ol>
+ * 两条硬规矩（与 GitApps 一致）：
+ * <ul>
+ *   <li>**凭据形态的文本一律不外发**：看起来像 token / key / 私钥 / 密码的整段直接放弃；</li>
+ *   <li>某个引擎刚失败过就冷却几分钟，别让「翻不动」的文本每次重试都把四家挨个超时一遍。</li>
+ * </ul>
+ * 翻过的按原文哈希缓存在 xunliu_tr，第二次秒开。
  */
 public final class Tr {
 
@@ -29,9 +47,22 @@ public final class Tr {
         void onLines(List<String> lines, boolean translated);
     }
 
+    /** 单段翻译回调用。 */
+    public interface One {
+        /** zh 为空表示没翻成（调用方保持原文）。 */
+        void onText(String zh, String engine);
+    }
+
     private static final String FILE = "xunliu_tr";
     private static final ConcurrentHashMap<String, String> MEM = new ConcurrentHashMap<>();
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
+
+    /** 上次成功的引擎名（给界面标「必应翻译」这种小字用）。 */
+    private static volatile String lastEngine = "";
+
+    // 引擎冷却：id → 冷却到期的 uptime 毫秒
+    private static final Map<String, Long> COOL = new ConcurrentHashMap<>();
+    private static final String[] CHAIN = {"bing", "youdao", "google", "mymemory"};
 
     private Tr() {
     }
@@ -55,6 +86,35 @@ public final class Tr {
             if (!isChinese(l)) en++;
         }
         return en * 2 >= lines.size();
+    }
+
+    /**
+     * 像不像凭据：这类文本一旦发到第三方翻译服务就等于泄露，所以一律不翻（保持原文）。
+     * 判据与 GitApps 一致：常见令牌前缀/字段名，或一长串无空格的高熵字符。
+     */
+    public static boolean looksLikeCredential(String s) {
+        if (s == null || s.isEmpty()) return false;
+        String low = s.toLowerCase(Locale.US);
+        String[] marks = {
+                "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+                "access_token", "private_token", "refresh_token", "client_secret",
+                "api_key", "apikey", "api-key", "secret_key", "secretkey",
+                "password", "passwd", "-----begin", "authorization: bearer", "bearer ey"
+        };
+        for (String m : marks) if (low.contains(m)) return true;
+        // 连续 40+ 个「字母数字+/=_」没有空格 → 大概率是哈希/密钥/Base64
+        int run = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean dense = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '_' || c == '=';
+            if (dense) {
+                if (++run >= 40) return true;
+            } else {
+                run = 0;
+            }
+        }
+        return false;
     }
 
     /**
@@ -106,33 +166,196 @@ public final class Tr {
         });
     }
 
-    /** 单句翻译（失败返回 null）。国内网络优先 mymemory，gtx 当备胎。 */
+    /** 单段：查缓存 → 后台翻译 → 主线程回调。已经是中文就不翻，直接回空。 */
+    public static void translateAsync(final Context c, final String text, final One cb) {
+        if (cb == null) return;
+        if (text == null || text.trim().isEmpty() || isChinese(text)) {
+            cb.onText("", "");
+            return;
+        }
+        final Context app = c.getApplicationContext();
+        final String hit = get(app, text);
+        if (hit != null) {
+            cb.onText(hit, "缓存");
+            return;
+        }
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                final String zh = fetch(text);
+                if (zh != null && !zh.trim().isEmpty()) put(app, text, zh);
+                final String engine = lastEngine;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        cb.onText(zh == null ? "" : zh, engine);
+                    }
+                });
+            }
+        });
+    }
+
+    /** 单段翻译（同步，必须在后台线程调；失败返回 null）。 */
     public static String fetch(String text) {
-        String t = viaMyMemory(text);
-        if (t != null && !t.trim().isEmpty()) return t;
-        t = viaGoogle(text);
-        if (t != null && !t.trim().isEmpty()) return t;
+        if (text == null || text.trim().isEmpty()) return null;
+        if (looksLikeCredential(text)) return null;      // 凭据形态不外发
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (String id : CHAIN) {
+            Long until = COOL.get(id);
+            if (until != null && until > now) continue;   // 冷却中，跳过
+            String t = via(id, text);
+            if (t != null && !t.trim().isEmpty() && !t.trim().equalsIgnoreCase(text.trim())) {
+                COOL.remove(id);
+                lastEngine = engineLabel(id);
+                return t;
+            }
+            COOL.put(id, now + coolMs(id));
+        }
         return null;
     }
 
-    private static String viaGoogle(String text) {
+    public static String lastEngine() {
+        return lastEngine;
+    }
+
+    private static String engineLabel(String id) {
+        if ("bing".equals(id)) return "必应";
+        if ("youdao".equals(id)) return "有道";
+        if ("google".equals(id)) return "Google";
+        return "MyMemory";
+    }
+
+    private static long coolMs(String id) {
+        if ("google".equals(id)) return 20 * 60 * 1000L;  // 国内基本不通，别每次都等超时
+        if ("mymemory".equals(id)) return 2 * 60 * 1000L;
+        return 3 * 60 * 1000L;
+    }
+
+    private static String via(String id, String text) {
+        if ("bing".equals(id)) return viaBing(text);
+        if ("youdao".equals(id)) return viaYoudao(text);
+        if ("google".equals(id)) return viaGoogle(text);
+        return viaMyMemory(text);
+    }
+
+    // ------------------------------------------------------------ 必应（国内直连）
+
+    /** 会话参数：IG / IID / key / token，10 分钟内复用；取不到就这次跳过必应。 */
+    private static String bingIg, bingIid, bingKey, bingToken;
+    private static long bingAt = 0;
+
+    private static synchronized boolean bingSession() {
+        if (bingToken != null && System.currentTimeMillis() - bingAt < 10 * 60 * 1000L) return true;
+        String html = httpGet("https://cn.bing.com/translator", 2 * 1024 * 1024);
+        if (html == null) return false;
+        String ig = match(html, "IG:\"([^\"]+)\"");
+        String iid = match(html, "data-iid=\"([^\"]+)\"");
+        String[] helper = matchPair(html, "params_AbusePreventionHelper\\s*=\\s*\\[(\\d+),\"([^\"]+)\"");
+        if (ig == null || helper == null) return false;
+        bingIg = ig;
+        bingIid = iid == null ? "translator.5028" : iid;
+        bingKey = helper[0];
+        bingToken = helper[1];
+        bingAt = System.currentTimeMillis();
+        return true;
+    }
+
+    private static String viaBing(String text) {
+        if (!bingSession()) return null;
+        StringBuilder all = new StringBuilder();
+        for (String chunk : split(text, 900)) {
+            String one = bingOnce(chunk);
+            if (one == null) return null;     // 一段失败就整段放弃，不拼半句
+            all.append(one).append('\n');
+        }
+        String out = all.toString().trim();
+        return out.isEmpty() ? null : out;
+    }
+
+    private static String bingOnce(String chunk) {
         try {
-            String q = URLEncoder.encode(text.length() > 1500 ? text.substring(0, 1500) : text, "UTF-8");
-            String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=" + q;
-            String body = httpGet(url);
-            if (body == null) return null;
-            JSONArray arr = new JSONArray(body);
-            JSONArray seg = arr.optJSONArray(0);
+            String url = "https://cn.bing.com/ttranslatev3?isVertical=1&IG=" + enc(bingIg)
+                    + "&IID=" + enc(bingIid + ".1");
+            String body = "fromLang=auto-detect&to=zh-Hans&text=" + enc(chunk)
+                    + "&token=" + enc(bingToken) + "&key=" + enc(bingKey);
+            String raw = httpPost(url, body);
+            if (raw == null) return null;
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() == 0) return null;
+            JSONObject first = arr.optJSONObject(0);
+            if (first == null) return null;
+            JSONArray tr = first.optJSONArray("translations");
+            if (tr == null || tr.length() == 0) return null;
+            JSONObject seg = tr.optJSONObject(0);
             if (seg == null) return null;
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < seg.length(); i++) {
-                JSONArray one = seg.optJSONArray(i);
-                if (one != null && one.length() > 0) sb.append(one.optString(0));
-            }
-            return sb.length() == 0 ? null : sb.toString();
+            String t = seg.optString("text");
+            return t == null || t.trim().isEmpty() ? null : t;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // ------------------------------------------------------------ 有道（国内直连，免钥匙）
+
+    private static String viaYoudao(String text) {
+        StringBuilder all = new StringBuilder();
+        for (String chunk : split(text, 800)) {
+            String one = youdaoOnce(chunk);
+            if (one == null) return null;
+            all.append(one).append('\n');
+        }
+        String out = all.toString().trim();
+        return out.isEmpty() ? null : out;
+    }
+
+    private static String youdaoOnce(String chunk) {
+        try {
+            String body = httpGet("https://fanyi.youdao.com/translate?doctype=json&type=AUTO&i="
+                    + enc(chunk), 512 * 1024);
+            if (body == null) return null;
+            JSONObject o = new JSONObject(body);
+            JSONArray rows = o.optJSONArray("translateResult");
+            if (rows == null || rows.length() == 0) return null;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONArray segs = rows.optJSONArray(i);
+                if (segs == null) continue;
+                for (int k = 0; k < segs.length(); k++) {
+                    JSONObject seg = segs.optJSONObject(k);
+                    if (seg != null) sb.append(seg.optString("tgt"));
+                }
+            }
+            String t = sb.toString().trim();
+            // 没翻动也算失败（否则会把英文当译文缓存）
+            return t.isEmpty() || t.equalsIgnoreCase(chunk.trim()) ? null : t;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------ Google / MyMemory
+
+    private static String viaGoogle(String text) {
+        StringBuilder all = new StringBuilder();
+        for (String chunk : split(text, 1500)) {
+            try {
+                String url = "https://translate.googleapis.com/translate_a/single"
+                        + "?client=gtx&sl=auto&tl=zh-CN&dt=t&q=" + enc(chunk);
+                String body = httpGet(url, 512 * 1024);
+                if (body == null) return null;
+                JSONArray arr = new JSONArray(body);
+                JSONArray seg = arr.optJSONArray(0);
+                if (seg == null) return null;
+                for (int i = 0; i < seg.length(); i++) {
+                    JSONArray one = seg.optJSONArray(i);
+                    if (one != null && one.length() > 0) all.append(one.optString(0));
+                }
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        String out = all.toString().trim();
+        return out.isEmpty() ? null : out;
     }
 
     /** mymemory 单次上限约 500 字符，长句按句子切开翻再拼回去。 */
@@ -151,21 +374,49 @@ public final class Tr {
 
     private static String myMemoryOne(String text) {
         try {
-            String q = URLEncoder.encode(text, "UTF-8");
-            String body = httpGet("https://api.mymemory.translated.net/get?q=" + q + "&langpair=en|zh-CN");
+            String body = httpGet("https://api.mymemory.translated.net/get?q=" + enc(text)
+                    + "&langpair=en|zh-CN", 256 * 1024);
             if (body == null) return null;
             JSONObject o = new JSONObject(body);
             JSONObject rd = o.optJSONObject("responseData");
             if (rd == null) return null;
             String t = rd.optString("translatedText");
             if (t == null || t.trim().isEmpty()) return null;
-            String low = t.toLowerCase();
+            String low = t.toLowerCase(Locale.US);
             if (low.startsWith("query length limit") || low.contains("invalid") || low.contains("no query")) {
                 return null;
             }
-            // 没翻动（原样返回）也算失败，避免把英文当译文缓存
             if (t.trim().equalsIgnoreCase(text.trim())) return null;
             return t;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------ 工具
+
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String match(String s, String regex) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(s);
+            return m.find() ? m.group(1) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String[] matchPair(String s, String regex) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(s);
+            if (!m.find()) return null;
+            return new String[]{m.group(1), m.group(2)};
         } catch (Exception e) {
             return null;
         }
@@ -201,27 +452,70 @@ public final class Tr {
         return out;
     }
 
-    private static String httpGet(String url) {
+    private static final String UA = "Mozilla/5.0 (Linux; Android 13) "
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Mobile Safari/537.36";
+
+    private static String httpGet(String url, int cap) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(12000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) XunLiu/1.17");
+            c.setRequestProperty("User-Agent", UA);
             c.setRequestProperty("Accept", "application/json,text/plain,*/*");
             int code = c.getResponseCode();
             if (code >= 400) return null;
-            InputStream in = c.getInputStream();
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            in.close();
-            return new String(bo.toByteArray(), "UTF-8");
+            return readCapped(c.getInputStream(), cap);
         } catch (Exception e) {
             return null;
         } finally {
             if (c != null) c.disconnect();
+        }
+    }
+
+    private static String httpPost(String url, String body) {
+        HttpURLConnection c = null;
+        try {
+            byte[] bytes = body.getBytes("UTF-8");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(12000);
+            c.setDoOutput(true);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            c.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            c.setRequestProperty("Referer", "https://cn.bing.com/translator");
+            c.setFixedLengthStreamingMode(bytes.length);
+            OutputStream os = c.getOutputStream();
+            os.write(bytes);
+            os.flush();
+            os.close();
+            int code = c.getResponseCode();
+            if (code >= 400) return null;
+            return readCapped(c.getInputStream(), 512 * 1024);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static String readCapped(InputStream in, int cap) {
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                total += n;
+                if (total >= cap) break;      // 上限保护：别把整页 HTML 读进内存
+            }
+            in.close();
+            return new String(bo.toByteArray(), "UTF-8");
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -257,5 +551,16 @@ public final class Tr {
             e.putString(key(text), zh).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    /** 引擎健康度快照（诊断用；没用到也无害）。 */
+    public static Map<String, String> health() {
+        Map<String, String> out = new LinkedHashMap<>();
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (String id : CHAIN) {
+            Long until = COOL.get(id);
+            out.put(id, until != null && until > now ? "冷却中" : "可用");
+        }
+        return out;
     }
 }

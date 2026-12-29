@@ -102,7 +102,7 @@
                         android:gravity="start"
                         android:letterSpacing="0.01"
                         android:lineSpacingExtra="5dp"
-                        android:text="已关注 0 · 可更新 0\n版本 v2.23.5"
+                        android:text="已关注 0 · 可更新 0\n版本 v2.30.0"
                         android:textColor="@color/ink_note"
                         android:textSize="12.5sp" />
 
@@ -343,12 +343,14 @@
                 android:orientation="horizontal">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:id="@+id/storeTitle"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="随机推荐"
-                    android:textColor="@color/ink_group"
-                    android:textSize="13sp"
-                    />
+                    android:layout_weight="1"
+                    android:text="发现开源应用"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnRefresh"
@@ -454,6 +456,21 @@
                     android:visibility="gone" />
 
                 <TextView
+                    android:id="@+id/sortEntry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:paddingStart="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="4dp"
+                    android:text="排序：综合"
+                    android:textColor="@color/accent"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/botEntry"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -489,14 +506,13 @@
                 android:layout_height="wrap_content"
                 android:visibility="gone" />
 
-            <androidx.recyclerview.widget.RecyclerView
+            <LinearLayout
                 android:id="@+id/repoList"
+                android:orientation="vertical"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_glass_card"
                 android:clipToPadding="false"
-                android:nestedScrollingEnabled="false"
-                android:overScrollMode="never"
                 android:paddingStart="18dp"
                 android:paddingTop="4dp"
                 android:paddingEnd="18dp"
@@ -529,6 +545,16 @@
 
         </LinearLayout>
     </ScrollView>
+
+    <!-- 首页新列表容器（2.30.0）：整页唯一滚动者是 RecyclerView，头部/仓库/尾部都作为 item。
+         开关关闭时这里 GONE，旧 ScrollView 那套照原样工作。 -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/homeList"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:scrollbars="none"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/navBar"

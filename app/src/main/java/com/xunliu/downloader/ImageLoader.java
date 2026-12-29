@@ -1,30 +1,45 @@
 package com.xunliu.downloader;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Collections;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 极小的图标加载器：内存 LRU 缓存 + 线程池 + 镜像兜底，不引第三方库。
+ * 图标 / 头像加载器：内存 LRU + 磁盘 LRU + 线程池，不引第三方库。
  *
- * 2.19.5 内存治理：
- *  · 原图缓存上限 8MB → 24MB、并额外限制 200 条（头像地址多的页面不至于把位图堆爆）；
- *  · 一律按目标尺寸采样解码（默认 192px 长边），不再把 512/1024 的 avatar 原图整张读进堆；
- *  · 圆形头像缓存 8MB / 240 条，超了从最旧的开始丢；
- *  · 系统 onTrimMemory 时按等级主动缩水（见 {@link #trim(int)}）。
+ * 2.24.3 重做（用户反馈「图标一直转不出来 / 比参考软件慢很多」），三个真因：
+ *  ① 地址错：原来拼的是 https://github.com/<owner>.png —— 这个域名会 302 跳到
+ *     avatars.githubusercontent.com，而 github.com 主站在国内经常连不上，一次要等满超时；
+ *     现在统一换成 CDN 直连 https://avatars.githubusercontent.com/<owner>?s=96，少一跳、CDN 就近。
+ *  ② 两趟请求：老实现先 inJustDecodeBounds 读一遍拿尺寸，再 disconnect 重连读一遍，每张图两个 RTT；
+ *     头像本来就几 KB，现在一次读完字节数组、在字节上算采样率，只连一次。
+ *  ③ 没有磁盘缓存：每次冷启动都重新下载。现在落到 cacheDir/av，第二次进页面直接读文件。
+ * 另外并发 3 → 6（一屏 10 张不再排三批），并把「正在加载」从丢弃改成挂队列
+ * （老实现第二个请求直接 return，重绑的那一行永远等不到回调 → 头像永久空白）。
  */
 public final class ImageLoader {
 
@@ -32,14 +47,14 @@ public final class ImageLoader {
         void onLoaded(Bitmap bmp);
     }
 
-    /** 原图缓存上限：24MB 或 200 条，先到先算。 */
     private static final long CACHE_BYTES = 24 * 1024 * 1024L;
     private static final int CACHE_MAX_ENTRIES = 200;
-    /** 圆形头像派生缓存：8MB / 240 条。 */
     private static final long ROUNDED_BYTES = 8 * 1024 * 1024L;
     private static final int ROUNDED_MAX_ENTRIES = 240;
-    /** 默认解码长边：列表头像 46dp、详情 64-80dp，×2 密度也就 160px，192 够且省。 */
+    /** 列表头像 44dp、×2 密度也就 96px，192 够且省。 */
     private static final int DEFAULT_TARGET_PX = 192;
+    /** 磁盘缓存上限，超了删最旧的。 */
+    private static final long DISK_BYTES = 12 * 1024 * 1024L;
 
     private static final LruCache<String, Bitmap> CACHE =
             new LruCache<String, Bitmap>((int) CACHE_BYTES) {
@@ -49,12 +64,6 @@ public final class ImageLoader {
                 }
             };
 
-    private static final Set<String> LOADING =
-            Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-
-    /** 圆形头像缓存：把「裁圆」这一步的结果缓存成 Bitmap，避免每次绑定都新建 shader。 */
     private static final LruCache<String, Bitmap> ROUNDED =
             new LruCache<String, Bitmap>((int) ROUNDED_BYTES) {
                 @Override
@@ -63,53 +72,365 @@ public final class ImageLoader {
                 }
             };
 
+    /** 同一地址正在下载时，后来者的回调挂这里（老实现直接丢弃 → 那一行永远空白）。 */
+    private static final ConcurrentHashMap<String, CopyOnWriteArrayList<Callback>> WAITING =
+            new ConcurrentHashMap<>();
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(6);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static volatile File DIR;
+
     private ImageLoader() {
     }
 
-    /** 取圆形头像（由原图缓存派生，命中就直接返回，不再重建 Drawable）。 */
+    /** App.onCreate 调一次：给磁盘缓存定目录。 */
+    public static void init(Context c) {
+        try {
+            if (c == null) return;
+            File d = new File(c.getApplicationContext().getCacheDir(), "av");
+            if (!d.exists()) d.mkdirs();
+            DIR = d;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 头像地址归一化：把「github.com/owner.png」换成 CDN 直连。
+     * 在入口统一做，历史所有调用点（列表 / 详情 / 作者页 / 关注页）一起受益。
+     */
+    public static String normalize(String url) {
+        if (url == null) return "";
+        String u = url.trim();
+        if (u.isEmpty()) return "";
+        String head = "https://github.com/";
+        if (u.startsWith(head) && u.contains(".png")) {
+            String rest = u.substring(head.length());
+            int cut = rest.indexOf(".png");
+            if (cut > 0) {
+                String owner = rest.substring(0, cut);
+                int slash = owner.indexOf('/');
+                if (slash > 0) owner = owner.substring(0, slash);
+                if (!owner.isEmpty()) {
+                    return "https://avatars.githubusercontent.com/" + owner + "?s=96";
+                }
+            }
+        }
+        if (u.startsWith("https://avatars.githubusercontent.com/")) {
+            String base = u;
+            int q = base.indexOf('?');
+            if (q > 0) base = base.substring(0, q);
+            return base + "?s=96";
+        }
+        return u;
+    }
+
+    /** 这条地址是不是正在下载/排队（用来避免「加载中又回退到占位字母」的那种闪）。 */
+    public static boolean isLoading(String url) {
+        String u = normalize(url);
+        return !u.isEmpty() && WAITING.containsKey(u);
+    }
+
+    public static Bitmap cached(String url) {
+        String u = normalize(url);
+        if (u.isEmpty()) return null;
+        Bitmap b = CACHE.get(u);
+        return (b == null || b.isRecycled()) ? null : b;
+    }
+
+    public static void load(final String rawUrl, final Callback cb) {
+        load(rawUrl, DEFAULT_TARGET_PX, cb);
+    }
+
+    public static void load(final String rawUrl, final int targetPx, final Callback cb) {
+        final String url = normalize(rawUrl);
+        if (url.isEmpty()) {
+            cb.onLoaded(null);
+            return;
+        }
+        Bitmap hit = CACHE.get(url);
+        if (hit != null && !hit.isRecycled()) {
+            cb.onLoaded(hit);
+            return;
+        }
+        CopyOnWriteArrayList<Callback> list = WAITING.get(url);
+        if (list != null) {
+            list.add(cb);
+            return;
+        }
+        list = new CopyOnWriteArrayList<>();
+        list.add(cb);
+        WAITING.put(url, list);
+        final int target = Math.max(48, targetPx);
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap bmp = null;
+                try {
+                    bmp = fromDisk(url, target);
+                } catch (Throwable ignored) {
+                }
+                if (bmp == null) {
+                    for (String line : candidates(url)) {
+                        bmp = fetch(line, target);
+                        if (bmp != null) break;
+                    }
+                }
+                if (bmp != null) {
+                    putBounded(url, bmp);
+                    try {
+                        toDisk(url, bmp);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                final Bitmap result = bmp;
+                final CopyOnWriteArrayList<Callback> waiters = WAITING.remove(url);
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (waiters == null) {
+                            cb.onLoaded(result);
+                            return;
+                        }
+                        for (Callback w : waiters) {
+                            try {
+                                w.onLoaded(result);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * CDN 直连优先，失败才吃一个公共中转。
+     * 不走 Mirrors 全量候选：图片前缀有五六个，每个都要等满超时，一行能卡半分钟。
+     */
+    private static List<String> candidates(String url) {
+        List<String> out = new ArrayList<>();
+        out.add(url);
+        try {
+            if (url.startsWith("https://avatars.githubusercontent.com/")
+                    || url.startsWith("https://raw.githubusercontent.com/")) {
+                // 前两个前缀当兜底就够了：再多每个都要等满超时，一屏十张会把等待叠成半分钟
+                List<String> ps = Mirrors.prefixes();
+                for (int i = 0; i < Math.min(2, ps.size()); i++) {
+                    String p = ps.get(i);
+                    if (p == null || p.isEmpty()) continue;
+                    out.add(p.endsWith("/") ? (p + url) : (p + "/" + url));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 磁盘
+
+    private static String key(String url) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(url.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format(Locale.US, "%02x", b));
+            return sb.toString();
+        } catch (Throwable e) {
+            return String.valueOf(url.hashCode());
+        }
+    }
+
+    private static File fileOf(String url) {
+        File d = DIR;
+        if (d == null) return null;
+        return new File(d, key(url) + ".img");
+    }
+
+    private static Bitmap fromDisk(String url, int target) {
+        File f = fileOf(url);
+        if (f == null || !f.exists() || f.length() <= 0) return null;
+        f.setLastModified(System.currentTimeMillis());   // 当作「刚用过」，别被 LRU 删掉
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o.inSampleSize = sample(f.getAbsolutePath(), target);
+        Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        return (b == null || b.isRecycled()) ? null : b;
+    }
+
+    /** 磁盘文件一般就几 KB，偏大时才粗采样。 */
+    private static int sample(String path, int target) {
+        if (path == null) return 1;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            int longSide = Math.max(bounds.outWidth, bounds.outHeight);
+            int s = 1;
+            while (longSide / (s * 2) >= target) s *= 2;
+            return s;
+        } catch (Throwable ignored) {
+            return 1;
+        }
+    }
+
+    private static void toDisk(String url, Bitmap bmp) {
+        File f = fileOf(url);
+        if (f == null || bmp == null) return;
+        FileOutputStream out = null;
+        try {
+            out = new FileOutputStream(f);
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            out.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                if (out != null) out.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        trimDisk();
+    }
+
+    /** 目录超上限就按最后使用时间删最旧的，删到 70% 为止。 */
+    private static void trimDisk() {
+        try {
+            File d = DIR;
+            if (d == null) return;
+            File[] fs = d.listFiles();
+            if (fs == null || fs.length == 0) return;
+            long total = 0;
+            for (File f : fs) total += f.length();
+            if (total <= DISK_BYTES) return;
+            java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(a.lastModified(), b.lastModified());
+                }
+            });
+            long want = (long) (DISK_BYTES * 0.7);
+            for (File f : fs) {
+                if (total <= want) break;
+                long n = f.length();
+                if (f.delete()) total -= n;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static long diskUsed() {
+        try {
+            File d = DIR;
+            if (d == null) return 0;
+            File[] fs = d.listFiles();
+            if (fs == null) return 0;
+            long n = 0;
+            for (File f : fs) n += f.length();
+            return n;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static void clearDisk() {
+        try {
+            File d = DIR;
+            if (d == null) return;
+            File[] fs = d.listFiles();
+            if (fs == null) return;
+            for (File f : fs) f.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------- 网络
+
+    /**
+     * 一次连接读完整个文件，在字节上算采样率再解码。
+     * 老实现为了拿尺寸连了两次（先 bounds 再重连），每张图多一个 RTT —— 这是「慢」的第二大原因。
+     */
+    private static Bitmap fetch(String url, int target) {
+        HttpURLConnection c = null;
+        InputStream in = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(3500);
+            c.setReadTimeout(5000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "XunLiu-Android/2.0");
+            c.setRequestProperty("Accept", "image/*,*/*;q=0.8");
+            if (c.getResponseCode() != 200) return null;
+            in = c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(16 * 1024);
+            byte[] buf = new byte[8192];
+            int n;
+            int guard = 0;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                guard += n;
+                if (guard > 3 * 1024 * 1024) break;
+            }
+            byte[] data = bo.toByteArray();
+            if (data.length == 0) return null;
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, b);
+            int longSide = Math.max(b.outWidth, b.outHeight);
+            int s = 1;
+            while (longSide / (s * 2) >= target) s *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = s;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Throwable ignored) {
+            }
+            if (c != null) c.disconnect();
+        }
+    }
+
+    // ---------------------------------------------------------------- 圆形
+
     public static Bitmap rounded(String url, int sizePx) {
         return rounded(url, url, sizePx);
     }
 
     /**
      * 取圆形头像（centerCrop + 圆形裁剪），缓存 key 用 cacheId 而不是 url：
-     * 关注页一条资源一个 cacheId（仓库 full 名），即使两个仓库共用了一个 avatar 地址、
-     * 也不会互相顶掉对方的圆形位图。
-     *
-     * 2.19.1 修：老实现先用 SRC_IN 画整图、再 SRC_IN 画圆 —— SRC_IN 只作用于「真正画到的像素」，
-     * 圆外那一圈根本没被画到，依旧是第一步的矩形原图，所以头像在真机上一直是方的。
-     * 现在改成「先 clipPath 裁圆，再在圆内 centerCrop 画图」，圆外是真的透明。
+     * 即使两个仓库共用一个 avatar 地址，也不会互相顶掉对方的圆形位图。
      */
     public static Bitmap rounded(String url, String cacheId, int sizePx) {
-        if (url == null || url.isEmpty()) return null;
+        String u = normalize(url);
+        if (u.isEmpty()) return null;
         int size = Math.max(sizePx, 1);
-        String id = (cacheId == null || cacheId.isEmpty()) ? url : cacheId;
+        String id = (cacheId == null || cacheId.isEmpty()) ? u : cacheId;
         String key = id + "#" + size;
         Bitmap hit = ROUNDED.get(key);
         if (hit != null && !hit.isRecycled()) return hit;
-        Bitmap src = CACHE.get(url);
+        Bitmap src = CACHE.get(u);
         if (src == null || src.isRecycled()) return null;
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas cv = new android.graphics.Canvas(out);
-        android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Canvas cv = new Canvas(out);
+        Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
         pt.setFilterBitmap(true);
-        // ① 只保留圆形区域（圆外保持透明）
-        android.graphics.Path circle = new android.graphics.Path();
-        circle.addCircle(size / 2f, size / 2f, size / 2f,
-                android.graphics.Path.Direction.CW);
+        Path circle = new Path();
+        circle.addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW);
         cv.clipPath(circle);
-        // ② 圆内按 centerCrop 缩放画原图（短边撑满，长边居中裁掉）
-        android.graphics.RectF dst = new android.graphics.RectF(0, 0, size, size);
+        RectF dst = new RectF(0, 0, size, size);
         float scale = Math.max(size / (float) src.getWidth(), size / (float) src.getHeight());
         int sw = Math.max(1, Math.round(size / scale)), sh = Math.max(1, Math.round(size / scale));
         int sx = Math.max(0, (src.getWidth() - sw) / 2), sy = Math.max(0, (src.getHeight() - sh) / 2);
-        cv.drawBitmap(src, new android.graphics.Rect(sx, sy, sx + Math.min(sw, src.getWidth()),
+        cv.drawBitmap(src, new Rect(sx, sy, sx + Math.min(sw, src.getWidth()),
                 sy + Math.min(sh, src.getHeight())), dst, pt);
         putRounded(key, out);
         return out;
     }
 
-    /** 现在缓存的头像/图标占了多少内存，用于设置里显示。 */
+    // ---------------------------------------------------------------- 统计 / 治理
+
     public static long cacheUsed() {
         long n = 0;
         for (String k : CACHE.snapshot().keySet()) {
@@ -119,7 +440,6 @@ public final class ImageLoader {
         return n;
     }
 
-    /** 圆形头像缓存占用。 */
     public static long roundedUsed() {
         long n = 0;
         for (String k : ROUNDED.snapshot().keySet()) {
@@ -129,7 +449,6 @@ public final class ImageLoader {
         return n;
     }
 
-    /** 原图缓存条数。 */
     public static int count() {
         return CACHE.size();
     }
@@ -138,7 +457,6 @@ public final class ImageLoader {
         return ROUNDED.size();
     }
 
-    /** 两块缓存合计（设置页摘要用）。 */
     public static long totalUsed() {
         return cacheUsed() + roundedUsed();
     }
@@ -146,53 +464,7 @@ public final class ImageLoader {
     public static void clearCache() {
         CACHE.evictAll();
         ROUNDED.evictAll();
-        LOADING.clear();
-    }
-
-    public static Bitmap cached(String url) {
-        return url == null ? null : CACHE.get(url);
-    }
-
-    public static void load(final String url, final Callback cb) {
-        load(url, DEFAULT_TARGET_PX, cb);
-    }
-
-    /** 指定解码长边：详情页大图可以传 320，列表缩略图传 128。 */
-    public static void load(final String url, final int targetPx, final Callback cb) {
-        if (url == null || url.isEmpty()) {
-            cb.onLoaded(null);
-            return;
-        }
-        Bitmap hit = CACHE.get(url);
-        if (hit != null) {
-            cb.onLoaded(hit);
-            return;
-        }
-        if (!LOADING.add(url)) return;
-        final int target = Math.max(64, targetPx);
-        POOL.execute(new Runnable() {
-            @Override
-            public void run() {
-                Bitmap bmp = null;
-                try {
-                    List<String> lines = Mirrors.candidates(url, true);
-                    for (String line : lines) {
-                        bmp = fetch(line, target);
-                        if (bmp != null) break;
-                    }
-                } catch (Exception ignored) {
-                }
-                LOADING.remove(url);
-                if (bmp != null) putBounded(url, bmp);
-                final Bitmap result = bmp;
-                MAIN.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        cb.onLoaded(result);
-                    }
-                });
-            }
-        });
+        WAITING.clear();
     }
 
     private static void putBounded(String key, Bitmap bmp) {
@@ -205,7 +477,6 @@ public final class ImageLoader {
         trimEntries(ROUNDED, ROUNDED_MAX_ENTRIES);
     }
 
-    /** LruCache 只按字节淘汰，这里再按条数兜一层：snapshot 是访问序（最旧在前）。 */
     private static void trimEntries(LruCache<String, Bitmap> cache, int max) {
         if (cache.size() <= max) return;
         Iterator<String> it = cache.snapshot().keySet().iterator();
@@ -215,15 +486,11 @@ public final class ImageLoader {
         }
     }
 
-    /**
-     * 系统内存压力回调：等级越高清得越狠。
-     * · ≥ RUNNING_LOW(10)：丢掉圆形派生缓存（可重建），原图缓存缩到 60%；
-     * · ≥ BACKGROUND(40)：两块全清（下次进页面会重新按需解码）。
-     */
     public static void trim(int level) {
         try {
             if (level >= 40) {
-                clearCache();
+                CACHE.evictAll();
+                ROUNDED.evictAll();
                 return;
             }
             if (level >= 10) {
@@ -231,48 +498,6 @@ public final class ImageLoader {
                 CACHE.trimToSize((int) (CACHE_BYTES / 2));
             }
         } catch (Throwable ignored) {
-        }
-    }
-
-    private static Bitmap fetch(String url, int targetPx) {
-        HttpURLConnection c = null;
-        InputStream in = null;
-        try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(10000);
-            c.setReadTimeout(12000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "XunLiu-Android/1.2");
-            if (c.getResponseCode() != 200) return null;
-            in = c.getInputStream();
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeStream(in, null, o);
-            if (in != null) in.close();
-            if (o.outWidth <= 0) return null;
-            // 按目标长边算 2 的幂采样：最终宽度仍 ≥ target，但不会远超（原逻辑固定 128，大图白占内存）
-            int sample = 1;
-            int longSide = Math.max(o.outWidth, o.outHeight);
-            while (longSide / (sample * 2) >= targetPx) sample *= 2;
-            BitmapFactory.Options o2 = new BitmapFactory.Options();
-            o2.inSampleSize = sample;
-            o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            c.disconnect();
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(10000);
-            c.setReadTimeout(12000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "XunLiu-Android/1.2");
-            in = c.getInputStream();
-            return BitmapFactory.decodeStream(in, null, o2);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            try {
-                if (in != null) in.close();
-            } catch (Exception ignored) {
-            }
-            if (c != null) c.disconnect();
         }
     }
 }

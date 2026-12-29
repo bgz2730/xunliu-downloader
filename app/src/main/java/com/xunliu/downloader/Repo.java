@@ -38,6 +38,11 @@ public class Repo {
     /** 是不是 fork 来的仓库。作者主页照实全列，只是给它打个标记，不再因为 fork 就不显示。 */
     public boolean fork = false;
     public String avatarUrl = "";
+    /**
+     * 主语言（Kotlin / Dart / C++ …），来自 GitHub 搜索结果的 language 字段。
+     * 卡片标签行照 GitApps 那样把它当一枚小胶囊显示；拿不到就空着，不猜。
+     */
+    public String lang = "";
 
     public static Repo of(String fullName, String desc) {
         Repo r = new Repo();
@@ -51,7 +56,8 @@ public class Repo {
         }
         r.desc = desc == null ? "" : desc;
         r.curated = true;
-        r.avatarUrl = r.owner.isEmpty() ? "" : ("https://github.com/" + r.owner + ".png?size=128");
+        // 直连 CDN：github.com/<owner>.png 会 302 到 avatars 域名，多一跳而且主站在国内常连不上
+        r.avatarUrl = r.owner.isEmpty() ? "" : ("https://avatars.githubusercontent.com/" + r.owner + "?s=96");
         return r;
     }
 

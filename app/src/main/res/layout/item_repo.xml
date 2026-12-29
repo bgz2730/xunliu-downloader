@@ -90,14 +90,58 @@
         android:includeFontPadding="false"
         android:lines="1"
         android:text="TeamNewPipe/NewPipe"
-        android:textColor="@color/ink_note"
+        android:textColor="@color/link"
         android:textSize="12sp" />
+
+    <!--
+      标签行：照 GitApps 卡片那排小胶囊（已安装 / 星标 / 下载量 / 最新版 / 语言）。
+      这些原来是拼在 meta 一行里的一段文字，读起来连成一片；拆成胶囊后一眼能挑出「装了没、多少人用」。
+      空的不显示，不占位。
+    -->
+    <LinearLayout
+        android:id="@+id/chips"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/meta"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="6dp"
+        android:layout_toEndOf="@id/tile"
+        android:layout_toStartOf="@id/action"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/cState"
+            style="@style/ChipTag"
+            android:textColor="@color/accent_dark" />
+
+        <TextView
+            android:id="@+id/cStar"
+            style="@style/ChipTag"
+            android:textColor="@color/ink_note" />
+
+        <TextView
+            android:id="@+id/cDl"
+            style="@style/ChipTag"
+            android:textColor="@color/ink_note" />
+
+        <TextView
+            android:id="@+id/cVer"
+            style="@style/ChipTag"
+            android:textColor="@color/accent_dark" />
+
+        <TextView
+            android:id="@+id/cLang"
+            style="@style/ChipTag"
+            android:textColor="@color/ink_note" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/catTag"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_below="@id/tile"
+        android:layout_below="@id/chips"
         android:layout_marginTop="7dp"
         android:paddingStart="7dp"
         android:paddingTop="2dp"

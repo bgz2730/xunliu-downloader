@@ -106,6 +106,82 @@ public final class SearchSheet {
             col.addView(sortScroll, at, slp);
         }
 
+        // ---------- 筛选（2.28.0）：语言 / 最少星　—— 直接翻成 GitHub qualifier，
+        // 本地打分只吃原始关键词，不把 `language:java` 当成词算分（照 GitApps「过滤与打分分离」）
+        final String[] extra = {""};
+        final android.widget.HorizontalScrollView filterScroll =
+                new android.widget.HorizontalScrollView(act);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout filterBar = new LinearLayout(act);
+        filterBar.setOrientation(LinearLayout.HORIZONTAL);
+        filterScroll.addView(filterBar);
+        final String[] langSel = {""};
+        final int[] starsSel = {0};
+        final TextView[] fLang = new TextView[1];
+        final TextView[] fStars = new TextView[1];
+        final Runnable paintFilters = new Runnable() {
+            @Override
+            public void run() {
+                if (fLang[0] != null) {
+                    fLang[0].setText("语言：" + (langSel[0].isEmpty() ? "不限" : langSel[0]));
+                    fLang[0].setBackground(Ui.chip(act, 999f));
+                }
+                if (fStars[0] != null) {
+                    fStars[0].setText("星标：" + (starsSel[0] <= 0 ? "不限" : "≥" + starsSel[0]));
+                    fStars[0].setBackground(Ui.chip(act, 999f));
+                }
+                StringBuilder sb = new StringBuilder();
+                if (!langSel[0].isEmpty()) sb.append(" language:").append(langSel[0]);
+                if (starsSel[0] > 0) sb.append(" stars:>=").append(starsSel[0]);
+                extra[0] = sb.toString().trim();
+            }
+        };
+        fLang[0] = platChip(act, "语言：不限");
+        fStars[0] = platChip(act, "星标：不限");
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+        flp.rightMargin = Ui.dp(act, 8);
+        filterBar.addView(fLang[0], flp);
+        filterBar.addView(fStars[0], new LinearLayout.LayoutParams(-2, -2));
+        fLang[0].setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final String[] langs = {"不限", "Java", "Kotlin", "Dart", "C++", "C", "Python",
+                        "Go", "Rust", "TypeScript", "JavaScript"};
+                MenuSheet.show(act, "语言", langs, new MenuSheet.Pick() {
+                    @Override
+                    public void onPick(int i) {
+                        langSel[0] = i == 0 ? "" : langs[i];
+                        paintFilters.run();
+                        if (!input.getText().toString().trim().isEmpty()) go.performClick();
+                    }
+                });
+            }
+        });
+        fStars[0].setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final String[] opts = {"不限", "≥ 50", "≥ 500", "≥ 5,000", "≥ 20,000"};
+                final int[] vals = {0, 50, 500, 5000, 20000};
+                MenuSheet.show(act, "星标下限", opts, new MenuSheet.Pick() {
+                    @Override
+                    public void onPick(int i) {
+                        starsSel[0] = vals[i];
+                        paintFilters.run();
+                        if (!input.getText().toString().trim().isEmpty()) go.performClick();
+                    }
+                });
+            }
+        });
+        paintFilters.run();
+        View filterCol = (View) list.getParent();
+        if (filterCol instanceof LinearLayout) {
+            LinearLayout col = (LinearLayout) filterCol;
+            int at = col.indexOfChild(list);
+            LinearLayout.LayoutParams flp2 = new LinearLayout.LayoutParams(-1, -2);
+            flp2.topMargin = Ui.dp(act, 6);
+            col.addView(filterScroll, at, flp2);
+        }
+
         final List<Repo> items = new ArrayList<>();
         list.setLayoutManager(new LinearLayoutManager(act));
         list.setItemAnimator(null);
@@ -188,6 +264,13 @@ public final class SearchSheet {
                     Tip.show(act, "先输入要搜的名字");
                     return;
                 }
+                // 2.28.0：粘的是链接就直接开那一页，不再拿整段 URL 去搜（以前搜出来是一片无关结果）
+                String linked = LinkParse.parse(q);
+                if (linked != null) {
+                    d.dismiss();
+                    RepoSheet.open(act, Repo.of(linked, ""), null);
+                    return;
+                }
                 // ui.click（INFO）：点了搜索按钮 / 键盘搜索键，记下关键词
                 com.xunliu.downloader.log.Track.click("SearchSheet", "搜索 " + q);
                 run[0].run();
@@ -256,7 +339,6 @@ public final class SearchSheet {
                 } catch (Throwable ignored) {
                 }
                 com.xunliu.downloader.log.Logx.i(com.xunliu.downloader.log.Logx.UX, "search.run", "搜索 " + q);
-                Auth.count(act, "search");   // 账号统计：搜索次数 +1
                 // flowId 一起传进去：请求跑在线程池里，ThreadLocal 的绑定带不过去，
                 // 这样 net.start / net.done 也能挂到这次搜索上（以前那 2 秒空窗就是没有这两条）
                 final GithubClient.Callback<List<Repo>> searchCb =
@@ -339,10 +421,12 @@ public final class SearchSheet {
                     }
                 };
                 // 二选一：一次搜索只打一个平台，结果里也只会有那一家的条目
+                // 筛选只作用于远程查询式；本地打分用原始词，避免把 qualifier 当关键词算分
+                final String qApi = extra[0].isEmpty() ? q : (q + " " + extra[0]);
                 if (ge) {
                     GiteeClient.search(q, flow.id, searchCb);
                 } else {
-                    GithubClient.search(q, flow.id, searchCb);
+                    GithubClient.search(qApi, flow.id, searchCb);
                 }
             }
         };
@@ -750,20 +834,14 @@ public final class SearchSheet {
     }
 
     /** 匹配度打分：名字越像关键词分越高，重名同名优先，星标只做同级排序。 */
+    /** 相关度：直接走 {@link SearchRank}（照 GitApps 的 fuzzyScore），和搜索接口那边的排序同一套口径。 */
     private static int score(Repo r, String kw) {
         if (r == null) return -1;
-        String name = r.name == null ? "" : r.name.toLowerCase(Locale.US);
-        String full = r.fullName == null ? "" : r.fullName.toLowerCase(Locale.US);
-        String desc = r.desc == null ? "" : r.desc.toLowerCase(Locale.US);
-        String topics = r.topics == null ? "" : r.topics.toLowerCase(Locale.US);
-        int s = 0;
-        if (name.equals(kw)) s += 1000;
-        else if (name.startsWith(kw)) s += 700;
-        else if (name.contains(kw)) s += 500;
-        if (full.contains(kw)) s += 200;
-        if (desc.contains(kw)) s += 120;
-        if (topics.contains(kw)) s += 80;
-        return s;
+        try {
+            return SearchRank.score(kw, r);
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     /** 小工具：直接给 RecyclerView 定高，避免弹窗被 50 条结果撑满屏。 */

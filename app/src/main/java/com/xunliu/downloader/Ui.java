@@ -28,7 +28,18 @@ public final class Ui {
         android.graphics.drawable.Drawable build();
     }
 
+    /** 当前是不是「液态玻璃」风格（GitApps 那种浅灰底 + 纯白卡）。 */
+    public static boolean isLiquid(Context c) {
+        try {
+            return "liquid".equals(Prefs.style(c));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static android.graphics.drawable.Drawable cached(Context c, String key, Builder b) {
+        // 风格切换会换掉同一批 Drawable 的填充色，key 必须带上风格标记，否则切完还是旧缓存
+        key = (isLiquid(c) ? "liq_" : "aur_") + key;
         android.graphics.drawable.Drawable.ConstantState cs = SHAPES.get(key);
         if (cs == null) {
             try {
@@ -219,8 +230,16 @@ public final class Ui {
             @Override
             public Drawable build() {
                 boolean dark = isDark(c);
-                // 轻玻璃：一层半透明白 + 1dp 白色高光边（HyperGO 风），仍只占一层，不堆 LayerDrawable
                 GradientDrawable g = new GradientDrawable();
+                if (isLiquid(c)) {
+                    // 液态玻璃：实心白 / 20dp / 1dp 浅灰边，靠留白撑层次（不叠多层、不发灰）
+                    g.setCornerRadius(dp(c, radiusDp >= 999f ? 999f
+                            : (radiusDp >= 18f ? 22f : radiusDp)));
+                    g.setColor(dark ? 0xFF171A20 : 0xFFFFFFFF);
+                    g.setStroke(dp(c, 1f), dark ? 0xFF2A2F38 : 0xFFEDEFF3);
+                    return g;
+                }
+                // 轻玻璃：一层半透明白 + 1dp 白色高光边（HyperGO 风），仍只占一层，不堆 LayerDrawable
                 g.setCornerRadius(dp(c, cardRadius(radiusDp)));
                 g.setColor(dark ? 0xCC1B2027 : 0xCCFFFFFF);
                 g.setStroke(dp(c, 1f), dark ? 0x33FFFFFF : 0x66FFFFFF);
@@ -246,11 +265,46 @@ public final class Ui {
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
+                if (isLiquid(c)) {
+                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边（GitApps 底部标签栏就是这个观感）
+                    g.setCornerRadius(dp(c, 30f));
+                    g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
+                    g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);
+                    return g;
+                }
                 g.setColor(isDark(c) ? 0xE81B2027 : 0xE8FFFFFF);
                 g.setStroke(dp(c, 1f), isDark(c) ? 0x22FFFFFF : 0x55FFFFFF);
                 return g;
             }
         });
+    }
+
+    /**
+     * 整页底：液态玻璃照 GitApps —— 近白浅灰（几乎纯色，只有极轻微的上下过渡），
+     * 不再有蓝绿光斑；极光风格仍用原来那张静态极光渐变。
+     */
+    // 2.28.0：页面背景按「风格 + 明暗」缓存一份。以前每次 getBackground 都 new 一个 GradientDrawable，
+    // 一启动就要建七八个（窗口底、rootView、设置页、关注页…），纯浪费。
+    private static android.graphics.drawable.Drawable BG_LIQ_LIGHT, BG_LIQ_DARK, BG_AURORA;
+
+    public static android.graphics.drawable.Drawable pageBg(Context c) {
+        try {
+            boolean dark = isDark(c);
+            if (!isLiquid(c)) {
+                if (BG_AURORA == null) BG_AURORA = c.getResources().getDrawable(R.drawable.bg_aurora_glass);
+                return BG_AURORA;
+            }
+            android.graphics.drawable.Drawable hit = dark ? BG_LIQ_DARK : BG_LIQ_LIGHT;
+            if (hit != null) return hit;
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    dark ? new int[]{0xFF12151A, 0xFF15191F}
+                            : new int[]{0xFFF7F8FA, 0xFFF3F5F8});
+            if (dark) BG_LIQ_DARK = g;
+            else BG_LIQ_LIGHT = g;
+            return g;
+        } catch (Throwable t) {
+            return new GradientDrawable();
+        }
     }
 
     /** 分组卡内的行分割线颜色。 */
@@ -345,6 +399,13 @@ public final class Ui {
 
     private static Drawable buildSheet(Context c, float radiusDp) {
         int rad = dp(c, radiusDp);
+        if (isLiquid(c)) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(rad);
+            g.setColor(isDark(c) ? 0xFF14171C : 0xFFFFFFFF);
+            g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE4E6EB);
+            return g;
+        }
         int base = Theme.windowBg(c);
         GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{bio(base, isDark(c) ? 250 : 252),
@@ -381,9 +442,15 @@ public final class Ui {
     }
 
     private static Drawable buildSubtle(Context c, float radiusDp) {
-        // 次级面（输入框、小按钮、未选 chip）：一层浅灰蓝，不加描边
         GradientDrawable body = new GradientDrawable();
         body.setCornerRadius(dp(c, radiusDp));
+        if (isLiquid(c)) {
+            // 液态玻璃：更实的白 + 一条极浅描边，压在灰底上才有「玻璃片」的边
+            body.setColor(isDark(c) ? 0xFF20242C : 0xF2FFFFFF);
+            body.setStroke(dp(c, 1f), isDark(c) ? 0xFF2C3139 : 0xFFEDEFF3);
+            return body;
+        }
+        // 次级面（输入框、小按钮、未选 chip）：一层浅灰蓝，不加描边
         body.setColor(isDark(c) ? 0xFF1B2027 : 0xB3FFFFFF);
         return body;
     }
@@ -471,7 +538,9 @@ public final class Ui {
         // 选中项：浅蓝圆角底（#EAF2FF），不再描一圈蓝边 —— 导航要「轻」，不要一块大玻璃
         GradientDrawable body = new GradientDrawable();
         body.setCornerRadius(dp(c, 26));
-        body.setColor(isDark(c) ? withAlpha(accent, 0x33) : 0xFFE4E7EC);
+        // 液态玻璃照参考稿：选中项是浅蓝胶囊 + 蓝字；极光版仍是中性灰（玻璃底上浅蓝会发脏）
+        body.setColor(isDark(c) ? withAlpha(accent, 0x33)
+                : (isLiquid(c) ? 0xFFE9F1FF : 0xFFE4E7EC));
         return body;
     }
 

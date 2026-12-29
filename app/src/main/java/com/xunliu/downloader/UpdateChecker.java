@@ -39,6 +39,11 @@ public final class UpdateChecker {
         public String apkName = "";   // 选中的 APK 资产文件名
         /** true = versionCode 来自 Release 正文的 "versionCode: N"（比 tag 折算法可信）。 */
         public boolean codeFromBody = false;
+        /**
+         * true = 这次更新是强制的：弹窗不可关闭、没有「稍后」、勾不了「忽略本次更新」。
+         * 来源是 Release 正文里的标记行（force=1 / force:true）或「强制更新」这四个字。
+         */
+        public boolean force = false;
     }
 
     public interface Callback {
@@ -233,6 +238,7 @@ public final class UpdateChecker {
             info.versionCode = vcInBody;
             info.codeFromBody = true;
         }
+        info.force = forceIn(body);      // 强制更新标记（Release 正文里写）
         info.htmlUrl = html;
         info.apkName = apkName;
         if (apkSize > 0) info.size = apkSize;
@@ -252,6 +258,18 @@ public final class UpdateChecker {
         return info;
     }
 
+    /**
+     * Release 正文里写了强制更新标记就认：独立一行 {@code force=1} / {@code force: true}，
+     * 或者正文任意位置出现「强制更新」四个字。都没有就是普通更新。
+     */
+    private static boolean forceIn(String body) {
+        if (body == null || body.isEmpty()) return false;
+        if (body.contains("强制更新")) return true;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?i)\\bforce\\s*[:=：]\\s*(1|true|yes|on)").matcher(body);
+        return m.find();
+    }
+
     /** 从 Release 正文里找 "versionCode: 123"（也认 version_code / VC / 全角冒号）。找不到返回 0。 */
     private static int versionCodeIn(String body) {
         if (body == null || body.isEmpty()) return 0;
@@ -268,6 +286,7 @@ public final class UpdateChecker {
         JSONObject o = new JSONObject(body);
         Info info = new Info();
         info.versionCode = o.optInt("versionCode", 0);
+        info.force = o.optBoolean("force", false);
         info.versionName = o.optString("versionName");
         info.url = o.optString("url");
         info.note = o.optString("note");

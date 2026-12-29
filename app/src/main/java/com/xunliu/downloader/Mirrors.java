@@ -33,18 +33,42 @@ public final class Mirrors {
 
     /** 中转前缀，后面直接拼原始 github 地址。列表按「国内实测可用率」排的，运行时还会再测一遍。 */
     private static final String[] PREFIX = {
-            "https://gh-proxy.com/",
-            "https://ghproxy.net/",
-            "https://hk.gh-proxy.com/",
+            // 2.26.0：线路池照参考软件（GitApps v1.6.3）默认开启的那批反代对齐，再按本机实测排序。
+            // 它下载快的核心不是单个站点神秘，而是「一大把公益反代同时参选、谁快用谁」——
+            // 单条线路时快时慢，池子够大时总能挑到当下最快的那条。
+            "https://edgeone.gh-proxy.org/",
             "https://gh-proxy.org/",
+            "https://hk.gh-proxy.org/",
+            "https://cdn.gh-proxy.org/",
+            "https://gh-proxy.com/",
+            "https://hk.gh-proxy.com/",
+            "https://ghproxy.net/",
             "https://ghproxy.imciel.com/",
             "https://cdn.gh-proxy.com/",
+            "https://ghfast.top/",
+            "https://gh.llkk.cc/",
             "https://ghproxy.cfd/",
             "https://gitproxy.click/",
             "https://ghproxy.link/",
-            "https://gh.llkk.cc/",
             "https://github.moeyy.xyz/",
-            "https://ghfast.top/"
+            "https://gh-proxy.net/",
+            "https://ghproxy.cn/",
+            "https://gh-proxy.cn/",
+            "https://ghproxy.cc/",
+            "https://ghp.ci/",
+            "https://gh.ddlc.top/",
+            "https://gh.noki.icu/",
+            "https://gh.idayer.com/",
+            "https://ghgo.de5.net/",
+            "https://gh.api.99988866.xyz/",
+            "https://ghproxy.vip/",
+            "https://gh.meali.top/",
+            "https://gh.jasonzeng.dev/",
+            "https://gh.h233.eu.org/",
+            "https://gh.b52m.cn/",
+            "https://dl.ghpig.top/",
+            "https://gh.monlor.com/",
+            "https://fastgit.cc/"
     };
 
     /**
@@ -90,6 +114,47 @@ public final class Mirrors {
             "fastly.jsdelivr.net",
             "gcore.jsdelivr.net"
     };
+
+    /**
+     * 域名替换型整站镜像（2.23.6）。
+     *
+     * 和 PREFIX 的区别：PREFIX 是 gh-proxy 风格的「前缀 + 完整原始 URL」
+     * （https://gh-proxy.com/https://github.com/...），这些是**整站镜像**，
+     * 用法是直接把 github.com 换成镜像域名（https://kkgithub.com/owner/repo/...）。
+     * 两者混用会 404，所以单独一张表、单独拼地址。
+     *
+     * 都是公益站点，随时可能失效/限流：放在前缀中转之后、直连之前，
+     * 让 fastPick 的实测速度决定顺序，死了会被 markBad 拉黑，不拖主链路。
+     */
+    private static final String[][] DOMAIN_MIRROR = {
+            {"https://github.com/", "https://kkgithub.com/"},
+            {"https://raw.githubusercontent.com/", "https://raw.kkgithub.com/"},
+            {"https://github.com/", "https://bgithub.xyz/"},
+            {"https://github.com/", "https://githubfast.com/"},
+            {"https://github.com/", "https://hub.fastgit.xyz/"}
+    };
+
+    /**
+     * 地址里带凭据（Gitee 的 zipball 把 access_token 拼在 URL 上）——这种地址
+     * 绝不能交给任何第三方中转或镜像：token 在 query 里，代理原样就能拿到。
+     */
+    static boolean hasSecret(String url) {
+        if (url == null) return false;
+        String u = url.toLowerCase(Locale.US);
+        return u.contains("access_token=") || u.contains("private_token=") || u.contains("token=");
+    }
+
+    /** 这条原始地址能改写成哪些整站镜像地址（没有可替换的域名就返回空）。 */
+    static List<String> domainMirrors(String url) {
+        List<String> out = new ArrayList<>();
+        if (url == null || url.isEmpty()) return out;
+        for (String[] m : DOMAIN_MIRROR) {
+            if (!url.startsWith(m[0])) continue;
+            String u = m[1] + url.substring(m[0].length());
+            if (!u.equals(url) && !out.contains(u)) out.add(u);
+        }
+        return out;
+    }
 
     private static final java.util.regex.Pattern REL = java.util.regex.Pattern.compile(
             "^https?://github\\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(.+)$");
@@ -172,6 +237,11 @@ public final class Mirrors {
         for (String p : HOST) {
             if (url.startsWith(p)) return true;
         }
+        // 整站镜像域名（kkgithub / bgithub / githubfast / hub.fastgit）已经算走过镜像，
+        // 不能再拿它去拼 gh-proxy 前缀（会拼成 gh-proxy.com/https://kkgithub.com/... 这种两层套娃）
+        for (String[] m : DOMAIN_MIRROR) {
+            if (url.startsWith(m[1])) return true;
+        }
         return false;
     }
 
@@ -230,6 +300,10 @@ public final class Mirrors {
                 return "https://raw.githubusercontent.com/" + left.substring(0, s1) + "/"
                         + left.substring(s1 + 1) + "/" + tail.substring(0, s2) + "/" + tail.substring(s2 + 1);
             }
+            // ③ 整站镜像（2.23.6）：kkgithub / bgithub / githubfast / hub.fastgit → 原始域名
+            for (String[] m : DOMAIN_MIRROR) {
+                if (low.startsWith(m[1])) return m[0] + u.substring(m[1].length());
+            }
         } catch (Throwable ignored) {
         }
         return u;
@@ -271,6 +345,12 @@ public final class Mirrors {
     public static List<String> candidates(Context ctx, String url, boolean mirror) {
         List<String> out = new ArrayList<>();
         if (url == null || url.trim().isEmpty()) return out;
+        // 2.23.6：URL 里带 access_token（Gitee zipball）的地址绝不进候选池 ——
+        // 中转/镜像都能原样看到 query，等于把 token 送出去。只有直连这一条。
+        if (hasSecret(url)) {
+            out.add(url);
+            return out;
+        }
         if (alreadyProxied(url)) {
             out.add(url);
             return out;
@@ -295,6 +375,13 @@ public final class Mirrors {
         }
         // ② 公共中转前缀
         for (String p : order) out.add(p + url);
+        // ②.5 域名替换型整站镜像（2.23.6）：只有 Release 附件能保证路径对得上，
+        //     archive/raw 也可以（镜像站同样同步仓库）。死掉会被 fastPick 测速淘汰 + markBad 拉黑。
+        if (rel) {
+            for (String d : domainMirrors(url)) {
+                if (supportsRelease(d) && !isBad(ctx, d)) out.add(d);
+            }
+        }
         // ③ 直连兜底
         out.add(url);
         return out;
@@ -309,6 +396,11 @@ public final class Mirrors {
         return def;
     }
 
+    /** 当前前缀顺序的只读副本：图片加载要拿前两个当兜底，不能每次都只试第一个。 */
+    public static List<String> prefixes() {
+        return new ArrayList<>(order());
+    }
+
     /** 首选镜像前缀（没有测速结果时用来兜底拼地址）。 */
     public static String firstPrefix() {
         List<String> o = order();
@@ -316,7 +408,8 @@ public final class Mirrors {
     }
 
     public static int mirrorCount() {
-        return PREFIX.length + HOST.length;
+        // 2.23.6：加上域名替换型整站镜像（kkgithub / bgithub / githubfast / hub.fastgit…）
+        return PREFIX.length + HOST.length + DOMAIN_MIRROR.length;
     }
 
     /** 判断某条线路用的是哪个前缀（直连返回空串）。 */

@@ -153,7 +153,6 @@ public final class RepoSheet {
         // 后面取版本、算安装状态、面板出来都用同一个 id，方便按一次点击串日志。
         // 本机浏览次数 +1（只统计真正点开面板的，作者页/搜索页/关注页点开都算一次）
         Views.hit(act, repo.host() + "/" + repo.fullName);
-        Auth.count(act, "browse");   // 账号统计：打开资源详情 +1（跟「浏览次数」同口径）
         final com.xunliu.downloader.log.Trace.Flow flow =
                 com.xunliu.downloader.log.Trace.begin("打开 " + repo.fullName);
         final Ph ph = new Ph();   // 各阶段耗时（index / network / detect / notes）
@@ -438,6 +437,81 @@ public final class RepoSheet {
             chipView.setLayoutParams(clp);
             chips.addView(chipView);
         }
+        // 2.26.0：星标/下载量/最新版没拿到就登记补齐；回来把星标胶囊补到最前面（不整页重开）
+        if (repo.stars <= 0 || repo.downloads < 0) {
+            final String subBase = repo.fullName + " · " + rels.size() + " 个版本"
+                    + (seen.isEmpty() ? "" : " · " + seen);
+            RepoStats.ensure(act, repo, new Runnable() {
+                @Override
+                public void run() {
+                    if (repo.stars <= 0 && repo.downloads < 0) return;
+                    try {
+                        TextView s2 = d.findViewById(R.id.subtitle);
+                        if (s2 != null && s2.getText().toString().indexOf('★') < 0) {
+                            s2.setText(subBase + (repo.stars > 0 ? " · ★ " + Fmt.count(repo.stars) : ""));
+                        }
+                        if (repo.stars > 0 && chips.getChildCount() > 0) {
+                            TextView first = (TextView) chips.getChildAt(0);
+                            if (first.getText().toString().startsWith("★")) return;
+                            TextView cv = new TextView(act);
+                            cv.setText("★ " + Fmt.count(repo.stars));
+                            cv.setTextSize(10f);
+                            cv.setTextColor(Ui.textSecondary(act));
+                            cv.setBackground(Ui.chip(act, 11f));
+                            int pdx = Ui.dp(act, 9);
+                            cv.setPadding(pdx, Ui.dp(act, 4), pdx, Ui.dp(act, 4));
+                            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT);
+                            lp2.rightMargin = Ui.dp(act, 6);
+                            cv.setLayoutParams(lp2);
+                            chips.addView(cv, 0);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+        // ---------- 翻译：走 GitApps 那条免费引擎链（必应国内 → 有道 → Google → MyMemory），
+        // 只在最新版说明不是中文时才出现；点了弹一层译文，不改页面里正在显示的原文
+        if (!rels.isEmpty() && !TextUtils.isEmpty(rels.get(0).body)) {
+            final String trSrc = rels.get(0).body;
+            TextView trChip = new TextView(act);
+            trChip.setText("🌐 翻译说明");
+            trChip.setTextSize(10f);
+            trChip.setTextColor(Ui.textSecondary(act));
+            trChip.setBackground(Ui.chip(act, 11f));
+            trChip.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.rightMargin = Ui.dp(act, 6);
+            trChip.setLayoutParams(tlp);
+            trChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    java.util.List<String> ls = Notes.summaryLines(trSrc, 40);
+                    final String src = TextUtils.join("\n", ls);
+                    if (TextUtils.isEmpty(src) || Tr.isChinese(src)) {
+                        toast(act, "这条说明本来就是中文");
+                        return;
+                    }
+                    toast(act, "正在翻译…");
+                    Tr.translateAsync(act, src, new Tr.One() {
+                        @Override
+                        public void onText(String zh, String engine) {
+                            if (TextUtils.isEmpty(zh)) {
+                                toast(act, "这次没翻成，稍后再试");
+                                return;
+                            }
+                            MenuSheet.text(act,
+                                    "中文译文" + (TextUtils.isEmpty(engine) ? "" : " · " + engine), zh);
+                        }
+                    });
+                }
+            });
+            chips.addView(trChip);
+        }
+
         final boolean hasChips = chips.getChildCount() > 0;
         if (hasChips && sub.getParent() instanceof ViewGroup) {
             ViewGroup sp = (ViewGroup) sub.getParent();
@@ -561,7 +635,16 @@ public final class RepoSheet {
                 if (now) {
                     Tip.show(act, "已关注 " + repo.name + "（" + picked[0] + "），发新版会提醒你");
                     d.dismiss();
-                    act.startActivity(new Intent(act, FollowActivity.class));
+                    // 2.25.1：不再跳那个独立「我的关注」页面（和关注面板是两套界面，看着像串页），
+                    // 就地把当前页切到「关注」面板，刚关注的那条立刻能在列表里看到。
+                    if (act instanceof MainActivity) {
+                        ((MainActivity) act).openFollowTab();
+                    } else {
+                        Intent go = new Intent(act, MainActivity.class);
+                        go.putExtra("tab_follow", true);
+                        go.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        act.startActivity(go);
+                    }
                 } else {
                     Tip.show(act, "已取消关注");
                 }
@@ -782,12 +865,42 @@ public final class RepoSheet {
                     if (otherKind.equals(sorted.get(k).kind())) sorted.remove(k);
                 }
             }
+            // 2.23.6：作者只在 release 里传了 APK、没传源码时，直接挂上 GitHub 为该 tag 自动生成的源码归档。
+            // 这段从「第一次排序之后」挪到「排序之前」：以前是排完再 add 再排第二遍，
+            // 第二遍只按类型排，会把「关注系统的包优先」和下面的架构优先一起打散。
+            if (!hasSource(rel) && !TextUtils.isEmpty(rel.tag)) {
+                Asset src = new Asset();
+                src.generatedSource = true;
+                src.name = repo.name + "-" + rel.tag + "-source.zip";
+                src.url = "https://github.com/" + repo.fullName + "/archive/refs/tags/"
+                        + rel.tag + ".zip";
+                src.tag = rel.tag;
+                src.size = 0;
+                sorted.add(src);
+            }
+            // 2.23.6：架构权重**排序前算一次**，Comparator 里只查表。
+            // 在 Comparator 里做正则/IO 是 2.16.x「点一下角标卡半秒」的老坑，这里不重犯。
+            final java.util.Map<Asset, Integer> abiRank = new java.util.IdentityHashMap<>();
+            final java.util.Map<Asset, String> abiText = new java.util.IdentityHashMap<>();
+            for (Asset a : sorted) {
+                boolean inst = "APK".equals(a.kind()) || "IPA".equals(a.kind());
+                abiRank.put(a, inst ? a.abiRank() : 3);
+                abiText.put(a, inst ? a.abiNote() : "");
+            }
             java.util.Collections.sort(sorted, new java.util.Comparator<Asset>() {
                 @Override
                 public int compare(Asset x, Asset y) {
                     int px = prefRank(x), py = prefRank(y);
                     if (px != py) return px - py;
+                    // 本机架构命中排前面：0 主架构 / 1 兼容 / 2 不符 / 3 与架构无关
+                    int ax = rankOf(x), ay = rankOf(y);
+                    if (ax != ay) return ax - ay;
                     return x.rank() - y.rank();
+                }
+
+                private int rankOf(Asset a) {
+                    Integer v = abiRank.get(a);
+                    return v == null ? 3 : v;
                 }
 
                 /** 关注 IPA 就把 IPA 顶到最前，关注 APK 就 APK 最前。 */
@@ -803,24 +916,6 @@ public final class RepoSheet {
                     return 2;
                 }
             });
-            // 作者只在 release 里传了 APK、没传源码时，直接挂上 GitHub 为该 tag 自动生成的源码归档，
-            // 保证每个版本都能拿到「这一版对应的源码」
-            if (!hasSource(rel) && !TextUtils.isEmpty(rel.tag)) {
-                Asset src = new Asset();
-                src.generatedSource = true;
-                src.name = repo.name + "-" + rel.tag + "-source.zip";
-                src.url = "https://github.com/" + repo.fullName + "/archive/refs/tags/"
-                        + rel.tag + ".zip";
-                src.tag = rel.tag;
-                src.size = 0;
-                sorted.add(src);
-                java.util.Collections.sort(sorted, new java.util.Comparator<Asset>() {
-                    @Override
-                    public int compare(Asset x, Asset y) {
-                        return x.rank() - y.rank();
-                    }
-                });
-            }
 
             String lastGroup = null;
             for (final Asset a : sorted) {
@@ -846,6 +941,8 @@ public final class RepoSheet {
                 boolean source = "源码".equals(kind);
                 String goText = installable ? "下载" : (source ? "源码" : "获取");
                 final String baseMeta = kind + " · " + sizeText + (a.tag.isEmpty() ? "" : " · " + a.tag);
+                // 2.23.6：架构标记（只对写了架构的安装包有值），排序前已算好，这里只查表
+                final String abiMark = abiText.containsKey(a) ? abiText.get(a) : "";
                 final TextView amFinal = am;
                 final Asset aFinal = a;
                 Runnable fillMeta = new Runnable() {
@@ -867,7 +964,7 @@ public final class RepoSheet {
                             } catch (Throwable ignored) {
                             }
                         }
-                        amFinal.setText(baseMeta + extra);
+                        amFinal.setText(baseMeta + abiMark + extra);
                     }
                 };
                 fillMeta.run();

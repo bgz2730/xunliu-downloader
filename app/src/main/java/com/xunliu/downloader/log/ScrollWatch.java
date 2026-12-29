@@ -59,6 +59,38 @@ public final class ScrollWatch {
         }
     }
 
+    /**
+     * 给普通滚动容器（ScrollView / LinearLayout 容器）挂上。
+     *
+     * <p>首页列表 2.24.2 起改成「ScrollView 里直接堆行 View」，没有 RecyclerView 的滚动回调了，
+     * 但滚动掉帧统计要保留：用 ViewTreeObserver 的 scroll 回调算距离，停手 220ms 收尾。
+     */
+    public static void attach(final android.view.View v, final String pageName) {
+        if (v == null) return;
+        try {
+            final int[] lastY = {v.getScrollY()};
+            final Runnable stopTask = new Runnable() {
+                @Override
+                public void run() {
+                    stop();
+                }
+            };
+            v.getViewTreeObserver().addOnScrollChangedListener(
+                    new android.view.ViewTreeObserver.OnScrollChangedListener() {
+                        @Override
+                        public void onScrollChanged() {
+                            int y = v.getScrollY();
+                            if (!scrolling) begin(pageName);
+                            distance += Math.abs(y - lastY[0]);
+                            lastY[0] = y;
+                            v.removeCallbacks(stopTask);
+                            v.postDelayed(stopTask, 220);
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void begin(String pageName) {
         page = pageName == null ? "" : pageName;
         scrolling = true;

@@ -42,7 +42,6 @@ public class BotActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!Auth.gate(this)) return;
         setContentView(R.layout.activity_bot);
         Backdrop.install(this);
         msgList = findViewById(R.id.msgList);

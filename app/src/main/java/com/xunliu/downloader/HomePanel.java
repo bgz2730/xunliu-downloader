@@ -38,15 +38,15 @@ public final class HomePanel {
     private View msgPane;
     private View ghPane;
     private GithubPane gh;
-    private LinearLayout followList;
-    private LinearLayout followChips;
-    private TextView followSummary;
+    /** 「我的关注」页：直接用 activity_follow 那套界面（FollowPage），不再手写第二套。 */
+    private FollowPage followPage;
+    private boolean followStarted;
     private LinearLayout msgList;
     private TextView msgSummary;
     private LinearLayout msgChips;
     private String msgFilter = "";
-    private android.widget.ScrollView followScroll, msgScroll;
-    private String followSig = "", msgSig = "", followDataSig = "";
+    private android.widget.ScrollView msgScroll;
+    private String msgSig = "";
     private int tab = TAB_STORE;
 
     public HomePanel(Activity act, FrameLayout root, View navBar) {
@@ -63,10 +63,10 @@ public final class HomePanel {
         // 面板要挡住下面的首页内容，用接近实的底色（留一点透明让光晕透上来）
         // 必须完全不透明：之前 97% 透明，首页的时间卡会从底下透上来，看着像「时间残留」
         // 2.19.0：关注/消息面板不再是「纯白/淡灰底」，直接铺首页同一张极光（opaque，仍能挡住底下的商店内容）
-        host.setBackgroundResource(R.drawable.bg_aurora_glass);
+        host.setBackground(Ui.pageBg(act));
         host.setPadding(0, statusBar() + Ui.dp(act, 16), 0, 0);
-        followPane = buildPanel(true);
-        msgPane = buildPanel(false);
+        followPane = buildFollowPane();
+        msgPane = buildMsgPanel();
         msgPane.setVisibility(View.GONE);
         ghPane = buildGh();
         ghPane.setVisibility(View.GONE);
@@ -101,7 +101,16 @@ public final class HomePanel {
         }
     }
 
-    private View buildPanel(final boolean follow) {
+    /** 关注面板 = activity_follow.xml 整页（逻辑全在 FollowPage，面板这层不画任何东西）。 */
+    private View buildFollowPane() {
+        FrameLayout wrap = new FrameLayout(act);
+        wrap.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        followPage = new FollowPage(act, wrap);
+        return wrap;
+    }
+
+    private View buildMsgPanel() {
         FrameLayout wrap = new FrameLayout(act);
         wrap.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -111,13 +120,13 @@ public final class HomePanel {
         sc.setClipToPadding(false);
         sc.setVerticalScrollBarEnabled(false);
         wrap.addView(sc, new FrameLayout.LayoutParams(-1, -1));
-        if (follow) followScroll = sc; else msgScroll = sc;
+        msgScroll = sc;
 
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
         // 底部 130dp + 系统导航栏高度，最后一条不会被悬浮导航胶囊/搜索圆钮压住
         col.setPadding(Ui.dp(act, 20), Ui.dp(act, 8), Ui.dp(act, 20),
-                Ui.dp(act, follow ? 130 : 140) + navInset(act));
+                Ui.dp(act, 140) + navInset(act));
         sc.addView(col, new android.widget.ScrollView.LayoutParams(-1, -2));
 
         LinearLayout head = new LinearLayout(act);
@@ -126,7 +135,7 @@ public final class HomePanel {
         col.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         TextView title = new TextView(act);
-        title.setText(follow ? "我的关注" : "消息");
+        title.setText("消息");
         title.setTextSize(26f);   // 26sp Bold #142634
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
@@ -134,7 +143,7 @@ public final class HomePanel {
         head.addView(title);
 
         TextView check = new TextView(act);
-        check.setText(follow ? "检查更新" : "检查");
+        check.setText("检查");
         check.setTextSize(13f);
         check.setTextColor(Ui.col(act, R.color.accent_dark));
         check.setGravity(Gravity.CENTER);
@@ -166,7 +175,7 @@ public final class HomePanel {
         });
         head.addView(check, new LinearLayout.LayoutParams(-2, Ui.dp(act, 34)));   // 胶囊固定 34dp 高
 
-        if (!follow) {
+        {
             // 与「检查」同高同底：13sp Bold、34dp、同一张半透明白玻璃胶囊，只是文字色是深灰
             TextView clear = new TextView(act);
             clear.setText("清空");
@@ -218,29 +227,12 @@ public final class HomePanel {
 
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
-        if (follow) {
-            // 一张大玻璃卡：#CCFFFFFF / 24dp / 1dp #66FFFFFF 边，卡内 4dp 18dp，行透明 + 卡内细线
-            list.setBackgroundResource(R.drawable.bg_glass_card);
-            list.setPadding(Ui.dp(act, 18), Ui.dp(act, 8), Ui.dp(act, 18), Ui.dp(act, 8));
-            list.setElevation(Ui.dp(act, 4));
-            list.setClipToPadding(false);
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
-            llp.topMargin = Ui.dp(act, 14);        // chips → 列表卡 14dp
-            list.setLayoutParams(llp);
-        } else {
-            list.setPadding(0, Ui.dp(act, 10), 0, 0);
-        }
+        list.setPadding(0, Ui.dp(act, 10), 0, 0);
         col.addView(list);
 
-        if (follow) {
-            followSummary = sum;
-            followList = list;
-            followChips = chips;
-        } else {
-            msgSummary = sum;
-            msgList = list;
-            msgChips = chips;
-        }
+        msgSummary = sum;
+        msgList = list;
+        msgChips = chips;
         return wrap;
     }
 
@@ -262,6 +254,11 @@ public final class HomePanel {
         // 总 220ms、FastOutSlowIn。以前是直接 setVisibility 硬切，看起来像「闪一下」。
         View prevPane = paneOf(prev);
         View nextPane = paneOf(which);
+        // 关注页第一次打开当场画（淡入时不能是空白），之后交给 deferRebuild 在动画结束后刷
+        if (which == TAB_FOLLOW && followPage != null && !followStarted) {
+            followStarted = true;
+            followPage.onShow();
+        }
         // 2.16.1：要切进去的面板如果还没建过，先把内容建好，再启动淡入。
         // 以前是「先 fadeThrough 再 rebuild」，rebuild 的 30~50ms（全量检测 + 排序）正好落在动画第一帧，
         // 日志里就是 render.thread 的 max_ms:48 和 anim.end 的 frames:24/29。
@@ -333,7 +330,7 @@ public final class HomePanel {
             public void run() {
                 pendingBuild = null;
                 if (tab != which) return;   // 期间又切走了：这次不用建
-                if (which == TAB_FOLLOW) refreshIfChanged();   // 数据没变就什么都不做（不白跑检测/排序）
+                if (which == TAB_FOLLOW && followPage != null) followPage.onShow();
                 else rebuild();
             }
         };
@@ -350,6 +347,7 @@ public final class HomePanel {
 
     public void close() {
         tab = TAB_STORE;
+        if (followPage != null) followPage.onHide();
         if (host.getVisibility() == View.VISIBLE) {
             // 收起用 Fade Through 的反向：整层 alpha 1→0 + scale 1→0.98，220ms（不再用 160ms 的硬淡出）
             Motion.fadeThrough(host, null, Motion.D_EXIT, "tab");
@@ -363,23 +361,17 @@ public final class HomePanel {
     }
 
     public void rebuild() {
-        if (tab == TAB_FOLLOW) buildFollow();
-        else if (tab == TAB_MSG) buildMsg();
+        if (tab == TAB_FOLLOW) {
+            if (followPage != null) followPage.onShow();
+        } else if (tab == TAB_MSG) {
+            buildMsg();
+        }
     }
 
     /**
      * 只比「关注数据本身」的签名（不跑 Detect、不排序），用来判断值不值得重建列表。
      * 角标刷新、15 秒轮询都会调 refreshIfChanged()，数据没变就什么都不做。
      */
-    private String dataSignature(List<Follows.Item> items) {
-        StringBuilder sb = new StringBuilder(items.size() + "|");
-        for (Follows.Item it : items) {
-            sb.append(it.full).append(':').append(it.tag).append(':')
-                    .append(it.kind).append(':').append(it.latestTag).append(';');
-        }
-        return sb.toString();
-    }
-
     /**
      * 轻量刷新：数据没变就直接返回（不检测、不排序、不动视图）。
      * 以前角标每更新一次就 panel.rebuild() → buildFollow() → 全量检测 + 排序，
@@ -388,21 +380,10 @@ public final class HomePanel {
     public void refreshIfChanged() {
         if (!isOpen()) return;
         if (tab == TAB_FOLLOW) {
-            String now = dataSignature(Follows.all(act));
-            if (!now.equals(followDataSig)) buildFollow();
+            if (followPage != null) followPage.rebuild();   // 页内自带签名比对，数据没变不会重画
         } else if (tab == TAB_MSG) {
             buildMsg();
         }
-    }
-
-    private String followSignature(List<FRow> rows) {
-        StringBuilder sb = new StringBuilder(rows.size() + "|");
-        for (FRow row : rows) {
-            Follows.Item it = row.it;
-            sb.append(it.full).append(':').append(it.tag).append(':')
-                    .append(it.kind).append(':').append(it.latestTag).append(';');
-        }
-        return sb.toString();
     }
 
     /** GitHub：同样是页内一层，功能跟官方那个「我的」对齐（看账号、管令牌、翻仓库）。 */
@@ -476,148 +457,6 @@ public final class HomePanel {
         return wrap;
     }
 
-    // ---------------------------------------------------------------- 关注
-
-    private void buildFollowChips(LinearLayout chips) {
-        chips.removeAllViews();
-        String[] kinds = {"全部", "APK", "IPA"};
-        for (final String k : kinds) {
-            TextView c = new TextView(act);
-            c.setText(k);
-            c.setTextSize(12f);
-            c.setGravity(Gravity.CENTER);
-            c.setMinHeight(Ui.dp(act, 32));
-            c.setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7));
-            boolean on = k.equals(followKind);
-            // 选中 #3B7BF6 白字；未选 #A8FFFFFF 半透明白 + #31465A 文字；999dp
-            c.setBackground(on ? Ui.solid(act, 999f, 0xFF3B7BF6) : Ui.solid(act, 999f, 0xA8FFFFFF));
-            c.setTextColor(on ? Color.WHITE : 0xFF31465A);
-            if (on) c.getPaint().setFakeBoldText(true);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = Ui.dp(act, 7);
-            c.setLayoutParams(lp);
-            c.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    followKind = k;
-                    buildFollow();
-                }
-            });
-            chips.addView(c);
-        }
-    }
-
-    private String followKind = "全部";
-
-    /**
-     * 关注列表的一行：把「是否可更新 / 检测结果」在排序之前算一次并缓存。
-     *
-     * 以前 Comparator 里直接调 canUp() → Detect.of()，一次排序要比 O(n log n) 次，
-     * 每次都走 getPackageInfo（IPC）和 norm（正则编译），日志里出现 661/687ms 的单条消息。
-     * 现在排序只比字段。
-     */
-    private static final class FRow {
-        final Follows.Item it;
-        final boolean ios;
-        final Detect.Result det;
-        final boolean up;
-
-        FRow(Follows.Item it, boolean ios, Detect.Result det, boolean up) {
-            this.it = it;
-            this.ios = ios;
-            this.det = det;
-            this.up = up;
-        }
-    }
-
-    private void buildFollow() {
-        buildFollowChips(followChips);
-        List<Follows.Item> items = new ArrayList<>(Follows.all(act));
-        boolean hideIns = Prefs.followHideInstalled(act);
-        followDataSig = dataSignature(items);
-        List<FRow> rows = new ArrayList<>();
-        int ins = 0, upd = 0;
-        // ① 先逐项检测一次（每项只一次 IPC/匹配），结果留在 row 里
-        for (Follows.Item it : items) {
-            if (!"全部".equals(followKind) && !followKindOf(it).equals(followKind)) continue;
-            boolean ios = "IPA".equals(followKindOf(it));
-            String remote = Ver.strip(it.remote());
-            Detect.Result det = ios ? null : Detect.of(act, it.repo(), it, remote);
-            if (hideIns && !ios && det != null && det.exists()) continue;
-            boolean up = ios
-                    ? (!TextUtils.isEmpty(remote) && !TextUtils.isEmpty(it.tag) && Ver.cmp(remote, it.tag) > 0)
-                    : (det != null && det.exists() && !TextUtils.isEmpty(remote) && Ver.cmp(remote, det.ver) > 0);
-            if (up) upd++;
-            else if (det != null && det.exists()) ins++;
-            rows.add(new FRow(it, ios, det, up));
-        }
-        // ② 排序只比字段，不再调用 canUp/Detect
-        if (Prefs.followFirstUpdate(act)) {
-            java.util.Collections.sort(rows, new java.util.Comparator<FRow>() {
-                @Override
-                public int compare(FRow a, FRow b) {
-                    if (a.up != b.up) return a.up ? -1 : 1;
-                    return Long.compare(b.it.ts, a.it.ts);
-                }
-            });
-        }
-        if (rows.isEmpty()) {
-            followSummary.setText("还没有关注资源 · 在资源详情里点「关注」即可");
-            return;
-        }
-        // 先比内容再重建：以前是先清空再比签名，getChildCount() 永远是 0，
-        // 每 15 秒轮询都整页重建一次，开着「界面动效」就一直在跳。
-        String sig = followSignature(rows);
-        if (sig.equals(followSig) && followList.getChildCount() > 0) {
-            followSummary.setText(followHead(rows.size(), upd));
-            return;
-        }
-        boolean firstPaint = followSig.isEmpty();
-        followSig = sig;
-        int keep = followScroll == null ? 0 : followScroll.getScrollY();
-        followList.removeAllViews();
-        followSummary.setText(followHead(rows.size(), upd));
-        int i = 0;
-        for (FRow r : rows) {
-            View v = followRow(r);
-            // 只有第一次铺列表播进场；之后内容变了直接换，不加动画，避免「一直在动」
-            if (firstPaint && i < 8) Anim.riseIn(v, 30L * i);
-            if (i > 0) followList.addView(divider());
-            followList.addView(v);
-            i++;
-        }
-        if (followScroll != null) followScroll.scrollTo(0, keep);
-    }
-
-    /** 副标题一行：N 个关注 · M 个可更新 · 每 6 小时自动检查（不再有第二行「盯着 xxx」）。 */
-    private String followHead(int total, int upd) {
-        return total + " 个关注 · " + upd + " 个可更新 · " + watchText();
-    }
-
-    /** 玻璃卡内的行分割线：1dp #33B4C6D7（不是每条独立卡片，也没有大间距）。 */
-    private View divider() {
-        View v = new View(act);
-        v.setBackgroundColor(0x33B4C6D7);
-        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(act, 1)));
-        return v;
-    }
-
-    /** 本机装的比远端旧 → 可更新。 */
-    private boolean canUp(Follows.Item it) {
-        String remote = Ver.strip(it.remote());
-        if (TextUtils.isEmpty(remote)) return false;
-        if ("IPA".equals(followKindOf(it))) {
-            return !TextUtils.isEmpty(it.tag) && Ver.cmp(remote, it.tag) > 0;
-        }
-        Detect.Result d = Detect.of(act, it.repo(), it, remote);
-        return d.exists() && Ver.cmp(remote, d.ver) > 0;
-    }
-
-    private String followKindOf(Follows.Item it) {
-        String k = it.kind == null ? "" : it.kind;
-        return k.isEmpty() ? "全部" : k;
-    }
-
     /** 头像位：先铺字母色块，头像下到就换上去（圆形裁好），失败就一直用字母。 */
     private void fillAvatar(FrameLayout box, String url, String letterText) {
         fillAvatar(box, url, letterText, url);
@@ -632,8 +471,12 @@ public final class HomePanel {
      * 迟到的回调不会贴到已经被重建 / 复用的行上。
      */
     private void fillAvatar(final FrameLayout box, String url, String letterText, final String cacheId) {
+        final String id0 = TextUtils.isEmpty(cacheId) ? (url == null ? "" : url) : cacheId;
+        // 2.27.0 去频闪：同一张已经贴在这个位置（字母 + 圆图两个子 View）就直接复用，
+        // 以前每次重建消息/关注列表都 removeAllViews 重来一遍，图会一闪一闪。
+        if (id0.equals(box.getTag()) && box.getChildCount() >= 2) return;
         box.removeAllViews();
-        final String id = TextUtils.isEmpty(cacheId) ? (url == null ? "" : url) : cacheId;
+        final String id = id0;
         box.setTag(id);
         TextView letter = new TextView(act);
         letter.setText(TextUtils.isEmpty(letterText) ? "G"
@@ -687,132 +530,6 @@ public final class HomePanel {
         box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private View followRow(final FRow row) {
-        final Follows.Item it = row.it;
-        LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackgroundColor(0x00000000);          // 行透明：玻璃底在整张列表卡上
-        card.setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 14));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-        clp.bottomMargin = 0;
-        card.setLayoutParams(clp);
-        card.setClickable(true);
-        Anim.press(card, 0.98f);
-
-        FrameLayout icon = new FrameLayout(act);
-        int side = Ui.dp(act, 46);                     // 头像统一 46dp 正圆
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
-        ilp.rightMargin = Ui.dp(act, 12);
-        icon.setLayoutParams(ilp);
-        int[] cs = it.repo().colors();
-        icon.setBackground(Ui.gradient(act, 999f, cs[0], cs[1]));
-        fillAvatar(icon, it.repo().avatarUrl, it.name, "follow:" + it.full);
-        // 长按整条：复制这个资源的仓库链接
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                LinkKit.copy(act, "https://github.com/" + it.full);
-                return true;
-            }
-        });
-        card.addView(icon);
-
-        LinearLayout texts = new LinearLayout(act);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView name = new TextView(act);
-        name.setText(it.name);
-        name.setTextSize(15f);
-        name.setTextColor(Ui.col(act, R.color.ink_card));   // #111827
-        name.getPaint().setFakeBoldText(true);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(name);
-
-        String kind = followKindOf(it);
-        boolean ios = row.ios;
-        Detect.Result det = row.det == null ? new Detect.Result() : row.det;
-        String remote = Ver.strip(it.remote());
-        boolean canUpdate = row.up;
-        boolean iosNewer = ios && !TextUtils.isEmpty(remote) && !TextUtils.isEmpty(it.tag)
-                && Ver.cmp(remote, it.tag) > 0;
-        LocalPacks.Pack pack = ios ? null : LocalPacks.find(act, it.name, it.full);
-        boolean packUpdate = pack != null && !det.exists() && !TextUtils.isEmpty(remote)
-                && Ver.cmp(remote, pack.ver) > 0;
-
-        TextView meta = new TextView(act);
-        StringBuilder sb = new StringBuilder();
-        // 版本号一律走 Ver.show：vv3.3.2 → v3.3.2；1000004 → 构建 1000004；beta 不会变成 vbeta。
-        // 只留一行「本机 vX · 最新 vY」；本机 >= 最新时写「已是最新」，绝不出现「本机 v2.19.0 · 最新 v2.18.4」。
-        if (ios) {
-            sb.append("iOS 包");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
-        } else if (det.exists()) {
-            sb.append("本机 ").append(Ver.show(det.ver, "?"));
-            if (canUpdate) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
-            else sb.append(" · 已是最新");
-        } else if (pack != null) {
-            sb.append("本地包 ").append(Ver.show(pack.ver, "?"));
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
-        } else {
-            sb.append("本机未装");
-            if (!TextUtils.isEmpty(remote)) sb.append(" · 最新 ").append(Ver.show(remote, "?"));
-        }
-        meta.setText(sb.toString());
-        meta.setTextSize(12f);
-        meta.setTextColor(Ui.col(act, R.color.muted));
-        meta.setPadding(0, Ui.dp(act, 3), 0, 0);
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(meta);
-        card.addView(texts);
-
-        TextView tag = new TextView(act);
-        tag.setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5));
-        tag.setTextSize(11f);
-        tag.setSingleLine(true);
-        int badgeColor, badgeFill;
-        boolean bold = false;
-        if (canUpdate) {
-            tag.setText("可更新");
-            badgeColor = 0xFF16803C;
-            badgeFill = Ui.isDark(act) ? 0x2A16A34A : 0xFFE7F7EE;   // 浅绿底 + 绿字，不用饱和大绿
-            bold = true;
-        } else if (packUpdate) {
-            tag.setText("本地包可更新");
-            badgeColor = 0xFFB45309;
-            badgeFill = Ui.isDark(act) ? 0x2AF59E0B : 0xFFFFF4E5;
-            bold = true;
-        } else if (iosNewer) {
-            tag.setText("有新版本");
-            badgeColor = 0xFF2563EB;
-            badgeFill = Ui.isDark(act) ? 0x2A2563EB : 0xFFEAF2FF;
-            bold = true;
-        } else if (det.exists() || ios) {
-            tag.setText("已安装");
-            badgeColor = 0xFF667085;
-            badgeFill = Ui.isDark(act) ? 0x2A98A2B3 : 0xFFEEF2F6;
-        } else {
-            tag.setText("可下载");
-            badgeColor = 0xFF667085;
-            badgeFill = Ui.isDark(act) ? 0x2A98A2B3 : 0xFFEEF2F6;
-        }
-        tag.setTextColor(badgeColor);
-        tag.setBackground(Ui.solid(act, 999f, badgeFill));
-        if (bold) tag.getPaint().setFakeBoldText(true);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-        tlp.leftMargin = Ui.dp(act, 10);
-        card.addView(tag, tlp);
-
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                RepoSheet.open(act, it.repo(), null);
-            }
-        });
-        return card;
-    }
 
     // ---------------------------------------------------------------- 消息
 

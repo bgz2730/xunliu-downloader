@@ -191,7 +191,8 @@ public final class SelfUpdate {
         if (checking || showing) return;            // 正在查 / 正在弹：不叠窗
         // ① 手里已经有「有新版本」的结论：直接重弹，不受网络冷却限制。
         //    这就是「关掉弹窗 → 切后台 → 再回来仍然弹」的那条路（只要用户没勾忽略）。
-        if (pending != null && UpdateChecker.isNewer(pending) && !ignored(act, pending)) {
+        if (pending != null && UpdateChecker.isNewer(pending)
+                && (pending.force || !ignored(act, pending))) {
             show(act, pending);
             return;
         }
@@ -278,7 +279,8 @@ public final class SelfUpdate {
                     // 缓存结论：即使这次被忽略/没弹，也留着，下次回前台按最新策略再判
                     pending = info;
                     pendingAt = System.currentTimeMillis();
-                    if (ignored(app, info)) return;   // 这个版本用户勾过「忽略本次更新」
+                    // 强制更新不看「忽略本次更新」：跳过的那张票对强制版无效
+                    if (!info.force && ignored(app, info)) return;
                 }
                 // 手动检查不受忽略/冷却限制：一定弹
                 if (resumed(act)) show(act, info);
@@ -304,9 +306,10 @@ public final class SelfUpdate {
         }
         if (!resumed(act) || showing) return;
         showing = true;
+        final boolean force = info.force;      // 强制更新：不可关、无稍后、无忽略
         final Dialog d = new Dialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setCancelable(true);
+        d.setCancelable(!force);
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -321,7 +324,7 @@ public final class SelfUpdate {
         card.setElevation(Ui.dp(act, 8));
 
         TextView title = new TextView(act);
-        title.setText("发现新版本 " + Ver.pretty(info.versionName));
+        title.setText((force ? "必须更新 " : "发现新版本 ") + Ver.pretty(info.versionName));
         title.setTextSize(19f);
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
@@ -387,16 +390,19 @@ public final class SelfUpdate {
         }
 
         // 复选框：默认不勾。「忽略本次更新」只作用于这一个版本，换更高的版本会自己解禁。
-        final android.widget.CheckBox ignore = new android.widget.CheckBox(act);
-        ignore.setText("忽略本次更新（此版本不再提醒）");
-        ignore.setTextSize(12f);
-        ignore.setTextColor(Ui.textSecondary(act));
-        ignore.setButtonTintList(android.content.res.ColorStateList.valueOf(
-                Ui.col(act, R.color.accent)));
-        ignore.setChecked(false);
-        LinearLayout.LayoutParams iglp = new LinearLayout.LayoutParams(-1, -2);
-        iglp.topMargin = Ui.dp(act, 12);
-        card.addView(ignore, iglp);
+        // 强制更新时整块不出现：这个版本的跳过票无效，给了勾选框等于骗人。
+        final android.widget.CheckBox ignore = force ? null : new android.widget.CheckBox(act);
+        if (!force) {
+            ignore.setText("忽略本次更新（此版本不再提醒）");
+            ignore.setTextSize(12f);
+            ignore.setTextColor(Ui.textSecondary(act));
+            ignore.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                    Ui.col(act, R.color.accent)));
+            ignore.setChecked(false);
+            LinearLayout.LayoutParams iglp = new LinearLayout.LayoutParams(-1, -2);
+            iglp.topMargin = Ui.dp(act, 12);
+            card.addView(ignore, iglp);
+        }
 
         // 按钮行：稍后（白玻璃次按钮）+ 立即更新（#3B7BF6 蓝胶囊），等宽 44dp
         LinearLayout btnRow = new LinearLayout(act);
@@ -405,23 +411,28 @@ public final class SelfUpdate {
         brlp.topMargin = Ui.dp(act, 16);
         card.addView(btnRow, brlp);
 
-        TextView later = new TextView(act);
-        later.setText("稍后");
-        later.setTextSize(13.5f);
-        later.setGravity(Gravity.CENTER);
-        later.setTextColor(Ui.textSecondary(act));
-        later.getPaint().setFakeBoldText(true);
-        android.graphics.drawable.GradientDrawable lbg = new android.graphics.drawable.GradientDrawable();
-        lbg.setCornerRadius(Ui.dp(act, 999));
-        lbg.setColor(0xCCFFFFFF);
-        lbg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
-        later.setBackground(lbg);
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f);
-        lp1.rightMargin = Ui.dp(act, 10);
-        btnRow.addView(later, lp1);
+        // 强制版本没有「稍后」：不留任何关掉弹窗的出口，只有一条更新路
+        TextView later = null;
+        if (!force) {
+            later = new TextView(act);
+            later.setText("稍后");
+            later.setTextSize(13.5f);
+            later.setGravity(Gravity.CENTER);
+            later.setTextColor(Ui.textSecondary(act));
+            later.getPaint().setFakeBoldText(true);
+            android.graphics.drawable.GradientDrawable lbg = new android.graphics.drawable.GradientDrawable();
+            lbg.setCornerRadius(Ui.dp(act, 999));
+            lbg.setColor(0xCCFFFFFF);
+            lbg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
+            later.setBackground(lbg);
+            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f);
+            lp1.rightMargin = Ui.dp(act, 10);
+            btnRow.addView(later, lp1);
+        }
 
         final TextView go = new TextView(act);
-        go.setText(info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新");
+        go.setText(force ? "立即更新（必须先装这个版本）"
+                : (info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新"));
         go.setTextSize(13.5f);
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
@@ -433,7 +444,7 @@ public final class SelfUpdate {
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (ignore.isChecked()) {
+                if (ignore != null && ignore.isChecked()) {
                     setIgnored(act, info.versionCode, info.versionName);
                     logPopupIgnore(act, info, "update");
                 }
@@ -446,16 +457,18 @@ public final class SelfUpdate {
                 }
             }
         });
-        later.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (ignore.isChecked()) {
-                    setIgnored(act, info.versionCode, info.versionName);
-                    logPopupIgnore(act, info, "later");
+        if (later != null) {
+            later.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (ignore != null && ignore.isChecked()) {
+                        setIgnored(act, info.versionCode, info.versionName);
+                        logPopupIgnore(act, info, "later");
+                    }
+                    if (!force) d.dismiss();
                 }
-                d.dismiss();
-            }
-        });
+            });
+        }
         d.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface dialog) {

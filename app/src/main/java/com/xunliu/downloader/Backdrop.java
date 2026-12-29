@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Shader;
 import android.view.View;
 import android.view.ViewGroup;
@@ -47,7 +48,9 @@ public final class Backdrop {
                 if (first instanceof ViewGroup) root = (ViewGroup) first;
             }
         }
-        if (root == null || root.findViewWithTag("xunliu-aurora") != null) return;
+        if (root == null) return;
+        if (root.findViewWithTag("xunliu-aurora") != null
+                || root.findViewWithTag("xunliu-liquid") != null) return;
 
         // 撤掉 XML 里那层静态极光，避免两套底色叠在一起发灰
         for (int i = 0; i < Math.min(2, root.getChildCount()); i++) {
@@ -58,6 +61,22 @@ public final class Backdrop {
                 ch.setBackgroundColor(Color.TRANSPARENT);
             }
         }
+        // 液态玻璃风格：不跑极光动画，铺一层静态浅灰渐变（照 GitApps 的底），
+        // 卡片是实心白，层次靠留白和 1dp 描边撑，不需要背景再流动
+        if (Ui.isLiquid(a)) {
+            boolean dark = Prefs.dark(a);
+            // 照 GitApps：几乎纯白的浅灰，不带蓝调，也不做三段渐变（三段会在导航附近看出色差）
+            GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    dark ? new int[]{0xFF12151A, 0xFF15191F}
+                            : new int[]{0xFFF7F8FA, 0xFFF3F5F8});
+            View bg = new View(a);
+            bg.setTag("xunliu-liquid");
+            bg.setBackground(lg);
+            root.addView(bg, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        }
+
         Aurora aurora = new Aurora(a);
         aurora.setTag("xunliu-aurora");
         root.addView(aurora, 0, new FrameLayout.LayoutParams(

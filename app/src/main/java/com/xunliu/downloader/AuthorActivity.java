@@ -54,7 +54,6 @@ public class AuthorActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (!Auth.gate(this)) return;
         Prefs.apply(this);
         setContentView(R.layout.activity_author);
         // 作者主页做成「和讨论区一样的浮窗」：底部浮起、圆角玻璃卡、高度封顶，

@@ -37,11 +37,41 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
     private final java.util.Set<String> TRIED = new java.util.HashSet<>();
     private static final android.os.Handler REFRESH =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    /** 宿主页自己接管「重绑已有行」时挂进来（首页列表已不是 RecyclerView，notify 不起作用）。 */
+    public Runnable onNeedRefresh;
+
+    /** 2.28.0：只重绑变的那一行（以前 RepoStats/Detect 每回来一条就整表 notifyDataSetChanged）。 */
+    private String dirty = null;
+
+    private void markDirty(String full) {
+        if (full == null || full.isEmpty()) {
+            dirty = null;
+        } else if (dirty == null || !dirty.equals(full)) {
+            dirty = dirty == null ? full : "";   // 两条以上就退回整表
+        }
+    }
+
     private final Runnable refreshTask = new Runnable() {
         @Override
         public void run() {
             try {
-                notifyDataSetChanged();
+                String f = dirty;
+                dirty = null;
+                if (f != null && !f.isEmpty()) {
+                    for (int i = 0; i < data.size(); i++) {
+                        Repo r = data.get(i);
+                        if (r != null && f.equals(r.fullName)) {
+                            notifyItemChanged(i);
+                            break;
+                        }
+                    }
+                } else {
+                    notifyDataSetChanged();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (onNeedRefresh != null) onNeedRefresh.run();
             } catch (Throwable ignored) {
             }
         }
@@ -124,6 +154,15 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         // 2 号图：头像位是正圆、字母为白字
         ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFFFFFFFF);
         v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, 10f));
+        // 标签行：三种底色只建一次（绑定阶段只改文字与显隐，不新建 Drawable）
+        View chips = v.findViewById(R.id.chips);
+        chips.setTag(R.id.chips, "style");
+        chips.setBackgroundColor(0x00000000);
+        v.findViewById(R.id.cState).setBackground(Ui.chip(ctx, 9f));
+        v.findViewById(R.id.cStar).setBackground(Ui.chip(ctx, 9f));
+        v.findViewById(R.id.cDl).setBackground(Ui.chip(ctx, 9f));
+        v.findViewById(R.id.cVer).setBackground(Ui.chip(ctx, 9f));
+        v.findViewById(R.id.cLang).setBackground(Ui.chip(ctx, 9f));
         // 头像位先垫一层浅色圆底：ImageView 不设背景时是完全透明的，
         // 图片没加载出来 / 加载失败时那块区域会「透」出下层（浅色页面上看着像破洞，深色页面上直接发黑）
         v.findViewById(R.id.avatar).setBackground(Ui.cardFlat(ctx, 25f));
@@ -138,6 +177,17 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         return r.isGitee() ? ("gitee.com/" + r.fullName) : r.fullName;
     }
 
+    /** 标签行里的一枚胶囊：空内容直接隐藏（不占位），文字没变就不碰 View。 */
+    private static void chip(TextView v, String text) {
+        if (v == null) return;
+        if (text == null || text.isEmpty()) {
+            if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+            return;
+        }
+        if (v.getVisibility() != View.VISIBLE) v.setVisibility(View.VISIBLE);
+        if (!text.equals(String.valueOf(v.getText()))) v.setText(text);
+    }
+
     @Override
     public void onBindViewHolder(VH h, int position) {
         final Repo r = data.get(position);
@@ -146,6 +196,13 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         // 本机装没装、是不是旧版：跟「我的关注」走同一套识别（Detect），只是这里不额外请求接口，
         // 最新版本号来自 RepoVer（资源面板拉到 releases 时记下的那一个）
         String latestTag = RepoVer.tag(ctx, vkey(r));
+        // 2.26.0：本机还没学到最新版时，用「补齐缓存」顶上（RepoStats 会把 releases 的 tag 写回 RepoVer）
+        if (TextUtils.isEmpty(latestTag)) latestTag = RepoStats.tag(ctx, r.fullName);
+        // 星标同理：搜索没给（trending 解析失败、缓存老）就用缓存里的数，不显示空白
+        if (r.stars <= 0) {
+            int cachedStars = RepoStats.stars(ctx, r.fullName);
+            if (cachedStars > 0) r.stars = cachedStars;
+        }
         Detect.Result ins = null;
         if (Detect.cached()) {
             try {
@@ -184,6 +241,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 @Override
                 public void run() {
                     // 6 条并发回来时合并成一次刷新，避免连续 notify 把列表抖出白块
+                    markDirty(r.fullName);
                     REFRESH.removeCallbacks(refreshTask);
                     REFRESH.postDelayed(refreshTask, 120);
                 }
@@ -213,49 +271,95 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         set(h.letter, r.letter());
         set(h.name, clip(r.name, 48));
 
-        // 真实图标：先显示字母占位，头像加载好再叠上去
-        h.avatar.setTag(r.avatarUrl);
-        Bitmap cached = ImageLoader.cached(r.avatarUrl);
-        if (cached != null) {
-            h.avatar.setImageDrawable(round(cached, r.avatarUrl));
-            h.avatar.setVisibility(View.VISIBLE);
-            h.letter.setVisibility(View.GONE);
-        } else {
-            h.avatar.setVisibility(View.INVISIBLE);
-            h.letter.setVisibility(View.VISIBLE);
-            h.avatar.setImageDrawable(null);
-            final ImageView iv = h.avatar;
-            final TextView letter = h.letter;
-            final String want = r.avatarUrl;
-            ImageLoader.load(want, new ImageLoader.Callback() {
-                @Override
-                public void onLoaded(Bitmap bmp) {
-                    if (bmp == null || iv.getTag() == null || !want.equals(iv.getTag())) return;
-                    iv.setImageDrawable(round(bmp, want));
-                    iv.setVisibility(View.VISIBLE);
-                    letter.setVisibility(View.GONE);
+        // 真实图标（2.27.0 去频闪）：这一行已经在显示同一张头像就整块跳过。
+        // 以前每次重绑都先把头像藏起来、退回字母，缓存还没命中时一进一出，看着就是一排头像在闪；
+        // 现在只有「换了仓库」才重设，并且加载中不再回退成字母，等回调直接盖上去。
+        final String want = r.avatarUrl == null ? "" : r.avatarUrl;
+        if (!want.isEmpty() && !want.equals(h.avatar.getTag(R.id.avatar))) {
+            h.avatar.setTag(R.id.avatar, want);
+            h.avatar.setTag(want);
+            Bitmap cached = ImageLoader.cached(want);
+            if (cached != null) {
+                h.avatar.setImageDrawable(round(cached, want));
+                h.avatar.setVisibility(View.VISIBLE);
+                h.letter.setVisibility(View.GONE);
+            } else {
+                if (!ImageLoader.isLoading(want)) {
+                    // 2.29.0：先用本地 identicon 顶上（零网络、同 seed 恒同图），
+                    // 真头像回来直接替换，尺寸一致不会跳。以前这里是一块灰底字母牌。
+                    Bitmap ident = AvatarIdent.of(want, Ui.dp(ctx, 44));
+                    if (ident != null) {
+                        h.avatar.setImageBitmap(ident);
+                        h.avatar.setVisibility(View.VISIBLE);
+                        h.letter.setVisibility(View.GONE);
+                    } else {
+                        h.avatar.setVisibility(View.INVISIBLE);
+                        h.letter.setVisibility(View.VISIBLE);
+                        h.avatar.setImageDrawable(null);
+                    }
                 }
-            });
+                final ImageView iv = h.avatar;
+                final TextView letter = h.letter;
+                ImageLoader.load(want, new ImageLoader.Callback() {
+                    @Override
+                    public void onLoaded(Bitmap bmp) {
+                        if (bmp == null || iv.getTag() == null || !want.equals(iv.getTag())) return;
+                        iv.setImageDrawable(round(bmp, want));
+                        iv.setVisibility(View.VISIBLE);
+                        letter.setVisibility(View.GONE);
+                    }
+                });
+            }
         }
 
         boolean noResMeta = RepoVer.noRes(vkey(r));
-        String meta = "@" + r.owner + (r.owner.isEmpty() ? "" : " · ") + r.name;
-        String stars = r.starsText();
-        if (!stars.isEmpty()) meta = meta + " · " + stars;
-        String dl = r.downloadsText();
-        if (!dl.isEmpty()) meta = meta + " · " + dl;
+        // 副标题只放 author/repo（照 GitApps 的蓝字那一行）；
+        // 星标 / 下载量 / 版本 / 语言全部拆到下面的标签行，一行文字不再连成一片
+        String meta = r.fullName == null ? "" : r.fullName;
         // 本机浏览次数：点开过才显示，避免每行都挂一个「浏览 0 次」的噪音
         String viewed = Views.text(ctx, vkey(r));
-        if (!viewed.isEmpty()) meta = meta + " · " + viewed;
-        if (noResMeta) {
-            meta = meta + " · 暂无安装包";
-        } else if (installed) {
-            meta = meta + " · 本机 " + Ver.show(ins.ver, "?");
-            if (upgradable) meta = meta + " → v" + Ver.of(latestTag);
-        } else if (pack != null && !TextUtils.isEmpty(pack.ver)) {
-            meta = meta + " · 本地包 v" + pack.ver + (packUpgradable ? " → v" + Ver.of(latestTag) : "");
-        }
+        if (!viewed.isEmpty()) meta = meta + "  ·  " + viewed;
         set(h.meta, clip(meta, 96));
+
+        // ---- 标签行（照 GitApps）：已安装 / 星标 / 下载量 / 最新版 / 语言，空的就隐藏
+        int dlCount = r.downloads;
+        if (dlCount < 0) dlCount = RepoStats.downloads(ctx, r.fullName);
+        if (dlCount < 0) dlCount = DlStat.get(ctx, r.fullName);
+        String stText = "";
+        if (noResMeta) {
+            stText = "暂无安装包";
+        } else if (installed) {
+            stText = "✓ 已安装 " + Ver.show(ins.ver, "?");
+        } else if (pack != null && !TextUtils.isEmpty(pack.ver)) {
+            stText = "本地包 v" + pack.ver;
+        }
+        if (upgradable || packUpgradable) stText = "可更新 → v" + Ver.of(latestTag);
+        chip(h.cState, stText);
+        chip(h.cStar, r.starsText());
+        chip(h.cDl, dlCount > 0 ? ("↓ " + Fmt.count(dlCount)) : "");
+        chip(h.cVer, TextUtils.isEmpty(latestTag) ? "" : ("v" + Ver.of(latestTag)));
+        chip(h.cLang, r.lang == null ? "" : r.lang);
+        boolean anyChip = h.cState.getVisibility() == View.VISIBLE
+                || h.cStar.getVisibility() == View.VISIBLE
+                || h.cDl.getVisibility() == View.VISIBLE
+                || h.cVer.getVisibility() == View.VISIBLE
+                || h.cLang.getVisibility() == View.VISIBLE;
+        if (h.chips.getVisibility() != (anyChip ? View.VISIBLE : View.GONE)) {
+            h.chips.setVisibility(anyChip ? View.VISIBLE : View.GONE);
+        }
+        // 2.26.0：不再只补前 8 条 —— 每一行都登记一次（RepoStats 内部去重 + 12 小时缓存 + 串行限速），
+        // 补回来的是「星标 / 下载量 / 最新版」三样，重绑这一行让标签立刻出现。
+        if (!noResMeta && !r.isGitee() && r.fullName != null && !r.fullName.isEmpty()
+                && (dlCount < 0 || r.stars <= 0 || TextUtils.isEmpty(latestTag))) {
+            RepoStats.ensure(ctx, r, new Runnable() {
+                @Override
+                public void run() {
+                    markDirty(r.fullName);
+                    REFRESH.removeCallbacks(refreshTask);
+                    REFRESH.postDelayed(refreshTask, 60);
+                }
+            });
+        }
 
         String desc = clip(cleanDesc(r.desc), 110);   // 先清掉裸 URL，再截 110 字 + 两行省略
         // fork 来的仓库照样显示，只在简介前标一句「Fork」，免得用户以为这是作者原创
@@ -466,6 +570,12 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         final TextView desc;
         final TextView catTag;
         final TextView action;
+        final View chips;
+        final TextView cState;
+        final TextView cStar;
+        final TextView cDl;
+        final TextView cVer;
+        final TextView cLang;
 
         VH(View v) {
             super(v);
@@ -478,6 +588,12 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             desc = v.findViewById(R.id.desc);
             catTag = v.findViewById(R.id.catTag);
             action = v.findViewById(R.id.action);
+            chips = v.findViewById(R.id.chips);
+            cState = v.findViewById(R.id.cState);
+            cStar = v.findViewById(R.id.cStar);
+            cDl = v.findViewById(R.id.cDl);
+            cVer = v.findViewById(R.id.cVer);
+            cLang = v.findViewById(R.id.cLang);
         }
     }
 }

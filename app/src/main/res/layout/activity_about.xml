@@ -56,7 +56,7 @@
                 android:layout_height="96dp"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:contentDescription="迅流下载"
+                android:contentDescription="gitapp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/art_logo" />
 
@@ -68,7 +68,7 @@
                 android:layout_marginTop="14dp"
                 android:includeFontPadding="false"
                 android:letterSpacing="-0.01"
-                android:text="迅流下载"
+                android:text="gitapp"
                 android:textColor="@color/ink"
                 android:textSize="40sp"
                 android:textStyle="bold" />
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:text="v2.23.5 (188)"
+                android:text="v2.30.0 (208)"
                 android:textColor="@color/ink_note"
                 android:textSize="13.5sp" />
 

@@ -26,7 +26,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 下载引擎：一个任务会被切成 N 段（aria2 风格）并发抓取，
@@ -159,8 +162,36 @@ public class DownloadEngine {
      * 先排除明显不能用的（0 字节 / 连不上 / 低于门槛），再在可用集合里按速度排、速度接近时按历史优先级排。
      */
     private static final int SPEED_USABLE_KBPS = 50;
-    private final ExecutorService pool = Executors.newCachedThreadPool();
-    private final ExecutorService chunkPool = Executors.newCachedThreadPool();
+    /**
+     * 2.29.0：线程池从「无界 cached」改成「有界 + 排队」。
+     *
+     * 以前 cached 池是「每提交一个任务就开一条线程」，而一个下载任务会被切成 8 段，
+     * 三个任务并行就是 24 条线程同时抢带宽，再加上测速/补问，线程数能到几十条；
+     * 线程多了以后分片之间互相挤，单个分片的吞吐反而下降（用户看到的是「速度忽高忽低」）。
+     *
+     * 现在：分片池固定 16 条，任务池固定 6 条，超出的排进队列（排队不占线程）。
+     * 16 是「两三个任务同时跑、每任务的段都能铺开」的折中值；实测再调也只改这两个常数。
+     */
+    private static final int CHUNK_THREADS = 16;
+    private static final int TASK_THREADS = 6;
+
+    private final ExecutorService pool = newPool(TASK_THREADS, "dl-task");
+    private final ExecutorService chunkPool = newPool(CHUNK_THREADS, "dl-chunk");
+
+    private static ExecutorService newPool(int n, final String name) {
+        final AtomicInteger seq = new AtomicInteger();
+        ThreadPoolExecutor ex = new ThreadPoolExecutor(n, n, 30L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<Runnable>(), new java.util.concurrent.ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, name + "-" + seq.incrementAndGet());
+                t.setDaemon(true);
+                return t;
+            }
+        });
+        ex.allowCoreThreadTimeOut(true);
+        return ex;
+    }
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private volatile Listener listener;
@@ -525,7 +556,6 @@ public class DownloadEngine {
 
     public void start(Task t) {
         if (jobs.containsKey(t.id)) return;
-        Auth.count(app, "dl");   // 账号统计：下载任务数 +1（重入被上面那行挡掉，不会重复计）
         if (Prefs.wifiOnly(app) && !onWifi()) {
             if (t.status != Task.PAUSED) {
                 t.status = Task.PAUSED;
@@ -1044,8 +1074,9 @@ public class DownloadEngine {
                 t.sourceUrl = base;
             }
             List<String> cand = Mirrors.candidates(app, base, ghProxy);
-            if (t.needAuth) {
-                // 私有仓库：认证信息不能经过第三方中转，只保留直连地址
+            if (t.needAuth || Mirrors.hasSecret(base)) {
+                // 私有仓库 / URL 里带 access_token（Gitee zipball）：认证信息不能经过第三方中转，
+                // 只保留直连地址（2.23.6）
                 List<String> direct = new ArrayList<>();
                 for (String u : cand) if (!Mirrors.isProxyUrl(u)) direct.add(u);
                 if (!direct.isEmpty()) cand = direct;
@@ -1346,6 +1377,24 @@ public class DownloadEngine {
                         break;
                     }
                     if (complete) {
+                        // 2.23.6：字节数对上不等于文件对。镜像/中转返回 HTML 错误页、
+                        // 或 206 分片拼接错位时，done == size 也会「完成」，但文件是坏的。
+                        // 这里对 apk/zip 做一次文件头校验，坏的判失败、删掉、进度归零。
+                        String bad = badMagic(t);
+                        if (bad != null) {
+                            t.status = Task.ERROR;
+                            t.error = bad;
+                            lastErr = bad;
+                            deleteQuietly(new File(t.path));
+                            t.done = 0;
+                            if (t.chunkDone != null) java.util.Arrays.fill(t.chunkDone, 0L);
+                            try {
+                                Mirrors.markBad(app, t.url);
+                            } catch (Throwable ignored) {
+                            }
+                            logState(t, this, "failed", bad, "magic");
+                            break;
+                        }
                         t.status = Task.DONE;
                         t.done = t.size;
                         t.speed = 0;
@@ -2512,7 +2561,9 @@ public class DownloadEngine {
             return;
         }
         // 网络自适应：蜂窝网络再开 16 路只会互相抢带宽、把整机网络拖卡，这里按网络类型封顶
-        int cap = onWifi() ? 8 : 5;
+        // 2.23.6：Wi-Fi 8 → 10、蜂窝 5 → 6。国内反代普遍给单连接限速但允许并发，
+        // 多两条连接对大文件（30MB+）能多摊一部分限速；再往上收益递减、失败面变大，手机不值得。
+        int cap = onWifi() ? 10 : 6;
         int want = Math.min(threads, cap);
         // 大文件多开几路（单段太小反而多花握手时间），小文件单路直下最省事
         int n = t.ranged ? Math.max(1, want) : 1;
@@ -2528,7 +2579,37 @@ public class DownloadEngine {
         t.chunkDone = new long[n];
     }
 
+    /**
+     * 分片下载：**一片先自己重试**，连续失败才把异常抛给 runChunks 去换线路。
+     *
+     * 2.23.6：以前任意一片抛一次异常（一次 503、一次连接被重置）就让整轮 abort，
+     * 其余 7 片已经下好的字节虽然还在 chunkDone 里，但这条线路会被 markBad 拉黑换走 ——
+     * 一次瞬时错误白扔掉一条本来最快的线路。现在片内先续传重试（Range 从 start+chunkDone 接），
+     * 只有主线程判定卡住（abort/hopNow）、用户暂停取消、服务器明确不支持分段，才立刻上抛。
+     */
     private void fetchChunk(Job job, int idx) throws IOException {
+        int attempt = 0;
+        while (true) {
+            try {
+                fetchChunkOnce(job, idx);
+                return;
+            } catch (IOException e) {
+                if (job.abort || job.hopNow || job.paused || job.cancelled) throw e;
+                if ("服务器不支持分段下载".equals(e.getMessage())) throw e;
+                if (++attempt > CHUNK_TRY) throw e;
+                try {
+                    Thread.sleep(300L * attempt);
+                } catch (InterruptedException ie) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** 一片最多额外重试几次（首次 + 2 次）。 */
+    private static final int CHUNK_TRY = 2;
+
+    private void fetchChunkOnce(Job job, int idx) throws IOException {
         final Task t = job.t;
         long start = idx * t.chunkSize;
         long end = Math.min(t.size - 1, start + t.chunkSize - 1);
@@ -2572,6 +2653,24 @@ public class DownloadEngine {
             c.disconnect();
             throw new IOException("服务器不支持分段下载");
         }
+        // 2.23.6：Range 必须真的被尊重。以前只认 206 状态码就往下写 ——
+        // 镜像把上游整段拉齐再回包、或 tag 被重新上传换了文件时，写进去的字节会错位：
+        // 进度看着在涨、文件却是坏的。这里核对起点与总长，不符直接判这一片失败。
+        if (code == 206) {
+            String cr = c.getHeaderField("Content-Range");
+            long from = contentRangeStart(cr);
+            if (from >= 0 && from != pos) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("分片起点不符（要 " + pos + "，服务器给 " + from + "）");
+            }
+            long tot = parseContentRange(cr);
+            if (tot > 0 && t.size > 0 && tot != t.size) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
+            }
+        }
         InputStream in = c.getInputStream();
         ensureParent(t.path);
         RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
@@ -2597,6 +2696,13 @@ public class DownloadEngine {
                     lastSave = now;
                     save();
                 }
+            }
+            // 2.23.6：读到的字节必须真的补齐到片尾。以前服务器提前 EOF 时这里静默返回，
+            // 整轮 done < size 却没人报错，run() 的 while 直接换个 guard 继续、
+            // 最后线程跑完但状态还是 RUNNING —— 就是那种「一直显示在跑、其实线程没了」的僵尸任务。
+            // 现在抛出去，交给片内重试（续传）或换线路，实在不行就明确失败。
+            if (!job.cancelled && !job.paused && !job.abort && pos <= end) {
+                throw new IOException("片未下满（还差 " + (end - pos + 1) + " 字节）");
             }
         } finally {
             try {
@@ -2744,7 +2850,9 @@ public class DownloadEngine {
             t.unknownSize = true;
         } else {
             t.size = total;
-            t.ranged = ranged && total > 512 * 1024;
+            // 2.23.6：512KB → 2MB。小文件分段只会把握手时间翻几倍（8 条连接 = 8 次 DNS+TCP+TLS），
+            // 收益远小于开销；2MB 以上分段才开始明显快。
+            t.ranged = ranged && total > 2 * 1024 * 1024;
             t.unknownSize = false;
         }
 
@@ -2836,6 +2944,65 @@ public class DownloadEngine {
         String rest = i < 0 ? url : url.substring(i + 3);
         int j = rest.indexOf('/');
         return j < 0 ? rest : rest.substring(0, j);
+    }
+
+    /**
+     * 完成后的文件头校验（2.23.6）：APK / ZIP 一定是 PK 开头。
+     *
+     * 防三种「下完但是坏的」：
+     *   1. 已知大小的地址被镜像返回 HTML 错误页（未知大小那条路已单独判）；
+     *   2. 206 分片拼接错位（老任务留下的 chunkDone 对不上新文件）；
+     *   3. 服务端把同一个文件名换成了新内容（大小一致、内容不同）。
+     *
+     * 返回 null = 没问题；返回字符串 = 坏在哪（给用户看的话，直接进 t.error）。
+     */
+    private String badMagic(Task t) {
+        String n = t.name == null ? "" : t.name.toLowerCase(java.util.Locale.US);
+        boolean zip = n.endsWith(".apk") || n.endsWith(".apks") || n.endsWith(".xapk")
+                || n.endsWith(".apkm") || n.endsWith(".zip");
+        if (!zip) return null;
+        String p = t.path;
+        if (p == null || p.trim().isEmpty()) return null;
+        try {
+            java.io.RandomAccessFile r = new java.io.RandomAccessFile(p, "r");
+            try {
+                long len = r.length();
+                if (len < 4) return "文件不完整（只有 " + len + " 字节）";
+                byte[] h = new byte[4];
+                r.readFully(h);
+                boolean pk = h[0] == 'P' && h[1] == 'K'
+                        && ((h[2] == 3 && h[3] == 4)          // 正常条目
+                        || (h[2] == 5 && h[3] == 6)           // 空归档
+                        || (h[2] == 7 && h[3] == 8));         // 分卷归档
+                if (pk) return null;
+                String head = new String(h, java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .toLowerCase(java.util.Locale.US);
+                if (head.startsWith("<") || head.startsWith("htt")) {
+                    return "服务器返回的是网页而不是文件（多半要登录，或这条线路 404）——换条线路重试";
+                }
+                return "文件头不对（不是有效的 zip/apk），可能线路返回了错误页——重试或换条线路";
+            } finally {
+                try {
+                    r.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable e) {
+            return null;   // 读不出来就不判（被占用/权限），别把好文件误杀
+        }
+    }
+
+    /** "bytes 123-456/789" 里的起点 123（2.23.6 分片校验用）；解析不出返回 -1。 */
+    private long contentRangeStart(String v) {
+        if (v == null) return -1;
+        int sp = v.indexOf(' ');
+        int dash = v.indexOf('-', sp + 1);
+        if (sp < 0 || dash < 0 || dash <= sp) return -1;
+        try {
+            return Long.parseLong(v.substring(sp + 1, dash).trim());
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     private long parseContentRange(String v) {

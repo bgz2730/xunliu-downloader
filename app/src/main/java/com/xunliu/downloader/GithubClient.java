@@ -63,9 +63,10 @@ public final class GithubClient {
                 long waitMs = tApi - submitAt;          // 排队等待（毫秒）
                 logNetStart("search", keyword, waitMs, queuedAtSubmit, flowId);
                 try {
-                    // 查询式：命中范围限定在 名称 / 描述 / topics —— 不再让「README 里提过一嘴」的仓库充数
+                    // 2.26.0：照参考软件（GitApps）的做法——直接交给 GitHub 的 best match（不带 sort、
+                    // 也不追加 in: 限定）。加了 in: 限定以后它的相关度模型被削掉一半，长尾好仓库会直接不返回；
+                    // 精确不精确交给下面 rankForSearch 在本地重排（那边才是「搜 gitapps 第一个就是 gitapps」的关键）。
                     String q = keyword;
-                    if (!keyword.contains(":")) q = keyword + " in:name,description,topics";
                     String body = get("https://api.github.com/search/repositories?q="
                             + URLEncoder.encode(q, "UTF-8")
                             + "&per_page=50");
@@ -84,11 +85,12 @@ public final class GithubClient {
                             r.owner = owner == null ? "" : Js.str(owner, "login");
                             r.avatarUrl = owner == null ? "" : Js.str(owner, "avatar_url");
                             if (r.avatarUrl.isEmpty() && !r.owner.isEmpty()) {
-                                r.avatarUrl = "https://github.com/" + r.owner + ".png?size=128";
+                                r.avatarUrl = "https://avatars.githubusercontent.com/" + r.owner + "?s=96";
                             }
                             r.desc = Js.str(it, "description");
                             r.stars = it.optInt("stargazers_count");
                             r.forks = it.optInt("forks_count");
+                            r.lang = Js.str(it, "language");
                             JSONArray tp = it.optJSONArray("topics");
                             StringBuilder sb = new StringBuilder();
                             if (tp != null) {
@@ -229,6 +231,43 @@ public final class GithubClient {
                         int cut = url.indexOf("&page=");
                         old = ApiCache.any(cut > 0 ? url.substring(0, cut) : url);
                     }
+                    if (old != null) {
+                        try {
+                            ok(cb, parseRepoList(old), null);
+                            return;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    ok(cb, null, message(e));
+                }
+            }
+        });
+    }
+
+    /**
+     * 发现取数（可按排序参数走）：{@code sort} 取 stars / updated。
+     *
+     * <p>和 {@link #discover(String, int, Callback)} 同一个接口，只是把 sort 交出来，
+     * 好让「发现」页能拉「最近还有提交的」这一榜（原方法的 sort=stars 写死）。
+     */
+    public static void discoverSorted(final String query, final String sort, final int page,
+                                      final Callback<List<Repo>> cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                String enc;
+                try {
+                    enc = URLEncoder.encode(query == null ? "" : query, "UTF-8");
+                } catch (Exception e) {
+                    enc = "";
+                }
+                String s = sort == null || sort.isEmpty() ? "stars" : sort;
+                final String url = "https://api.github.com/search/repositories?q=" + enc
+                        + "&sort=" + s + "&order=desc&per_page=50&page=" + Math.max(1, page);
+                try {
+                    ok(cb, parseRepoList(get(url)), null);
+                } catch (Exception e) {
+                    String old = ApiCache.getStale(url);
                     if (old != null) {
                         try {
                             ok(cb, parseRepoList(old), null);
@@ -504,57 +543,17 @@ public final class GithubClient {
      *  · 星数 log10            +0~7（只做微调，不让大仓库压掉精确命中）
      * 多个关键词按空格分开：必须全部命中，否则这条直接丢掉（两词以上的噪声太大，宁可少给也不给错）。
      */
+    /**
+     * 本地重排：整段算法照 GitApps 的 fuzzyScore（见 {@link SearchRank}）。
+     * 以前这里会在多词查询时把「没有每个词都命中」的结果直接丢掉 —— 那正是「搜出来比别的软件少、
+     * 匹配度还低」的原因。现在改成只重排、不丢结果，同分保持后端原序。
+     */
     private static List<Repo> rankForSearch(List<Repo> in, String keyword) {
-        final String kw = keyword == null ? "" : keyword.trim().toLowerCase(java.util.Locale.US);
-        if (in == null || in.isEmpty() || kw.isEmpty()) return in;
-        final String[] words = kw.split("\\s+");
-        final java.util.HashMap<String, Integer> score = new java.util.HashMap<>();
-        java.util.List<Repo> keep = new java.util.ArrayList<>();
-        android.content.Context ctx = null;
         try {
-            ctx = com.xunliu.downloader.GithubApi.AppHolder.ctx();
-        } catch (Throwable ignored) {
+            return SearchRank.rank(keyword, in);
+        } catch (Throwable t) {
+            return in;
         }
-        for (Repo r : in) {
-            if (r == null || r.fullName == null || r.fullName.isEmpty()) continue;
-            String name = r.name == null ? "" : r.name.toLowerCase(java.util.Locale.US);
-            String desc = r.desc == null ? "" : r.desc.toLowerCase(java.util.Locale.US);
-            String topics = r.topics == null ? "" : r.topics.toLowerCase(java.util.Locale.US);
-            String owner = r.owner == null ? "" : r.owner.toLowerCase(java.util.Locale.US);
-            String all = name + " " + desc + " " + topics + " " + owner;
-            int nWords = 0, hit = 0;
-            for (String w : words) {
-                if (w.isEmpty()) continue;
-                nWords++;
-                if (all.contains(w)) hit++;
-            }
-            if (nWords > 1 && hit < nWords) continue;
-            int sc = 0;
-            if (name.equals(kw)) sc += 120;
-            else if (name.startsWith(kw)) sc += 90;
-            else if (name.contains(kw)) sc += 70;
-            if (desc.contains(kw)) sc += 35;
-            if (topics.contains(kw)) sc += 20;
-            if (owner.contains(kw)) sc += 10;
-            if (ctx != null && com.xunliu.downloader.Views.seen(ctx, r.fullName)) sc += 25;
-            sc += (int) Math.min(7, Math.log10(Math.max(0, r.stars) + 1));
-            if (sc <= 0) continue;
-            score.put(r.fullName, sc);
-            keep.add(r);
-        }
-        try {
-            java.util.Collections.sort(keep, new java.util.Comparator<Repo>() {
-                @Override
-                public int compare(Repo a, Repo b) {
-                    int sa = score.containsKey(a.fullName) ? score.get(a.fullName) : 0;
-                    int sb = score.containsKey(b.fullName) ? score.get(b.fullName) : 0;
-                    if (sa != sb) return sb - sa;
-                    return b.stars - a.stars;
-                }
-            });
-        } catch (Throwable ignored) {
-        }
-        return keep;
     }
 
     private static List<Repo> parseRepoList(String body) throws Exception {
@@ -648,6 +647,23 @@ public final class GithubClient {
     /** 接口备用入口：api.github.com 在国内经常要等十几秒，镜像域名有时反而更快。 */
     private static final String[] API_HOSTS = {
             "https://api.github.com"
+    };
+
+    /**
+     * 2.26.0：接口也走反代（照 GitApps 的做法——它的镜像清单明确支持「匿名 API 搜索」）。
+     * 形式是「前缀 + 完整 api 地址」，例如 https://gh-proxy.org/https://api.github.com/search/...
+     * 好处有两个：① 国内直连 api.github.com 常年 2–4 秒，反代常常几百毫秒；
+     * ② 匿名配额是「按出口 IP」算的，几个反代各有一份，60 次/小时不再那么快打光。
+     * 红线不变：带 Token 的请求永远只发官方（fetch() 里对 Authorization 有守卫），
+     * 反代只拿公开匿名的 JSON；返回不是 { / [ 开头的一律按失败处理，不会把 HTML 当数据。
+     */
+    private static final String[] API_MIRRORS = {
+            "https://edgeone.gh-proxy.org/",
+            "https://gh-proxy.org/",
+            "https://hk.gh-proxy.org/",
+            "https://ghproxy.net/",
+            "https://gh-proxy.com/",
+            "https://ghfast.top/"
     };
 
     /**
@@ -752,6 +768,16 @@ public final class GithubClient {
                 // 日志里 api.kkgithub.com 那 54 条 TLSV1_ALERT_UNRECOGNIZED_NAME 就是白连。
                 if (apiBad(host) || (ctx != null && Mirrors.isBad(ctx, host))) continue;
                 lines.add(host + url.substring("https://api.github.com".length()));
+            }
+            // 反代接口：前缀 + 完整地址（只加 3 条，别让一次竞速开出七八个连接）
+            int added = 0;
+            for (String m : API_MIRRORS) {
+                if (added >= 3 || lines.size() >= 5) break;
+                String line = m + url;
+                if (apiBad(line) || (ctx != null && Mirrors.isBad(ctx, line))) continue;
+                if (lines.contains(line)) continue;
+                lines.add(line);
+                added++;
             }
         } else {
             for (String m : Mirrors.candidates(url, true)) {

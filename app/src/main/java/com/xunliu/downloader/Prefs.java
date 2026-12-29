@@ -39,6 +39,63 @@ public final class Prefs {
         sp(c).edit().putBoolean("purify_mode", on).apply();
     }
 
+    // ---------------------------------------------------------------- AI 助手（2.30.27）
+    /** AI 接口地址（OpenAI 兼容，含 /v1）。空 = 用 AiClient.DEFAULT_BASE。 */
+    public static String aiBase(Context c) {
+        return sp(c).getString("ai_base", "");
+    }
+
+    public static void setAiBase(Context c, String v) {
+        sp(c).edit().putString("ai_base", v == null ? "" : v.trim()).apply();
+    }
+
+    /**
+     * AI 的 Key —— **存的是密文**（AndroidKeyStore AES/GCM，见 AiVault），这里返回解出来的明文。
+     * 解不开（换机 / 清数据 / 老的明文值）返回空串，AiClient 会回落到内置 key。
+     */
+    public static String aiKey(Context c) {
+        String raw = sp(c).getString("ai_key", "");
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.startsWith("v1:")) {
+            String plain = AiVault.open(raw);
+            if (!plain.isEmpty()) return plain;
+            // 解不开：把这段废密文清掉，别每次读都白试一遍
+            sp(c).edit().remove("ai_key").apply();
+            return "";
+        }
+        // 老版本存的是明文：读出来顺手加密迁移（一次性）
+        String plain = raw.trim();
+        String sealed = AiVault.seal(plain);
+        if (!sealed.isEmpty()) sp(c).edit().putString("ai_key", sealed).apply();
+        return plain;
+    }
+
+    public static void setAiKey(Context c, String v) {
+        String plain = v == null ? "" : v.trim();
+        if (plain.isEmpty()) {
+            sp(c).edit().remove("ai_key").apply();
+            return;
+        }
+        String sealed = AiVault.seal(plain);
+        // 加密失败（极少数 ROM 的 Keystore 抽风）：宁可存明文也别丢用户填的 key
+        sp(c).edit().putString("ai_key", sealed.isEmpty() ? plain : sealed).apply();
+    }
+
+    /** 设置页显示用：只说「有没有」，不吐明文、也不吐尾巴。 */
+    public static String aiKeyState(Context c) {
+        String raw = sp(c).getString("ai_key", "");
+        return (raw == null || raw.isEmpty()) ? "内置（混淆）" : "已填（加密存储）";
+    }
+
+    /** 模型名。空 = 用 AiClient.DEFAULT_MODEL。 */
+    public static String aiModel(Context c) {
+        return sp(c).getString("ai_model", "");
+    }
+
+    public static void setAiModel(Context c, String v) {
+        sp(c).edit().putString("ai_model", v == null ? "" : v.trim()).apply();
+    }
+
     /** 界面上显示的产品名：净化时叫 git.app（只改展示文字，包名 / 仓库 / 自更新地址一律不动）。 */
     public static String brand(Context c) {
         return purify(c) ? "git.app" : "迅流下载";

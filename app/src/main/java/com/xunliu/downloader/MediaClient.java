@@ -1,0 +1,309 @@
+package com.xunliu.downloader;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 站外媒体搜索（2.30.33）：音乐走网易云，视频走 B 站。
+ *
+ * <p>为什么是这两家：国内直连可用、不用代理、都有公开的搜索接口，不需要 App 里塞第三方 key。
+ * 视频播放不自己解流，交给 {@link WebActivity} 打开官方播放页 —— B 站的播放授权在 WebView 里
+ * 走 H5，自己解直链既违规也天天失效。
+ *
+ * <p>音乐播放走 {@link MediaBar}：先把这个跳转地址（song/media/outer/url）跟到最终 cdn 直链，
+ * 再喂给 MediaPlayer。没版权的歌这里会拿不到直链，直接报「这首没版权」。
+ */
+public final class MediaClient {
+
+    public static final int MUSIC = 1;
+    public static final int VIDEO = 2;
+
+    /** 一条搜索结果。字段名跟 UI 对齐：标题 / 副标题 / 封面 / 右上角小字。 */
+    public static class Item {
+        public int kind;
+        public String id;
+        public String title = "";
+        public String sub = "";
+        public String cover = "";
+        public String extra = "";
+    }
+
+    public interface Cb {
+        void onResult(List<Item> data, String error);
+    }
+
+    /** 直链回调（音乐用）。 */
+    public interface UrlCb {
+        void onUrl(String url, String error);
+    }
+
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static final String UA = "Mozilla/5.0 (Linux; Android 13; 23117RK66C) "
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    private MediaClient() {
+    }
+
+    // ---------------------------------------------------------------- 音乐
+
+    /**
+     * 网易云搜歌。
+     *
+     * <p>用 web 版搜索接口（api/search/get/web），不需要登录态；给个 appver cookie 能显著降低 405。
+     */
+    public static void searchMusic(final String kw, final Cb cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                String err = null;
+                List<Item> out = new ArrayList<>();
+                try {
+                    String u = "https://music.163.com/api/search/get/web?csrf_token=&s="
+                            + enc(kw) + "&type=1&offset=0&limit=15";
+                    String body = http(u, "https://music.163.com/",
+                            "appver=8.9.75; os=android; deviceId=xunliu");
+                    JSONObject o = new JSONObject(body);
+                    JSONObject res = o.optJSONObject("result");
+                    JSONArray arr = res == null ? null : res.optJSONArray("songs");
+                    if (arr == null) {
+                        int code = o.optInt("code", -1);
+                        err = code == 405 ? "网易云要登录态了（405），稍后再试或换个词" : "没搜到歌";
+                    } else {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject s = arr.optJSONObject(i);
+                            if (s == null) continue;
+                            Item it = new Item();
+                            it.kind = MUSIC;
+                            it.id = String.valueOf(s.optLong("id", 0));
+                            it.title = s.optString("name", "");
+                            JSONArray ar = s.optJSONArray("artists");
+                            if (ar != null && ar.length() > 0) {
+                                it.sub = ar.optJSONObject(0).optString("name", "");
+                            }
+                            JSONObject al = s.optJSONObject("album");
+                            if (al != null) {
+                                String an = al.optString("name", "");
+                                if (!an.isEmpty()) it.sub = it.sub + " · " + an;
+                            }
+                            long ms = s.optLong("duration", 0);
+                            it.extra = ms > 0 ? (ms / 60000) + ":" + pad((ms / 1000) % 60) : "";
+                            // fee：0 免费 / 1 会员 / 4 付费专辑。标出来，免得点进去才发现要会员
+                            int fee = s.optInt("fee", 0);
+                            if (fee == 1 || fee == 4) it.extra = "VIP · " + it.extra;
+                            if (it.title.isEmpty() || it.id.equals("0")) continue;
+                            out.add(it);
+                        }
+                        if (out.isEmpty()) err = "没搜到歌";
+                    }
+                } catch (Throwable t) {
+                    err = "音乐搜索失败：" + shortErr(t);
+                }
+                post(out, err, cb);
+            }
+        });
+    }
+
+    /**
+     * 取一首歌的可播直链。
+     *
+     * <p>song/media/outer/url 会 302 到真实 cdn；没版权的歌跳到空地址，这里当成「没版权」返回。
+     */
+    public static void songUrl(final String id, final UrlCb cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                String url = null;
+                String err = null;
+                try {
+                    String start = "https://music.163.com/song/media/outer/url?id=" + id + ".mp3";
+                    url = follow(start, "https://music.163.com/", 6);
+                    if (url == null || url.isEmpty()
+                            || url.contains("404") || url.contains("music.163.com/song/media")) {
+                        err = "这首要会员或没版权，换一首";
+                        url = null;
+                    }
+                } catch (Throwable t) {
+                    err = "取播放地址失败：" + shortErr(t);
+                }
+                final String u = url;
+                final String e = err;
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        cb.onUrl(u, e);
+                    }
+                });
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- 视频
+
+    /**
+     * B 站搜视频。
+     *
+     * <p>search/type 是未签名接口，偶尔 -412 风控；带了 buvid3 与 Referer 成功率明显高。
+     * 真被拦了就老实说被拦了，不假装没结果。
+     */
+    public static void searchVideo(final String kw, final Cb cb) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                String err = null;
+                List<Item> out = new ArrayList<>();
+                try {
+                    String u = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword="
+                            + enc(kw) + "&page=1";
+                    String body = http(u, "https://www.bilibili.com/",
+                            "buvid3=" + buvid() + "infoc;");
+                    JSONObject o = new JSONObject(body);
+                    int code = o.optInt("code", 0);
+                    JSONObject data = o.optJSONObject("data");
+                    JSONArray arr = data == null ? null : data.optJSONArray("result");
+                    if (code == -412) {
+                        err = "B 站风控拦了（-412），换个词或过会儿再搜";
+                    } else if (arr == null) {
+                        err = code == 0 ? "没搜到视频" : "B 站返回 " + code;
+                    } else {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject v = arr.optJSONObject(i);
+                            if (v == null) continue;
+                            String bv = v.optString("bvid", "");
+                            if (bv.isEmpty()) continue;
+                            Item it = new Item();
+                            it.kind = VIDEO;
+                            it.id = bv;
+                            it.title = strip(v.optString("title", ""));
+                            it.sub = v.optString("author", "");
+                            String pic = v.optString("pic", "");
+                            if (pic.startsWith("//")) pic = "https:" + pic;
+                            it.cover = pic;
+                            String dur = v.optString("duration", "");
+                            int play = v.optInt("play", 0);
+                            it.extra = (dur.isEmpty() ? "" : dur)
+                                    + (play > 0 ? (dur.isEmpty() ? "" : " · ") + Fmt.count(play) + " 播放" : "");
+                            out.add(it);
+                        }
+                        if (out.isEmpty()) err = "没搜到视频";
+                    }
+                } catch (Throwable t) {
+                    err = "视频搜索失败：" + shortErr(t);
+                }
+                post(out, err, cb);
+            }
+        });
+    }
+
+    public static String videoPage(String bvid) {
+        return "https://www.bilibili.com/video/" + bvid;
+    }
+
+    // ---------------------------------------------------------------- 内部
+
+    private static void post(final List<Item> d, final String err, final Cb cb) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                cb.onResult(d, err);
+            }
+        });
+    }
+
+    private static String http(String url, String referer, String cookie) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection(Proxy.NO_PROXY);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(12000);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept", "*/*");
+        if (referer != null) c.setRequestProperty("Referer", referer);
+        if (cookie != null) c.setRequestProperty("Cookie", cookie);
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        String body = in == null ? "" : read(in);
+        c.disconnect();
+        if (code >= 400) throw new Exception("HTTP " + code);
+        return body;
+    }
+
+    /** 手动跟 302，拿最终地址（MediaPlayer 跟不了带 Referer 的跳转）。 */
+    private static String follow(String url, String referer, int hop) throws Exception {
+        String cur = url;
+        for (int i = 0; i < hop; i++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection(Proxy.NO_PROXY);
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", UA);
+            if (referer != null) c.setRequestProperty("Referer", referer);
+            int code = c.getResponseCode();
+            String loc = c.getHeaderField("Location");
+            c.disconnect();
+            if (code >= 300 && code < 400 && loc != null && !loc.isEmpty()) {
+                cur = loc.startsWith("http") ? loc : new URL(new URL(cur), loc).toString();
+                continue;
+            }
+            return code >= 400 ? null : cur;
+        }
+        return cur;
+    }
+
+    private static String read(InputStream in) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] b = new byte[8192];
+        int n;
+        while ((n = in.read(b)) > 0 && bo.size() < 800 * 1024) bo.write(b, 0, n);
+        in.close();
+        return new String(bo.toByteArray(), "UTF-8");
+    }
+
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8");
+        } catch (Throwable t) {
+            return s;
+        }
+    }
+
+    private static String pad(long n) {
+        return n < 10 ? "0" + n : String.valueOf(n);
+    }
+
+    /** 去掉 B 站标题里的 <em class="keyword"> 高亮标签与常见实体。 */
+    private static String strip(String s) {
+        if (s == null) return "";
+        String t = s.replaceAll("<[^>]+>", "");
+        return t.replace("&amp;", "&").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">");
+    }
+
+    private static String buvid() {
+        // 不需要真随机强度，只要看起来像：B 站只校验格式
+        String hex = Long.toHexString(System.currentTimeMillis());
+        while (hex.length() < 32) hex = hex + "0";
+        return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-"
+                + hex.substring(12, 16) + "-" + hex.substring(16, 20)
+                + "-" + hex.substring(0, 12);
+    }
+
+    private static String shortErr(Throwable t) {
+        String m = t.getMessage();
+        if (m == null) return t.getClass().getSimpleName();
+        return m.length() > 60 ? m.substring(0, 60) : m;
+    }
+}

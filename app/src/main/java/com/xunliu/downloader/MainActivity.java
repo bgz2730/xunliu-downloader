@@ -340,6 +340,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         safe("home.searchFab", new Runnable() {
             @Override public void run() { attachSearchFab(); }
         });
+        safe("home.aiFab", new Runnable() {
+            @Override public void run() { attachAiFab(); }
+        });
         // 2.30.26：净化模式最后落一次（快捷入口 / 悬浮钮此时都已建好，收起来才干净）
         safe("home.purify", new Runnable() {
             @Override public void run() { applyPurify(); }
@@ -476,6 +479,48 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             });
             row.addView(tile);
         }
+    }
+
+    /**
+     * 主页悬浮 AI 钮（2.30.27）：商店页右下角，压在搜索圆钮上方一格。
+     * 两种界面风格都建 —— 这是功能入口，不是装饰。
+     */
+    private void attachAiFab() {
+        if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
+        final android.view.ViewGroup root = (android.view.ViewGroup) findViewById(R.id.root);
+        if (root.findViewWithTag("homeAiFab") != null) return;
+        int side = dp(54);
+        android.widget.FrameLayout fab = new android.widget.FrameLayout(this);
+        fab.setTag("homeAiFab");
+        fab.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        fab.setElevation(dp(8));
+        TextView t = new TextView(this);
+        t.setText("AI");
+        t.setTextSize(15f);
+        t.setTextColor(0xFFFFFFFF);
+        t.setGravity(Gravity.CENTER);
+        t.getPaint().setFakeBoldText(true);
+        fab.addView(t, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout.LayoutParams(side, side);
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.rightMargin = dp(16);
+        // 搜索圆钮在 bottomMargin = navbar+16 的位置；AI 钮站它上面，留 12dp 间隙
+        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2) + dp(58) + dp(12);
+        root.addView(fab, lp);
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Anim.press(fab, 0.94f);
+                Track.click("MainActivity", "悬浮 AI");
+                try {
+                    AiSheet.open(MainActivity.this);
+                } catch (Throwable e) {
+                    toast("AI 面板打不开：" + e);
+                }
+            }
+        });
+        if (Prefs.purify(this)) fab.setVisibility(View.GONE);
     }
 
     /** 右侧独立 54dp 圆形搜索按钮（悬浮在导航胶囊右边）。 */
@@ -2807,6 +2852,20 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             fab = ((android.view.ViewGroup) root).findViewWithTag("homeSearchFab");
         }
         if (fab != null) fab.setVisibility(on ? View.GONE : View.VISIBLE);
+        View aiFab = null;
+        if (root instanceof android.view.ViewGroup) {
+            aiFab = ((android.view.ViewGroup) root).findViewWithTag("homeAiFab");
+        }
+        // 2.30.29：净化模式下 AI 钮保留（用户要求「净化也能用 AI」）；
+        // 搜索钮被收走了，AI 钮顺势下移到原搜索钮的位置，别在半空悬着。
+        if (aiFab != null) {
+            aiFab.setVisibility(View.VISIBLE);
+            android.widget.FrameLayout.LayoutParams lp =
+                    (android.widget.FrameLayout.LayoutParams) aiFab.getLayoutParams();
+            lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2)
+                    + (on ? 0 : dp(58) + dp(12));
+            aiFab.setLayoutParams(lp);
+        }
         // 快捷入口整块重建（4 个 ↔ 2 个）
         LinearLayout quick = findViewById(R.id.quickBox);
         if (quick != null) {
@@ -2926,6 +2985,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         .setInterpolator(new android.view.animation.DecelerateInterpolator())
                         .start();
             }
+        }
+    }
+
+    /** AI 面板选附件：Dialog 自己收不到回调，统一在这里接。 */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AiSheet.REQ_FILE) {
+            if (resultCode == RESULT_OK && data != null) AiSheet.onFilePicked(this, data);
+            return;
         }
     }
 
@@ -3587,6 +3656,42 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return settingsRow(card, title, sub, false, value);
     }
 
+    /**
+     * AI 让它「干活」的落点（2.30.32）。
+     *
+     * <p>交给 AI 面板调：面板只管说「用户要哪个页面」，具体怎么打开还是这里说了算。
+     * 不认识的 page 一律当作没这回事，返回 false。
+     */
+    boolean aiGo(String page) {
+        if (page == null) return false;
+        String p = page.trim().toLowerCase();
+        if ("settings".equals(p)) {
+            showSettings();
+            return true;
+        }
+        if ("download".equals(p)) {
+            startActivity(new android.content.Intent(this, DownloadsActivity.class));
+            return true;
+        }
+        if ("store".equals(p)) {
+            openPanel(HomePanel.TAB_STORE);
+            return true;
+        }
+        if ("follow".equals(p)) {
+            openPanel(HomePanel.TAB_FOLLOW);
+            return true;
+        }
+        if ("msg".equals(p)) {
+            openPanel(HomePanel.TAB_MSG);
+            return true;
+        }
+        if ("gh".equals(p)) {
+            openPanel(HomePanel.TAB_GH);
+            return true;
+        }
+        return false;
+    }
+
     private void showSettings() {
         final Dialog d = sheet(R.layout.dialog_settings);
         // 目标稿的「设置」是一整页（大标题 + 分组卡 + 极光底），不是从底部升起的抽屉：
@@ -3703,6 +3808,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         });
                     }
                 }, true);
+
 
         LinearLayout g1 = settingsGroup(body, "外观与交互");
         // 界面风格：极光玻璃 / 液态玻璃，切换即重建页面（只换绘制层，不动布局与逻辑）
@@ -4796,6 +4902,48 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
         int h = id > 0 ? getResources().getDimensionPixelSize(id) : 0;
         return Math.min(h, dp(48));
+    }
+
+    // ---- AI 设置用的几个小工具（2.30.27）----------------------------------------
+    private interface StringCb {
+        void onText(String v);
+    }
+
+    /** 一行输入框的取值弹窗（和确认弹窗一个风格，只是多了输入）。 */
+    private void askText(final String title, String initial, final StringCb cb) {
+        final EditText et = new EditText(this);
+        et.setText(initial == null ? "" : initial);
+        et.setHint(title);
+        et.setTextSize(13.5f);
+        et.setSingleLine(true);
+        int p = dp(18);
+        et.setPadding(p, dp(6), p, dp(6));
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dlg, int w) {
+                        if (cb != null) cb.onText(et.getText() == null ? "" : et.getText().toString().trim());
+                    }
+                })
+                .show();
+    }
+
+    /** 接口地址显示成短域名，别让一行被一长串 URL 撑爆。 */
+    private String shortUrl(String u) {
+        if (u == null || u.trim().isEmpty()) return "内置";
+        String s = u.trim().replace("https://", "").replace("http://", "");
+        if (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.length() > 26 ? s.substring(0, 26) + "…" : s;
+    }
+
+    /** Key 只露尾巴四位。 */
+    private String maskKey(String k) {
+        if (k == null || k.trim().isEmpty()) return "内置";
+        String s = k.trim();
+        return s.length() <= 4 ? "已填" : "已填 · " + s.substring(s.length() - 4);
     }
 
     private void toast(String s) {

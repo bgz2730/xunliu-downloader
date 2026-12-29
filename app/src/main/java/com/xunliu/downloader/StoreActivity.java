@@ -277,6 +277,7 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         miniBar.setVisibility(View.VISIBLE);
         miniName.setText(t.name);
         miniState.setText(statusText(t));
+        miniProgress.setFlow(t.sizeUnknown() && t.status == Task.RUNNING);
         miniProgress.setProgress(t.size > 0 ? (float) t.done / t.size : 0f);
         miniProgress.setFailed(t.status == Task.ERROR);
     }
@@ -285,8 +286,10 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         switch (t.status) {
             case Task.RUNNING:
                 String sp = Fmt.speed(t.speed);
+                if (t.sizeUnknown()) return (sp.isEmpty() ? "连接中" : sp) + " · 已下 " + Fmt.size(t.done);
                 return (sp.isEmpty() ? "连接中" : sp) + " · " + t.progress() + "%";
             case Task.PAUSED:
+                if (t.sizeUnknown()) return "已暂停 · 已下 " + Fmt.size(t.done);
                 return "已暂停 · " + t.progress() + "%";
             case Task.DONE:
                 return "✓ 已完成";

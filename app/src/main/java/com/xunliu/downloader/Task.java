@@ -34,6 +34,22 @@ public class Task {
     public int status = QUEUED;
     public boolean ranged = false;
     /**
+     * 服务器没给 content-length（用 chunked 流式返回，Gitee 的源码 zip 就是这样）：
+     * 大小未知、不能分段、也不能续传，只能一条连接读到 EOF，读完再按实际字节补 size。
+     */
+    public boolean unknownSize = false;
+
+    /** 最近一次响应里的 Content-Type（小写）。用来识别「下回来的是网页而不是文件」。 */
+    public String ctype = "";
+
+    /**
+     * 总大小未知（Gitee 的 chunked 归档）：算不出百分比。
+     * UI 看到 true 就别显示 0%/100%，改显示「已下多少」。
+     */
+    public boolean sizeUnknown() {
+        return unknownSize || size <= 0;
+    }
+    /**
      * 这个任务是否需要认证（私有仓库）。为 true 时：一律不走第三方中转，
      * 也不允许任何代理地址收到认证头 —— 见 DownloadEngine.open()。
      */

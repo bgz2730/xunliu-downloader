@@ -1,7 +1,18 @@
 package com.xunliu.downloader;
 
-/** GitHub 仓库条目（商店列表用）。 */
+/** 仓库条目（商店 / 搜索用）。source 区分来自 GitHub 还是 Gitee，两边结果永不混在一起。 */
 public class Repo {
+
+    /** GitHub。 */
+    public static final String GH = "gh";
+    /** Gitee。 */
+    public static final String GE = "ge";
+
+    /** 这个条目属于哪个平台：默认 GitHub。 */
+    public String source = GH;
+
+    /** 检索接口给的相关度分（Gitee 有 _score，GitHub 没有，默认 0），只参与排序。 */
+    public double relScore = 0;
 
     private static final int[][] PALETTE = {
             {0xFF8CEBA1, 0xFF3BC96A},
@@ -42,6 +53,20 @@ public class Repo {
         r.curated = true;
         r.avatarUrl = r.owner.isEmpty() ? "" : ("https://github.com/" + r.owner + ".png?size=128");
         return r;
+    }
+
+    public boolean isGitee() {
+        return GE.equals(source);
+    }
+
+    /** 平台域名：拼主页链接、判断"这是哪边的资源"都用它。 */
+    public String host() {
+        return isGitee() ? "gitee.com" : "github.com";
+    }
+
+    /** 仓库主页。 */
+    public String webUrl() {
+        return "https://" + host() + "/" + (fullName == null ? "" : fullName);
     }
 
     public String letter() {

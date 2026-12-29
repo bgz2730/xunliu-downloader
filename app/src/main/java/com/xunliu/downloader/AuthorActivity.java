@@ -28,6 +28,11 @@ public class AuthorActivity extends AppCompatActivity {
 
     public static final String EXTRA_LOGIN = "login";
     public static final String EXTRA_REPO = "repo";
+    /** 作者来自哪个平台："gh"（默认）或 "ge"。页内所有请求、外链、按钮都按它分流。 */
+    public static final String EXTRA_SOURCE = "source";
+
+    /** 这位作者是 Gitee 上的：资料/仓库走 Gitee 接口，链接指向 gitee.com。 */
+    private boolean ge;
 
     private final List<Repo> items = new ArrayList<>();
     /** 全部 / 软件（APK） / 源码 · 库，作者仓库按类型归类。 */
@@ -67,6 +72,7 @@ public class AuthorActivity extends AppCompatActivity {
             finish();
             return;
         }
+        ge = Repo.GE.equals(getIntent().getStringExtra(EXTRA_SOURCE));
 
         // 仓库行不再由 RecyclerView 托管：它 wrap_content 待在 ScrollView 里时只会量到「一屏」，
         // 51 个仓库也只画 3 个 —— 改成往 LinearLayout 里逐行塞 View，行本身还是 StoreAdapter 造的，
@@ -98,7 +104,9 @@ public class AuthorActivity extends AppCompatActivity {
             @Override
             public boolean onLongClick(View v) {
                 if (loginNow == null || loginNow.isEmpty()) return false;
-                LinkKit.copy(AuthorActivity.this, "https://github.com/" + loginNow);
+                LinkKit.copy(AuthorActivity.this, ge
+                        ? ("https://gitee.com/" + loginNow)
+                        : ("https://github.com/" + loginNow));
                 return true;
             }
         };
@@ -114,6 +122,10 @@ public class AuthorActivity extends AppCompatActivity {
         followers.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (ge) {
+                    Tip.show(AuthorActivity.this, "Gitee 侧暂不支持查看粉丝列表");
+                    return;
+                }
                 Track.click("AuthorActivity", "粉丝列表");
                 openConnections(true);
             }
@@ -123,12 +135,18 @@ public class AuthorActivity extends AppCompatActivity {
         following.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (ge) {
+                    Tip.show(AuthorActivity.this, "Gitee 侧暂不支持查看关注列表");
+                    return;
+                }
                 Track.click("AuthorActivity", "关注列表");
                 openConnections(false);
             }
         });
 
         View discuss = findViewById(R.id.btnDiscuss);
+        // 讨论区读的是 GitHub 仓库的 issues/讨论，Gitee 条目下没有对应物，直接收起这个入口
+        if (ge) discuss.setVisibility(View.GONE);
         discuss.setBackground(Ui.subtle(this, 16f));
         discuss.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -144,6 +162,11 @@ public class AuthorActivity extends AppCompatActivity {
             @Override
             public void onClick(View v) {
                 Track.click("AuthorActivity", "作者资料");
+                if (ge) {
+                    // Gitee 没有对应的资料接口可拆成小窗，站内浏览打开它的主页
+                    WebActivity.open(AuthorActivity.this, "https://gitee.com/" + login, "Gitee 主页");
+                    return;
+                }
                 // 不跳浏览器、也不压整屏：就在当前页面弹一张小窗（和讨论区同款）
                 ProfileSheet.open(AuthorActivity.this, login, avaUrl);
             }
@@ -189,7 +212,65 @@ public class AuthorActivity extends AppCompatActivity {
     }
 
     private void loadProfile() {
+        if (ge) {
+            loadProfileGe();
+        } else {
+            loadProfileGh();
+        }
+    }
+
+    private void loadProfileGh() {
         GithubClient.user(login, new GithubClient.Callback<Owner>() {
+            @Override
+            public void onResult(Owner o, String error) {
+                if (o == null) {
+                    ((TextView) findViewById(R.id.bio)).setText(
+                            error == null ? "作者信息取不到" : error);
+                    return;
+                }
+                ((TextView) findViewById(R.id.name)).setText(o.display());
+                ((TextView) findViewById(R.id.login)).setText("@" + o.login);
+                TextView bio = findViewById(R.id.bio);
+                String b = o.bio == null ? "" : o.bio.trim();
+                bio.setText(b.isEmpty() ? "这位作者还没写简介" : b);
+                ((TextView) findViewById(R.id.statRepos)).setText(Fmt.count(o.repos));
+                ((TextView) findViewById(R.id.statFollowers)).setText(Fmt.count(o.followers));
+                ((TextView) findViewById(R.id.statFollowing)).setText(Fmt.count(o.following));
+
+                TextView extra = findViewById(R.id.extra);
+                StringBuilder sb = new StringBuilder();
+                if (o.location != null && !o.location.trim().isEmpty()) sb.append("📍 ").append(o.location.trim());
+                if (o.created != null && o.created.length() >= 10) {
+                    if (sb.length() > 0) sb.append("   ");
+                    sb.append("加入于 ").append(o.created.substring(0, 10));
+                }
+                if (sb.length() > 0) {
+                    extra.setText(sb.toString());
+                    extra.setVisibility(View.VISIBLE);
+                }
+
+                final ImageView av = findViewById(R.id.avatar);
+                final String url = o.avatarUrl;
+                avaUrl = url == null ? "" : url;
+                Bitmap cached = ImageLoader.cached(url);
+                if (cached != null) {
+                    av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, cached));
+                } else if (!TextUtils.isEmpty(url)) {
+                    av.setTag(url);
+                    ImageLoader.load(url, new ImageLoader.Callback() {
+                        @Override
+                        public void onLoaded(Bitmap bmp) {
+                            if (bmp == null || av.getTag() == null || !av.getTag().equals(url)) return;
+                            av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, bmp));
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void loadProfileGe() {
+        GiteeClient.user(login, new GithubClient.Callback<Owner>() {
             @Override
             public void onResult(Owner o, String error) {
                 if (o == null) {
@@ -283,7 +364,36 @@ public class AuthorActivity extends AppCompatActivity {
     }
 
     private void loadRepos() {
+        if (ge) {
+            loadReposGe();
+        } else {
+            loadReposGh();
+        }
+    }
+
+    private void loadReposGh() {
         GithubClient.userRepos(login, new GithubClient.Callback<List<Repo>>() {
+            @Override
+            public void onResult(List<Repo> data, String error) {
+                allItems.clear();
+                if (data != null) allItems.addAll(data);
+                applyType();
+
+                long stars = 0;
+                long forks = 0;
+                for (Repo r : allItems) {
+                    stars += r.stars;
+                    forks += r.forks;
+                }
+                ((TextView) findViewById(R.id.statStars)).setText(Fmt.count(stars));
+                ((TextView) findViewById(R.id.statForks)).setText(Fmt.count(forks));
+                prefetchTags();
+            }
+        });
+    }
+
+    private void loadReposGe() {
+        GiteeClient.userRepos(login, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
                 allItems.clear();
@@ -309,6 +419,7 @@ public class AuthorActivity extends AppCompatActivity {
      * 走的是带缓存的接口（同一仓库 3 分钟内只问一次），最多 6 个，不会把匿名额度吃光。
      */
     private void prefetchTags() {
+        if (ge) return;   // 补问最新版走的是 GitHub 的 releases，对 Gitee 作者页没有意义
         // 走统一的 RepoProbe：并发 4、120ms 内结果合并成一次刷新、**1.5 秒总超时兜底**。
         // 以前这里是裸循环发 6 个请求、每个回调各自 notifyDataSetChanged()：既没有收工日志
         // （日志里作者页只有 net.fail），也会让列表反复整表刷新。

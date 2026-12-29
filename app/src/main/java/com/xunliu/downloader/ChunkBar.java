@@ -51,6 +51,59 @@ public class ChunkBar extends View {
         anim.start();
     }
 
+    private boolean flow = false;
+    private float flowPos = 0f;
+    private android.animation.ValueAnimator flowAnim;
+
+    /**
+     * 大小未知（Gitee 的 chunked 归档）时用「流动」态：没有总长就没有百分比，
+     * 画一块来回扫的光带表示「在跑」。切回已知大小时记得 setFlow(false)。
+     */
+    public void setFlow(boolean f) {
+        if (flow == f) return;
+        flow = f;
+        if (f) {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+            progress = 0f;
+            if (flowAnim != null) flowAnim.cancel();
+            flowAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            flowAnim.setDuration(1100);
+            flowAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            flowAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            flowAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    flowPos = (float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            flowAnim.start();
+        } else {
+            if (flowAnim != null) {
+                flowAnim.cancel();
+                flowAnim = null;
+            }
+            flowPos = 0f;
+        }
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (flowAnim != null) {
+            flowAnim.cancel();
+            flowAnim = null;
+        }
+        if (anim != null) {
+            anim.cancel();
+            anim = null;
+        }
+    }
+
     public void setFailed(boolean f) {
         if (failed != f) {
             failed = f;
@@ -70,6 +123,21 @@ public class ChunkBar extends View {
         rect.set(0, 0, ww, hh);
         canvas.drawRoundRect(rect, r, r, trackPaint);
 
+        if (flow) {
+            // 一块 34% 宽的亮带从左边扫到右边（-34% → 100%），首尾各留一点余量
+            float bandW = ww * 0.34f;
+            float x = (ww + bandW) * flowPos - bandW;
+            int from = failed ? 0xFFFFA79A : colorFrom;
+            int to = failed ? 0xFFE5483F : colorTo;
+            fillPaint.setShader(new LinearGradient(x, 0, x + bandW, 0, from, to, Shader.TileMode.CLAMP));
+            float l = Math.max(0f, x), r2 = Math.min(ww, x + bandW);
+            if (r2 > l) {
+                rect.set(l, 0, r2, hh);
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+            }
+            fillPaint.setShader(null);
+            return;
+        }
         if (progress <= 0f) return;
         float fw = Math.max(hh, ww * progress);
         int from = failed ? 0xFFFFA79A : colorFrom;

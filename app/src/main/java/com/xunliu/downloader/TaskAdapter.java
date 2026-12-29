@@ -129,6 +129,9 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             to = 0xFF8365E6;
         }
         iconBox.setBackground(Ui.gradient(ctx, 16f, from, to));
+        // 大小未知：没有百分比，进度条改成「流动」态（在跑，但量不出到哪了）
+        boolean unk = t.sizeUnknown();
+        bar.setFlow(unk && t.status == Task.RUNNING);
         float pr = t.size > 0 ? (float) t.done / t.size : 0f;
         bar.setProgress(pr);
         bar.setFailed(t.status == Task.ERROR);
@@ -137,12 +140,18 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         switch (t.status) {
             case Task.RUNNING:
                 String sp = Fmt.speed(t.speed);
-                st = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
-                        + Fmt.size(t.done) + " / " + sizeText;
+                if (unk) {
+                    // 以前这里硬套 progress()==0 → 永远「0%」，看起来像卡住
+                    st = (sp.isEmpty() ? "连接中…" : sp + " · ") + "已下 " + Fmt.size(t.done) + "（大小未知）";
+                } else {
+                    st = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
+                            + Fmt.size(t.done) + " / " + sizeText;
+                }
                 color = Ui.textPrimary(ctx);
                 break;
             case Task.PAUSED:
-                st = "已暂停 · " + t.progress() + "% · " + Fmt.size(t.done);
+                st = unk ? "已暂停 · 已下 " + Fmt.size(t.done)
+                        : "已暂停 · " + t.progress() + "% · " + Fmt.size(t.done);
                 color = Ui.textTertiary(ctx);
                 break;
             case Task.DONE:
@@ -169,6 +178,9 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             } else if (t.status == Task.ERROR) {
                 pct.setText("失败");
                 pct.setTextColor(ctx.getResources().getColor(R.color.danger));
+            } else if (unk) {
+                pct.setText(t.status == Task.RUNNING ? "下载中" : "待续");
+                pct.setTextColor(Ui.textSecondary(ctx));
             } else {
                 pct.setText(t.progress() + "%");
                 pct.setTextColor(t.status == Task.RUNNING ? Ui.textPrimary(ctx) : Ui.textTertiary(ctx));
@@ -225,6 +237,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         }
         h.iconBox.setBackground(Ui.gradient(ctx, 16f, from, to));
 
+        boolean unk2 = t.sizeUnknown();
+        h.bar.setFlow(unk2 && t.status == Task.RUNNING);
         float p = t.size > 0 ? (float) t.done / t.size : 0f;
         h.bar.setProgress(p);
         h.bar.setFailed(t.status == Task.ERROR);
@@ -237,6 +251,9 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             } else if (t.status == Task.ERROR) {
                 h.pct.setText("失败");
                 h.pct.setTextColor(ctx.getResources().getColor(R.color.danger));
+            } else if (unk2) {
+                h.pct.setText(t.status == Task.RUNNING ? "下载中" : "待续");
+                h.pct.setTextColor(Ui.textSecondary(ctx));
             } else {
                 h.pct.setText(t.progress() + "%");
                 h.pct.setTextColor(t.status == Task.RUNNING ? Ui.textPrimary(ctx) : Ui.textTertiary(ctx));
@@ -248,12 +265,17 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         switch (t.status) {
             case Task.RUNNING:
                 String sp = Fmt.speed(t.speed);
-                status = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
-                        + Fmt.size(t.done) + " / " + sizeText;
+                if (unk2) {
+                    status = (sp.isEmpty() ? "连接中…" : sp + " · ") + "已下 " + Fmt.size(t.done) + "（大小未知）";
+                } else {
+                    status = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
+                            + Fmt.size(t.done) + " / " + sizeText;
+                }
                 color = Ui.textPrimary(ctx);
                 break;
             case Task.PAUSED:
-                status = "已暂停 · " + t.progress() + "% · " + Fmt.size(t.done);
+                status = unk2 ? "已暂停 · 已下 " + Fmt.size(t.done)
+                        : "已暂停 · " + t.progress() + "% · " + Fmt.size(t.done);
                 color = Ui.textTertiary(ctx);
                 break;
             case Task.DONE:

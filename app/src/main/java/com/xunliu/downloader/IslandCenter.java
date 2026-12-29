@@ -125,7 +125,11 @@ public final class IslandCenter {
 
             if (running != null) {
                 tapTask = running;
-                is.progress(running.progress(), shortName(running.name));
+                if (running.sizeUnknown()) {
+                    is.progressUnknown(running.done, shortName(running.name));
+                } else {
+                    is.progress(running.progress(), shortName(running.name));
+                }
             } else if (queued != null) {
                 tapTask = queued;
                 is.progress(0, "排队中 · " + shortName(queued.name));

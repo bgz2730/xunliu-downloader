@@ -13,6 +13,13 @@ public class Asset {
     public boolean isApk = false;
     /** true = 由仓库 tag 自动生成的源码归档（作者没上传源码时用）。 */
     public boolean generatedSource = false;
+    /**
+     * true = 这个文件只能去网页里拿（点了打开 webUrl，不直接下）。
+     * Gitee 的源码归档（archive/xxx.zip）匿名下载只会返回一个「请登录」的 HTML 页，
+     * 硬下就是 46KB 的假文件，所以这一类改成「去网页」。
+     */
+    public boolean webOnly = false;
+    public String webUrl = "";
 
     /** 类型归类：APK / IPA / 源码 / 压缩包 / 文档 / 图片 / 校验文件 / 其他，方便一眼看清下什么。 */
     public String kind() {

@@ -93,7 +93,7 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         }
         TextView sumDir = findViewById(R.id.sumDir);
         if (sumDir != null) {
-            sumDir.setText("文件保存到 Download/迅流下载/ · 下完自动从列表移除（文件保留）");
+            sumDir.setText("文件保存到 Download/迅流下载/ · 下完保留在列表，右上角可清空完成项");
         }
 
         View back = findViewById(R.id.back);

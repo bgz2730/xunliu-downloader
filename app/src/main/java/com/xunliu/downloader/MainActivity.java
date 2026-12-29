@@ -3208,6 +3208,33 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         LinearLayout g0 = settingsGroup(body, "账号");
         accountRows(g0, d);
 
+        // ---------------------------------------------------------- 0.5 资源平台
+        // 搜索页现在要"选平台"，Gitee 那边没有令牌搜不出东西，所以入口必须放在能找到的地方
+        LinearLayout gp = settingsGroup(body, "资源平台");
+        final SetRow[] geRow = new SetRow[1];
+        geRow[0] = settingsLink(gp, "Gitee 私人令牌",
+                "已内置：开箱就能搜 Gitee、下源码包；填自己的会覆盖内置",
+                "内置（可改）",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        SearchSheet.askGiteeToken(MainActivity.this, new Runnable() {
+                            @Override
+                            public void run() {
+                                SetRow r = geRow[0];
+                                if (r == null) return;
+                                boolean mine = GiteeClient.hasOwnToken(MainActivity.this);
+                                if (r.value != null) r.value.setText(mine ? "自定义" : "内置（可改）");
+                                if (r.sub != null) {
+                                    r.sub.setText(mine
+                                            ? "已用你自己的令牌覆盖内置；清空可回到内置"
+                                            : "已内置：开箱就能搜 Gitee、下源码包；填自己的会覆盖内置");
+                                }
+                            }
+                        });
+                    }
+                });
+
         // ---------------------------------------------------------- 1 外观与交互
         LinearLayout g1 = settingsGroup(body, "外观与交互");
         // 界面风格只有「极光玻璃」一套 → 只读，不做可点入口（点了也没别的可选）

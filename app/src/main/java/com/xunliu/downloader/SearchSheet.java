@@ -59,14 +59,36 @@ public final class SearchSheet {
         input.setBackground(Ui.subtle(act, 999f));
         go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
 
-        title.setText("搜索 · " + query);
-        sub.setText("正在找…");
+        final boolean openGe = Repo.GE.equals(platLoad(act));
+        title.setText("搜索 · " + query + (openGe ? " · Gitee" : " · GitHub"));
+        sub.setText("正在 " + (openGe ? "Gitee" : "GitHub") + " 里找…");
         loading.setVisibility(View.VISIBLE);
         input.setText(query);
         input.setSelection(input.getText().length());
 
         int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.5f);
         ViewGroupLp.apply(list, h);
+
+        // ---------- 平台选择：GitHub / Gitee，必须选一个，两边结果绝不混 ----------
+        // 为什么做成"选中即锁定"：需求是"必须勾选一个"，所以点已选中的那个不响应，永远有一个平台是开着的。
+        final String[] plat = {platLoad(act)};
+        final LinearLayout platBar = new LinearLayout(act);
+        platBar.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView chipGh = platChip(act, "GitHub");
+        final TextView chipGe = platChip(act, "Gitee");
+        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(-2, -2);
+        chipLp1.rightMargin = Ui.dp(act, 8);
+        platBar.addView(chipGh, chipLp1);
+        platBar.addView(chipGe, new LinearLayout.LayoutParams(-2, -2));
+        View platCol = (View) list.getParent();
+        if (platCol instanceof LinearLayout) {
+            LinearLayout col0 = (LinearLayout) platCol;
+            int at0 = col0.indexOfChild(list);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+            plp.topMargin = Ui.dp(act, 8);
+            col0.addView(platBar, at0, plp);
+        }
+        paintPlat(act, plat[0], chipGh, chipGe);
 
         // 排序条：相关度 / 星标最多 / 最近更新 / Fork 最多（都是 GitHub 官方那套口径）
         final String[] sort = {"rel"};
@@ -105,6 +127,36 @@ public final class SearchSheet {
         });
         adapter.setShowCategory(false);
         list.setAdapter(adapter);
+
+        // 切平台：清空当前结果，避免两个平台的条目混在一张列表里
+        chipGh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if ("gh".equals(plat[0])) return;
+                plat[0] = "gh";
+                platSave(act, "gh");
+                paintPlat(act, plat[0], chipGh, chipGe);
+                sortScroll.setVisibility(View.VISIBLE);
+                items.clear();
+                FULL.clear();
+                adapter.notifyDataSetChanged();
+                sub.setText("已切到 GitHub，点搜索查 GitHub 资源");
+            }
+        });
+        chipGe.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if ("ge".equals(plat[0])) return;
+                plat[0] = "ge";
+                platSave(act, "ge");
+                paintPlat(act, plat[0], chipGh, chipGe);
+                sortScroll.setVisibility(View.GONE);
+                items.clear();
+                FULL.clear();
+                adapter.notifyDataSetChanged();
+                sub.setText("已切到 Gitee，点搜索查 Gitee 资源");
+            }
+        });
         // 滑到底部前 4 条就补一页（每页 PAGE 条）。首屏只铺 PAGE 条，
         // 不再一次把 50 行全量塞进 RecyclerView —— 那次 2130ms 的 frame.stall 就是全量铺行时绘制的。
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -180,10 +232,15 @@ public final class SearchSheet {
             public void run() {
                 final String q = input.getText().toString().trim();
                 if (q.isEmpty()) return;
-                title.setText("搜索 · " + q);
-                sub.setText("正在找…");
+                final String p = plat[0];
+                final boolean ge = "ge".equals(p);
+                title.setText("搜索 · " + q + (ge ? " · Gitee" : " · GitHub"));
+                sub.setText("正在 " + (ge ? "Gitee" : "GitHub") + " 里找…");
                 loading.setVisibility(View.VISIBLE);
                 authorBox.setVisibility(View.GONE);
+                sortScroll.setVisibility(ge ? View.GONE : View.VISIBLE);
+                // 说明：Gitee 搜索走的是 so.gitee.com 的公开检索接口，免令牌；令牌只在
+                // 「连一条都没有 + 配了令牌」时才拿去问 v5（私有仓库只有 v5 看得到），所以这里不拦。
                 final long t0 = com.xunliu.downloader.log.PerfWatch.start();
                 // 顺序很重要：begin（生成 flowId）→ attach（绑到主线程）→ flow.search.start → 业务日志，
                 // 这样按 flowId 搜出来第一条一定是 start，后面 search.run / net.* / flow.search.end 都带同一个 id。
@@ -202,7 +259,8 @@ public final class SearchSheet {
                 Auth.count(act, "search");   // 账号统计：搜索次数 +1
                 // flowId 一起传进去：请求跑在线程池里，ThreadLocal 的绑定带不过去，
                 // 这样 net.start / net.done 也能挂到这次搜索上（以前那 2 秒空窗就是没有这两条）
-                GithubClient.search(q, flow.id, new GithubClient.Callback<List<Repo>>() {
+                final GithubClient.Callback<List<Repo>> searchCb =
+                        new GithubClient.Callback<List<Repo>>() {
                     @Override
                     public void onResult(List<Repo> data, String error) {
                         // 结果回到主线程的时刻：t0 → 这里是「接口 + 排队 + 解析」的总耗时
@@ -221,8 +279,9 @@ public final class SearchSheet {
                             } catch (Throwable ignored) {
                                 flow.end(com.xunliu.downloader.log.LogEvents.FLOW_SEARCH_END, false, null, error);
                             }
-                            sub.setText(error.contains("403") || error.contains("rate")
-                                    ? "GitHub 限流了，等 1 分钟再搜" : "搜索失败：" + error);
+                            sub.setText(ge ? error
+                                    : (error.contains("403") || error.contains("rate")
+                                    ? "GitHub 限流了，等 1 分钟再搜" : "搜索失败：" + error));
                             return;
                         }
                         // ↓↓↓ 主线程处理这一段：分类、打标、排序、喂列表，全在这里，单独计时
@@ -240,8 +299,10 @@ public final class SearchSheet {
                         markLikely(act, q, items, adapter, false);
                         applySort(act, items, kw, sort, list, adapter, sortBar, sub);
                         sub.setText(FULL.isEmpty()
-                                ? "没搜到 “" + q + "”，换个关键词试试"
-                                : "共 " + FULL.size() + " 个结果 · 点一条看版本");
+                                ? ((ge ? "Gitee" : "GitHub") + " 上没搜到 “" + q
+                                + "”，换个关键词或换平台试试")
+                                : ((ge ? "Gitee" : "GitHub") + " · 共 " + FULL.size()
+                                + " 个结果 · 点一条看版本"));
                         authorBox.setVisibility(View.GONE);
                         final long tProc1 = android.os.SystemClock.uptimeMillis();
                         // 收尾器：等「首帧」和「补问」都结束，才打 flow.search.end（两条日志共用同一个 flowId）
@@ -260,7 +321,8 @@ public final class SearchSheet {
                         }
                         // 补问作者最新发布：属于本次搜索（同一个 flowId），等它收工再 end
                         final long probeT0 = android.os.SystemClock.uptimeMillis();
-                        if (FULL.isEmpty()) {
+                        if (FULL.isEmpty() || ge) {
+                            // Gitee 结果没有 RepoProbe（那套补问是 GitHub 接口），不占用这次搜索的收尾
                             fin.probeDone(-1);
                         } else {
                             prefetchTags(act, FULL, adapter, flow.id, new Runnable() {
@@ -275,7 +337,13 @@ public final class SearchSheet {
                             if (onFound != null) onFound.run();
                         }
                     }
-                });
+                };
+                // 二选一：一次搜索只打一个平台，结果里也只会有那一家的条目
+                if (ge) {
+                    GiteeClient.search(q, flow.id, searchCb);
+                } else {
+                    GithubClient.search(q, flow.id, searchCb);
+                }
             }
         };
         run[0].run();
@@ -399,6 +467,89 @@ public final class SearchSheet {
      * 日志里 2130ms 的 frame.stall 就发生在搜索出结果后的首帧。
      * 现在首屏封顶 PAGE 条，其余等用户滑到底再补（loadMore），一次只多一页。
      */
+    // ------------------------------------------------------------------ 平台选择
+
+    private static String platLoad(Activity act) {
+        try {
+            return act.getSharedPreferences("xl_search", android.content.Context.MODE_PRIVATE)
+                    .getString("plat", Repo.GH);
+        } catch (Throwable t) {
+            return Repo.GH;
+        }
+    }
+
+    private static void platSave(Activity act, String v) {
+        try {
+            act.getSharedPreferences("xl_search", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("plat", v).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static TextView platChip(Activity act, String text) {
+        TextView c = new TextView(act);
+        c.setText(text);
+        c.setTextSize(11f);
+        c.setGravity(Gravity.CENTER);
+        c.setPadding(Ui.dp(act, 14), Ui.dp(act, 6), Ui.dp(act, 14), Ui.dp(act, 6));
+        c.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        return c;
+    }
+
+    /** 选中态用平台品牌色填充，未选中态是淡玻璃 —— 一眼能看出这次搜的是哪家。 */
+    private static void paintPlat(Activity act, String cur, TextView gh, TextView ge) {
+        boolean g = Repo.GE.equals(cur);
+        gh.setBackground(g ? Ui.subtle(act, 999f)
+                : Ui.gradient(act, 999f, 0xFF24292F, 0xFF57606A));
+        gh.setTextColor(g ? Ui.textSecondary(act) : 0xFFFFFFFF);
+        ge.setBackground(!g ? Ui.subtle(act, 999f)
+                : Ui.gradient(act, 999f, 0xFFC71D23, 0xFFE2454B));
+        ge.setTextColor(!g ? Ui.textSecondary(act) : 0xFFFFFFFF);
+    }
+
+    /** 没令牌时当场填：保存后自动重跑这一次搜索，不用再点一遍。 */
+    static void askGiteeToken(final Activity act, final Runnable after) {
+        final Dialog d = new Dialog(act);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(R.layout.dialog_input);
+        Sheet.style(d, act, R.id.card);
+        Ui.clipRound(d.findViewById(R.id.card), 28f);
+        ((TextView) d.findViewById(R.id.inputTitle)).setText("填 Gitee 私人令牌（可选）");
+        ((TextView) d.findViewById(R.id.inputSub)).setText(
+                "软件已内置一个令牌，搜索和下载源码包开箱可用。\n"
+                        + "这里填自己的会覆盖内置（想搜自己的私有仓库就填，gitee.com → 头像 → 设置 → 私人令牌，"
+                        + "勾 projects 读权限）。只存本机，不上传。");
+        final EditText et = d.findViewById(R.id.input1);
+        et.setHint("粘贴私人令牌");
+        et.setBackground(Ui.subtle(act, 14f));
+        final TextView tip = d.findViewById(R.id.inputTip);
+        TextView go = d.findViewById(R.id.inputGo);
+        go.setText("保存并搜索");
+        go.setBackground(Ui.gradient(act, 999f, 0xFFC71D23, 0xFFE2454B));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String t = et.getText().toString().trim();
+                if (t.length() < 8) {
+                    tip.setVisibility(View.VISIBLE);
+                    tip.setText("令牌太短，确认复制完整了");
+                    return;
+                }
+                GiteeClient.saveToken(act, t);
+                d.dismiss();
+                Tip.show(act, "已保存，正在用 Gitee 再搜一次");
+                if (after != null) after.run();
+            }
+        });
+        d.findViewById(R.id.inputCancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        d.show();
+    }
+
     private static void feed(final Activity act, final RecyclerView list,
                              final StoreAdapter adapter, final List<Repo> items) {
         final int gen = ++FEED_GEN;
@@ -439,6 +590,12 @@ public final class SearchSheet {
                                   final String[] sort, final RecyclerView list,
                                   final StoreAdapter adapter, final LinearLayout sortBar,
                                   final TextView sub) {
+        // Gitee 的下载量统计走的是 GitHub 的 releases 接口，对 Gitee 条目没有意义：
+        // 有 Gitee 结果时一律按本地相关度排（GiteeClient 已经按 名字命中 > 描述 > 星标 排好）
+        if (!FULL.isEmpty() && FULL.get(0).isGitee()) {
+            feed(act, list, adapter, items);
+            return;
+        }
         if ("downloads".equals(sort[0]) && !FULL.isEmpty()) {
             // 下载量官方没给搜索排序，只能自己去每个仓库的 releases 里累加前 8 个
             final int limit = Math.min(FULL.size(), 8);

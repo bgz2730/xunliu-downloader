@@ -1437,6 +1437,12 @@ public class DownloadEngine {
                             continue;
                         }
                         t.status = Task.ERROR;
+                        // 2.23.5：这条以前只改状态不写 error，而换线路时 error 被清成空串，
+                        // 于是界面显示「失败 · 未知错误」。现在至少把最后一次真实原因写回去。
+                        if (t.error == null || t.error.trim().isEmpty()) {
+                            t.error = (lastErr == null || lastErr.trim().isEmpty())
+                                    ? "所有线路都失败（服务器没给文件）" : lastErr;
+                        }
                         // 全部线路都失败：这条以前只改状态不写日志，日志里就「没有 dl.fail」了
                         com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
                                 com.xunliu.downloader.log.LogEvents.DL_FAIL, "所有线路都失败 " + t.name,
@@ -1823,7 +1829,7 @@ public class DownloadEngine {
                 try {
                     t.url = lines.get(0);
                     probe(t);
-                    if (t.size > 0) return true;
+                    if (t.size > 0 || t.unknownSize) return true;
                 } catch (Exception e) {
                     String m = e.getMessage();
                     t.error = (m == null || m.trim().isEmpty()) ? "连接失败" : m;
@@ -1853,7 +1859,7 @@ public class DownloadEngine {
                         scratch.url = lines.get(idx);
                         try {
                             probe(scratch);
-                            if (scratch.size > 0 && win.getCount() > 0) {
+                            if ((scratch.size > 0 || scratch.unknownSize) && win.getCount() > 0) {
                                 results[idx] = scratch;
                                 if (best.compareAndSet(-1, idx)) win.countDown();
                             }
@@ -1890,6 +1896,7 @@ public class DownloadEngine {
             t.url = lines.get(idx);
             t.size = hit.size;
             t.ranged = hit.ranged;
+            t.unknownSize = hit.unknownSize;
             t.name = hit.name;
             // 只有探测真的算出了新文件名才覆盖，否则保留原路径（空路径会导致 ENOENT）
             if (hit.path != null && !hit.path.trim().isEmpty()) t.path = hit.path;
@@ -1916,11 +1923,34 @@ public class DownloadEngine {
                     abort = true;
                 }
             }
+            if (t.unknownSize) {
+                // 读到 EOF 才算完：abort（零进展被掐断 / 出错）时不能当成下完了
+                if (abort) return false;
+                if (t.done > 0) {
+                    if (isWebPage(t)) {
+                        // Gitee 的 archive/附件在没有登录态时会重定向到登录页（text/html，几十 KB）。
+                        // 以前这种「下回来一个网页」会被当成下完，存一个坏 zip；现在直接判失败并删掉。
+                        try {
+                            deleteQuietly(new File(t.path));
+                        } catch (Throwable ignored) {
+                        }
+                        t.done = 0;
+                        t.size = 0;
+                        lastErr = "服务器返回的是网页而不是文件（多半要登录）——在「概览」里登录后再下";
+                        abort = true;
+                        return false;
+                    }
+                    t.size = t.done;
+                    t.unknownSize = false;
+                }
+                return t.done > 0;
+            }
             return t.done >= t.size;
         }
 
         private boolean runChunks() {
-            if (single) return runSingle();
+            // 大小未知（chunked）时分段没有意义：没有总长就切不出段，也没有 Range 可用
+            if (single || t.unknownSize || t.size <= 0) return runSingle();
             final int n = t.chunkDone.length;
             final CountDownLatch latch = new CountDownLatch(n);
             for (int i = 0; i < n; i++) {
@@ -2408,6 +2438,14 @@ public class DownloadEngine {
         return R_ERROR;
     }
 
+    /** 这次响应是不是网页（text/html）：Gitee 的登录页/错误页就是这种，不能当文件存。 */
+    private static boolean isWebPage(Task t) {
+        String ct = t == null ? null : t.ctype;
+        if (ct == null) return false;
+        // 只认 text/html：text/plain 也可能真是 .txt/.log 文件，别误伤正常的文本下载
+        return ct.contains("text/html");
+    }
+
     private void fail(Task t, Exception e, com.xunliu.downloader.log.Trace.Flow flow) {
         t.status = Task.ERROR;
         t.speed = 0;
@@ -2448,7 +2486,7 @@ public class DownloadEngine {
             // "<redacted>"，看起来像「带了认证头」，其实是误报。现在改成 anon + hdrs 两个字段：
             // anon=true 表示匿名请求；hdrs 是真实发出去的请求头清单，任何新增的头都会出现在这里。
             d.put("anon", true);
-            d.put("hdrs", headerSummary(t.ranged ? 0 : -1));
+            d.put("hdrs", headerSummary(t.ranged ? 0 : -1, sentCookie(t.url)));
             d.put("proxy", Mirrors.isProxyUrl(t.url));
             d.put("host", hostOf(t.url));
             d.put("done", t.done);
@@ -2466,7 +2504,7 @@ public class DownloadEngine {
     }
 
     private void initChunks(Task t) {
-        if (Prefs.dlSingle(app)) {
+        if (Prefs.dlSingle(app) || t.unknownSize || t.size <= 0) {
             // 排障开关：强制单连接、不用 Range（服务器不支持分段时也能下）
             t.ranged = false;
             t.chunkSize = Math.max(t.size, 1);
@@ -2577,6 +2615,11 @@ public class DownloadEngine {
     /** 普通 GET（不带 Range），从 t.done 处继续，顺序写文件。 */
     private void fetchSingle(Job job) throws IOException {
         final Task t = job.t;
+        // 大小未知（chunked）时没法续传：重试就从 0 重新写，字节数也归零，免得 done 越累越大
+        if (t.unknownSize) {
+            t.done = 0;
+            if (t.chunkDone != null && t.chunkDone.length > 0) t.chunkDone[0] = 0;
+        }
         long pos = Math.max(0, Math.min(t.done, t.size));
         // 注意：单线程模式故意不带 Range（排障开关的本意就是避开「带 Range 就 403」的服务器），
         // 续传靠下面的 skip 把前面已下的字节读掉。分段模式才用 Range 精确续传。
@@ -2607,6 +2650,11 @@ public class DownloadEngine {
             c.disconnect();
             throw new IOException("HTTP " + code);
         }
+        try {
+            String ct = c.getHeaderField("Content-Type");
+            t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
+        } catch (Throwable ignored) {
+        }
         InputStream in = c.getInputStream();
         try {
             ensureParent(t.path);
@@ -2616,7 +2664,9 @@ public class DownloadEngine {
                 // 断点续传但服务器返回整包（200）：先跳过前面已写的字节
                 long skip = pos;
                 // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
-        byte[] buf = new byte[16 * 1024];
+                // 2.23.4：未知大小（Gitee 的 chunked 归档）只有这一条连接在跑，读缓冲给到 64KB，
+                // 同样的流量少一半 read 次数；已知大小的分片走 16KB 不变。
+                byte[] buf = new byte[t.unknownSize ? 64 * 1024 : 16 * 1024];
                 while (skip > 0) {
                     // 续传跳过 2.4MB 也可能要几百毫秒到几秒：中途被判定换线路就别跳了，直接退出
                     if (job.abort || job.cancelled || job.paused) return;
@@ -2678,11 +2728,25 @@ public class DownloadEngine {
             throw new IOException("HTTP " + code);
         }
         String cd = c.getHeaderField("Content-Disposition");
+        try {
+            String ct = c.getHeaderField("Content-Type");
+            t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
+        } catch (Throwable ignored) {
+        }
         c.disconnect();
 
-        if (total <= 0) throw new IOException("服务器未返回文件大小");
-        t.size = total;
-        t.ranged = ranged && total > 512 * 1024;
+        if (total <= 0) {
+            // 有些服务端（Gitee 的 zipball / blazearchive）是 chunked，既不给长度也不支持 Range。
+            // 以前这里直接抛「服务器未返回文件大小」把任务判死；现在改成「大小未知」，
+            // 走单线程读到 EOF，读完把实际字节数补回 size。
+            t.size = 0;
+            t.ranged = false;
+            t.unknownSize = true;
+        } else {
+            t.size = total;
+            t.ranged = ranged && total > 512 * 1024;
+            t.unknownSize = false;
+        }
 
         String fn = filenameFromDisposition(cd);
         if (fn != null && !fn.isEmpty()) {
@@ -2731,16 +2795,39 @@ public class DownloadEngine {
         c.setRequestProperty("Accept", "*/*");
         c.setRequestProperty("Accept-Encoding", "identity");
         c.setRequestProperty("Connection", "keep-alive");
+        // Gitee：从站内 WebView 登录过后，CookieManager 里存着 gitee 的登录态。
+        // 有些归档/附件不给匿名下，带上 Cookie 才能成。只对 gitee.com 加，
+        // GitHub 那条「只发四个头、鉴权只走直连」的约定原样不动。
+        String url0 = c.getURL() == null ? "" : c.getURL().toString();
+        if (url0.contains("gitee.com")) {
+            try {
+                String ck = android.webkit.CookieManager.getInstance().getCookie(url0);
+                if (ck != null && !ck.isEmpty()) c.setRequestProperty("Cookie", ck);
+            } catch (Throwable ignored) {
+            }
+        }
         if (start >= 0) {
             c.setRequestProperty("Range", "bytes=" + start + "-" + (end >= 0 ? String.valueOf(end) : ""));
         }
     }
 
     /** 请求头清单（写日志用，避免再去猜「到底带了什么」）。 */
-    static String headerSummary(long start) {
-        return start >= 0
+    static String headerSummary(long start, boolean cookie) {
+        String base = start >= 0
                 ? "user-agent,accept,accept-encoding,connection,range"
                 : "user-agent,accept,accept-encoding,connection";
+        return cookie ? base + ",cookie" : base;
+    }
+
+    /** 这条 URL 发请求时会不会真的带上 Cookie（gitee 且 CookieManager 里有值）。 */
+    static boolean sentCookie(String url) {
+        if (url == null || !url.contains("gitee.com")) return false;
+        try {
+            String ck = android.webkit.CookieManager.getInstance().getCookie(url);
+            return ck != null && !ck.isEmpty();
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     private static String hostOf(String url) {

@@ -169,6 +169,27 @@ public final class Island {
         barFill.setBackground(rounded(0xFF6EE39B));
     }
 
+    /**
+     * 下载中但服务器没给总大小（Gitee 的 chunked 归档）：
+     * 百分比位置换成「已下多少」，条子给半透明满格表示「在跑、但量不出到哪」。
+     */
+    public void progressUnknown(long done, String name) {
+        if (pill == null) return;
+        cancelHide();
+        doneShown = false;
+        icView.setText("⬇");
+        icView.setTextColor(0xFF6EE39B);
+        show();
+        nameView.setText(name == null ? "" : name);
+        pctView.setText(Fmt.size(done));
+        pctView.setTextColor(Color.WHITE);
+        int w = Ui.dp(act, 40);
+        ViewGroup.LayoutParams lp = barFill.getLayoutParams();
+        lp.width = w;
+        barFill.setLayoutParams(lp);
+        barFill.setBackground(rounded(0x806EE39B));
+    }
+
     /** 暂停中：胶囊变灰，点一下继续。 */
     public void paused(int pct, String name) {
         if (pill == null) return;

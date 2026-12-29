@@ -19,9 +19,14 @@ public final class Prefs {
     }
 
     /** 默认白色主题。 */
-    /** 下载完成后是否自动把这条任务从列表移除（文件保留）。 */
+    /**
+     * 下载完成后是否自动把这条任务从列表移除（文件保留）。
+     * <p>
+     * 2.23.5 起默认 **false**：完成后留在列表里，能回看这条下到哪、点了能打开/安装，
+     * 想清掉用下载页右上角「清空完成」，别替用户做主把记录抹掉。
+     */
     public static boolean autoClearDone(Context c) {
-        return sp(c).getBoolean("auto_clear_done", true);
+        return sp(c).getBoolean("auto_clear_done", false);
     }
 
     public static void setAutoClearDone(Context c, boolean on) {

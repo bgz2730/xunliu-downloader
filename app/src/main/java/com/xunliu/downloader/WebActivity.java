@@ -21,6 +21,8 @@ import androidx.core.view.WindowCompat;
 public class WebActivity extends AppCompatActivity {
 
     public static final String EXTRA_URL = "url";
+    /** 用电脑版 UA 打开（只影响本页面，不改全局 WebView 设置）。 */
+    public static final String EXTRA_DESKTOP = "desktop";
     public static final String EXTRA_TITLE = "title";
 
     private WebView web;
@@ -29,9 +31,18 @@ public class WebActivity extends AppCompatActivity {
     private String home;
 
     public static void open(AppCompatActivity from, String url, String title) {
+        open(from, url, title, false);
+    }
+
+    /**
+     * @param desktop true 时用电脑版 UA 打开：Gitee 的仓库概览页在手机 UA 下会被折叠成窄条，
+     *                桌面 UA 才给完整的两栏（文件列表 + 右侧信息），「下载ZIP」按钮也在。
+     */
+    public static void open(AppCompatActivity from, String url, String title, boolean desktop) {
         Intent i = new Intent(from, WebActivity.class);
         i.putExtra(EXTRA_URL, url);
         i.putExtra(EXTRA_TITLE, title);
+        i.putExtra(EXTRA_DESKTOP, desktop);
         from.startActivity(i);
     }
 
@@ -82,6 +93,16 @@ public class WebActivity extends AppCompatActivity {
         st.setLoadWithOverviewMode(true);
         st.setUseWideViewPort(true);
         st.setBuiltInZoomControls(true);
+        if (getIntent().getBooleanExtra(EXTRA_DESKTOP, false)) {
+            // 电脑版 UA：Gitee 送完整页面，「下载ZIP」「克隆」这类入口才出得来
+            st.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            st.setUseWideViewPort(true);
+            st.setLoadWithOverviewMode(true);
+            st.setSupportZoom(true);
+            st.setBuiltInZoomControls(true);
+            st.setDisplayZoomControls(false);
+        }
         st.setDisplayZoomControls(false);
         st.setCacheMode(WebSettings.LOAD_DEFAULT);
 
@@ -92,6 +113,21 @@ public class WebActivity extends AppCompatActivity {
                 bar2.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
             }
         });
+        // 网页里点「下载ZIP」「下载附件」时 WebView 默认什么都不做（没有监听器）；
+        // 交给自带下载器，带上 CookieManager 里的登录态（DownloadEngine 只对 gitee.com 附加 Cookie）。
+        web.setDownloadListener(new android.webkit.DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                if (url == null || !url.startsWith("http")) return;
+                try {
+                    Task t = DownloadEngine.get(WebActivity.this).addTask(url);
+                    Tip.show(WebActivity.this, t == null ? "这条链接下不了" : "已加入下载任务");
+                } catch (Throwable e) {
+                    Tip.show(WebActivity.this, "加入下载失败：" + e.getMessage());
+                }
+            }
+        });
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String u) {
@@ -108,7 +144,14 @@ public class WebActivity extends AppCompatActivity {
 
             @Override
             public void onReceivedError(WebView v, int code, String desc, String failingUrl) {
-                // 直连失败时用国内中转再试一次
+                // 直连失败时用国内中转再试一次。
+                // 只对 GitHub 这么做：Mirrors 的前缀是给 github.com 做的，套到 Gitee 上只会把
+                // 一个本来就打不开的页面换成另一个更打不开的地址。
+                if (home == null || !home.contains("github.com")) {
+                    hint.setVisibility(View.VISIBLE);
+                    hint.setText("页面没加载出来（" + desc + "）· 可点右上角「浏览器」打开");
+                    return;
+                }
                 java.util.List<String> lines = Mirrors.candidates(home, true);
                 for (String line : lines) {
                     if (!line.equals(failingUrl) && !line.equals(home)) {

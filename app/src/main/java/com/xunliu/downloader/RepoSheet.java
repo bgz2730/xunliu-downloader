@@ -152,7 +152,7 @@ public final class RepoSheet {
         // flow.open.repo.start（INFO）：打开仓库面板是一次「完整操作」，从这里开一个 flowId，
         // 后面取版本、算安装状态、面板出来都用同一个 id，方便按一次点击串日志。
         // 本机浏览次数 +1（只统计真正点开面板的，作者页/搜索页/关注页点开都算一次）
-        Views.hit(act, repo.fullName);
+        Views.hit(act, repo.host() + "/" + repo.fullName);
         Auth.count(act, "browse");   // 账号统计：打开资源详情 +1（跟「浏览次数」同口径）
         final com.xunliu.downloader.log.Trace.Flow flow =
                 com.xunliu.downloader.log.Trace.begin("打开 " + repo.fullName);
@@ -160,9 +160,13 @@ public final class RepoSheet {
         // 顺手补一次本地索引（没索引的仓库：后台读 applicationId）。索引建好后卡片会自己刷成
         // 「已装 / 更新」，这里只负责把结果写进索引表。
         long tIndex = android.os.SystemClock.uptimeMillis();
-        PkgIndex.build(act, repo, null);
+        // 本地安装索引只对 GitHub 条目补建：PkgIndex 内部问的是 GitHub 的 applicationId，
+        // Gitee 仓库拿过去只会白跑一趟，还会把「是否本机已装」判断错。
+        if (!repo.isGitee()) PkgIndex.build(act, repo, null);
         ph.indexMs = android.os.SystemClock.uptimeMillis() - tIndex;   // 补建本地索引（毫秒）
-        List<Release> hit = repo.fullName == null ? null : CACHE.get(repo.fullName);
+        // key 带上平台：github.com/foo/bar 与 gitee.com/foo/bar 是两个完全不同的仓库
+        final String cacheKey = repo.fullName == null ? null : (repo.host() + "/" + repo.fullName);
+        List<Release> hit = cacheKey == null ? null : CACHE.get(cacheKey);
         try {
             org.json.JSONObject fd = new org.json.JSONObject();
             fd.put("repo", repo.fullName == null ? "" : repo.fullName);   // 仓库全名 owner/name
@@ -183,7 +187,8 @@ public final class RepoSheet {
         // 先弹一张「载入中」小卡，把「点了有反应」这件事立刻兑现；数据回来原地换成正片。
         final Dialog load = loadingCard(act, repo);
         final long tNet = android.os.SystemClock.uptimeMillis();
-        GithubClient.releases(repo, new GithubClient.Callback<List<Release>>() {
+        // 按平台分发：GitHub 走原路；Gitee 走 GiteeClient（release 优先，没有就退 tag + 源码 zip）
+        GithubClient.Callback<List<Release>> relCb = new GithubClient.Callback<List<Release>>() {
             @Override
             public void onResult(List<Release> data, String error) {
                 dismissQuiet(load);
@@ -199,16 +204,16 @@ public final class RepoSheet {
                 }
                 if (data == null || data.isEmpty()) {
                     // 作者没发过 release：记下来，列表里改显示「无资源 · 看主页」
-                    RepoVer.setNoRes(repo.fullName, true);
+                    RepoVer.setNoRes(cacheKey == null ? repo.fullName : cacheKey, true);
                     toast(act, repo.name + " 没有可下载的文件");
                     // flow.open.repo.end（INFO，result=no_release）：这是用户可预期的正常结果，不该报 WARN
                     flow.endExpected(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, "no_release",
                             failD(repo, "no-release", ph, "仓库没有发过 Release"), "无 Release");
                     return;
                 }
-                RepoVer.setNoRes(repo.fullName, false);
-                if (repo.fullName != null && data.size() <= 60) {
-                    CACHE.put(repo.fullName, data);
+                RepoVer.setNoRes(cacheKey == null ? repo.fullName : cacheKey, false);
+                if (cacheKey != null && data.size() <= 60) {
+                    CACHE.put(cacheKey, data);
                 }
                 try {
                     show(act, repo, data, start, flow, ph);
@@ -218,7 +223,12 @@ public final class RepoSheet {
                             failD(repo, "show", ph, t.getClass().getSimpleName()), t.getClass().getSimpleName());
                 }
             }
-        });
+        };
+        if (repo.isGitee()) {
+            GiteeClient.releases(repo, relCb);
+        } else {
+            GithubClient.releases(repo, relCb);
+        }
     }
 
     /**
@@ -260,7 +270,7 @@ public final class RepoSheet {
                              final com.xunliu.downloader.log.Trace.Flow flow, final Ph ph) {
         final String topTag = rels.isEmpty() ? "" : rels.get(0).tag;
         // 顺手记下「作者最新版本」：搜索页 / 作者页 / 商店列表据此显示「可更新」
-        RepoVer.set(repo.fullName, topTag);
+        RepoVer.set(repo.host() + "/" + repo.fullName, topTag);
         final Follows.Item followRec = Follows.find(act, repo.fullName);
         // Detect.of 要遍历全机应用 + 拆词匹配，一次几百毫秒（日志里 413ms / 292ms 两条都在这里）。
         // 现在放到 detect-async 线程算，算完回主线程再建面板；同一仓库重复打开直接命中缓存。
@@ -529,9 +539,21 @@ public final class RepoSheet {
             sp.addView(followRow, Math.min(at, sp.getChildCount()), flp);
         }
         Anim.press(followBtn, 0.93f);
+        if (repo.isGitee()) {
+            // 关注 = 后台定时查 GitHub 的 releases/tags，这套通路对 Gitee 不成立。
+            // 与其做一个"关注了但永远不提醒"的假按钮，不如把限制说清楚。
+            typeChips.setVisibility(View.GONE);
+            followBtn.setText("Gitee 暂不支持关注");
+            followBtn.setTextColor(Ui.textTertiary(act));
+            followBtn.setBackground(Ui.subtle(act, 999f));
+        }
         followBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (repo.isGitee()) {
+                    Tip.show(act, "Gitee 仓库暂不支持关注提醒，先手动来看新版本吧");
+                    return;
+                }
                 // ui.click（INFO）：点了关注 / 取消关注
                 com.xunliu.downloader.log.Track.click("RepoSheet", "关注 " + repo.name);
                 boolean now = Follows.toggle(act, repo, headTag, picked[0]);
@@ -557,9 +579,17 @@ public final class RepoSheet {
         final TextView authorBio = d.findViewById(R.id.authorBio);
         authorName.setText("@" + repo.owner);
         authorBio.setText("加载作者主页…");
-        bindCircle(act, "https://github.com/" + repo.owner + ".png?size=200", authorAvatar, null);
+        if (repo.isGitee()) {
+            // Gitee 的作者页没有对应接口可查，头像直接用搜索返回的，简介写实
+            String av = TextUtils.isEmpty(repo.avatarUrl)
+                    ? "https://gitee.com/" + repo.owner : repo.avatarUrl;
+            bindCircle(act, av, authorAvatar, null);
+            authorBio.setText("Gitee 作者 · 点开看 TA 在 Gitee 的主页");
+        } else {
+            bindCircle(act, "https://github.com/" + repo.owner + ".png?size=200", authorAvatar, null);
+        }
 
-        GithubClient.user(repo.owner, new GithubClient.Callback<Owner>() {
+        if (!repo.isGitee()) GithubClient.user(repo.owner, new GithubClient.Callback<Owner>() {
             @Override
             public void onResult(Owner o, String error) {
                 if (o == null || error != null) {
@@ -580,9 +610,11 @@ public final class RepoSheet {
             @Override
             public void onClick(View v) {
                 // 不再关掉资源弹窗：作者主页以浮窗形式盖在上面，返回就回到这一层
+                // Gitee 条目也走同一个作者页，只是页内改读 Gitee 的接口、链接指向 gitee.com
                 Intent i = new Intent(act, AuthorActivity.class);
                 i.putExtra(AuthorActivity.EXTRA_LOGIN, repo.owner);
                 i.putExtra(AuthorActivity.EXTRA_REPO, repo.fullName);
+                i.putExtra(AuthorActivity.EXTRA_SOURCE, repo.source);
                 act.startActivity(i);
             }
         };
@@ -593,8 +625,7 @@ public final class RepoSheet {
             public boolean onLongClick(View v) {
                 android.content.ClipboardManager cp = (android.content.ClipboardManager)
                         act.getSystemService(android.app.Activity.CLIPBOARD_SERVICE);
-                cp.setPrimaryClip(android.content.ClipData.newPlainText("repo",
-                        "https://github.com/" + repo.fullName));
+                cp.setPrimaryClip(android.content.ClipData.newPlainText("repo", repo.webUrl()));
                 Tip.show(act, "已复制仓库链接");
                 return true;
             }
@@ -602,6 +633,34 @@ public final class RepoSheet {
         // ---------- 版本列表
         final TextView verLabel = d.findViewById(R.id.verLabel);
         verLabel.setText("全部版本（" + rels.size() + "）");
+        // 标题行右侧挂一个「概览」：站内直接看这个仓库的项目主页（不用跳外部浏览器）。
+        // 两个平台都有：Gitee 用电脑版 UA（手机 UA 下仓库页会被折叠成一条，文件/下载ZIP 都看不到），
+        // GitHub 用普通 UA（它的移动版页面本来就是完整的）。
+        if (verLabel.getParent() instanceof LinearLayout) {
+            LinearLayout vbar = (LinearLayout) verLabel.getParent();
+            TextView gv = new TextView(act);
+            gv.setText("概览");
+            gv.setTextSize(11f);
+            gv.setGravity(Gravity.CENTER);
+            gv.setTextColor(Ui.textSecondary(act));
+            gv.setBackground(Ui.chip(act, 999f));
+            gv.setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.leftMargin = Ui.dp(act, 8);
+            vbar.addView(gv, glp);
+            Anim.press(gv, 0.93f);
+            gv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!(act instanceof androidx.appcompat.app.AppCompatActivity)) return;
+                    WebActivity.open((androidx.appcompat.app.AppCompatActivity) act,
+                            repo.webUrl(),
+                            repo.fullName + (repo.isGitee() ? " · Gitee" : " · GitHub"),
+                            repo.isGitee());
+                }
+            });
+        }
 
         // 版本列表给足高度，展开历史版本时不用在很窄的框里挤
         final ScrollView scroll = d.findViewById(R.id.scroll);
@@ -703,8 +762,11 @@ public final class RepoSheet {
             });
             String date = rel.date == null ? "" : rel.date;
             if (date.length() >= 10) date = date.substring(0, 10);
+            // 大小 0 不等于空文件：Gitee 的源码包是 chunked，服务端不给长度，这里就写「大小未知」
+            long topSize = rel.assets.isEmpty() ? 0 : rel.assets.get(0).size;
             meta.setText((date.isEmpty() ? "未标注日期" : date) + " · " + kindSummary(rel)
-                    + (rel.assets.isEmpty() ? "" : " · " + Fmt.size(rel.assets.get(0).size)));
+                    + (rel.assets.isEmpty() ? ""
+                    : (topSize > 0 ? " · " + Fmt.size(topSize) : " · 大小未知")));
 
             if (first) {
                 badge.setVisibility(View.VISIBLE);
@@ -826,7 +888,7 @@ public final class RepoSheet {
                         ? Ui.gradient(act, 14f, 0xFFFFC978, 0xFFF08A2C)
                         : (installable ? Ui.gradient(act, 14f, 0xFF5B93F8, 0xFF3B7BF6)
                         : Ui.subtle(act, 14f)));
-                go.setText(goText);
+                go.setText(a.webOnly ? "去网页" : goText);
                 if (upgrading) go.getPaint().setFakeBoldText(true);
                 Anim.press(go, 0.92f);
                 Anim.press(row, 0.985f);
@@ -835,12 +897,23 @@ public final class RepoSheet {
                     public void onClick(View v) {
                         // ui.click（INFO）：点了某个资产的「下载 / 更新」按钮
                         com.xunliu.downloader.log.Track.click("RepoSheet", "下载 " + a.name);
+                        if (a.webOnly) {
+                            // Gitee 源码归档：匿名直链只会回登录页，改成站内浏览打开对应页面
+                            if (act instanceof androidx.appcompat.app.AppCompatActivity) {
+                                WebActivity.open((androidx.appcompat.app.AppCompatActivity) act,
+                                        a.webUrl, "Gitee 源码");
+                            }
+                            return;
+                        }
                         // 先问清楚走哪条路：软件内加速 / 系统浏览器 / 复制直链
                         DownloadChoice.ask(act, a.name, a.url, a.size, new DownloadChoice.Pick() {
                             @Override
                             public void inApp() {
                                 if (d.isShowing()) d.dismiss();
-                                Task t = DownloadEngine.get(act).addTask(a.url, repo.fullName);
+                                // 仓库标识带上平台：Gitee 与 GitHub 的同名仓库不能算同一份下载，
+                                // GitHub 那条仍旧传 owner/repo（Detect 的本机已装回填依赖这个格式）
+                                Task t = DownloadEngine.get(act).addTask(a.url,
+                                        repo.isGitee() ? ("gitee.com/" + repo.fullName) : repo.fullName);
                                 if (t != null) toast(act, "已加入下载：" + a.name);
                                 if (start != null) start.onStart(a, t);
                             }

@@ -133,6 +133,11 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         return new VH(v);
     }
 
+    /** RepoVer 的版本 / 无资源缓存键：带上平台，GitHub 与 Gitee 的同名仓库各存各的。 */
+    private static String vkey(Repo r) {
+        return r.isGitee() ? ("gitee.com/" + r.fullName) : r.fullName;
+    }
+
     @Override
     public void onBindViewHolder(VH h, int position) {
         final Repo r = data.get(position);
@@ -140,7 +145,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
 
         // 本机装没装、是不是旧版：跟「我的关注」走同一套识别（Detect），只是这里不额外请求接口，
         // 最新版本号来自 RepoVer（资源面板拉到 releases 时记下的那一个）
-        String latestTag = RepoVer.tag(ctx, r.fullName);
+        String latestTag = RepoVer.tag(ctx, vkey(r));
         Detect.Result ins = null;
         if (Detect.cached()) {
             try {
@@ -233,14 +238,14 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             });
         }
 
-        boolean noResMeta = RepoVer.noRes(r.fullName);
+        boolean noResMeta = RepoVer.noRes(vkey(r));
         String meta = "@" + r.owner + (r.owner.isEmpty() ? "" : " · ") + r.name;
         String stars = r.starsText();
         if (!stars.isEmpty()) meta = meta + " · " + stars;
         String dl = r.downloadsText();
         if (!dl.isEmpty()) meta = meta + " · " + dl;
         // 本机浏览次数：点开过才显示，避免每行都挂一个「浏览 0 次」的噪音
-        String viewed = Views.text(ctx, r.fullName);
+        String viewed = Views.text(ctx, vkey(r));
         if (!viewed.isEmpty()) meta = meta + " · " + viewed;
         if (noResMeta) {
             meta = meta + " · 暂无安装包";
@@ -265,7 +270,11 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         boolean flagged = flags != null && r.fullName != null && flags.contains(r.fullName);
         String catId;
         String catText = null;
-        if (flagged) {
+        if (r.isGitee()) {
+            // Gitee 的条目常显橙色来源标：跟 GitHub 的蓝标不会看岔，也压过 AI 分类
+            catId = "src:ge";
+            catText = "Gitee";
+        } else if (flagged) {
             catId = "flag";
             catText = "可能想找";
         } else if (showCategory) {
@@ -286,6 +295,9 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 if ("flag".equals(catId)) {
                     h.catTag.setTextColor(0xFFFFFFFF);
                     h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFF3B7BF6, 0xFF3B7BF6));
+                } else if ("src:ge".equals(catId)) {
+                    h.catTag.setTextColor(0xFFFFFFFF);
+                    h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFFC71D23, 0xFFE2454B));
                 } else {
                     h.catTag.setTextColor(Ui.textTertiary(ctx));
                     h.catTag.setBackground(Ui.subtle(ctx, 8f));
@@ -294,7 +306,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             }
         }
 
-        boolean noRes = RepoVer.noRes(r.fullName);
+        boolean noRes = RepoVer.noRes(vkey(r));
         // 右侧按钮：把「文本 + 颜色 + 字重 + 底」当成一个样式整体，样式 id 没变就不碰 View。
         // 以前每次 bind 都 setText/setTextColor/setBackground，等于让这一行重建一次 display list。
         String actId, actText;
@@ -357,7 +369,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 // ui.click（INFO）：用户点开了搜索结果里的哪一条
                 com.xunliu.downloader.log.Track.click("打开 " + r.fullName);
                 // 作者没传任何可下载文件：直接进作者主页，别让用户点进一个空面板
-                if (RepoVer.noRes(r.fullName) && ctx instanceof android.app.Activity) {
+                if (RepoVer.noRes(vkey(r)) && ctx instanceof android.app.Activity) {
                     try {
                         android.content.Intent i = new android.content.Intent(ctx, AuthorActivity.class);
                         i.putExtra(AuthorActivity.EXTRA_LOGIN, r.owner);

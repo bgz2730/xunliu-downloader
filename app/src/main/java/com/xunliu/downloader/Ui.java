@@ -276,14 +276,14 @@ public final class Ui {
 
     /** 悬浮导航胶囊底（#E8FFFFFF，32dp 圆角）。 */
     public static Drawable navCapsule(final Context c) {
-        return cached(c, "navcap24" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
+        return cached(c, "navcap29" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
             @Override
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 if (isLiquid(c)) {
                     // 液态玻璃：纯白悬浮胶囊 + 极浅描边（2.30.74 圆角收到卡片档 R_CARD，与快捷入口卡同一套）
-                    g.setCornerRadius(dp(c, R_CARD));
+                    g.setCornerRadius(dp(c, 29f));   // 2.30.77 全圆胶囊（高 58 → 半径 29），照参考稿
                     g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
                     g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);
                     return g;
@@ -557,13 +557,14 @@ public final class Ui {
 
     /** 选中态胶囊（底部导航用）。 */
     public static Drawable navActive(Context c, int accent) {
-        // 选中项：浅蓝圆角底（#EAF2FF），不再描一圈蓝边 —— 导航要「轻」，不要一块大玻璃
+        // 2.30.77 照参考稿：选中块是「缩一圈的竖胶囊」，上下左右都离格子边有余量，
+        // 不是整格铺一块底色。用 InsetDrawable 包一层做内缩，布局与点击热区都不变。
         GradientDrawable body = new GradientDrawable();
-        body.setCornerRadius(dp(c, 26));
-        // 液态玻璃照参考稿：选中项是浅蓝胶囊 + 蓝字；极光版仍是中性灰（玻璃底上浅蓝会发脏）
+        body.setCornerRadius(dp(c, 20));
         body.setColor(isDark(c) ? withAlpha(accent, 0x33)
                 : (isLiquid(c) ? 0xFFE9F1FF : 0xFFE4E7EC));
-        return body;
+        return new android.graphics.drawable.InsetDrawable(body,
+                dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7));
     }
 
     /** 快捷指令胶囊：薄玻璃 + 细边，点下去有 ripple。 */

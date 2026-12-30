@@ -3220,7 +3220,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 ((android.widget.FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             }
             // 2.30.75：内容原来贴到 24dp 圆角的弧线上，看着"占满边"。留 12dp 内边距，图标离弧线有余量
-            navBar.setPadding(dp(12), 0, dp(12), 0);
+            navBar.setPadding(dp(8), 0, dp(8), 0);
             int[] navIds = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
             for (int id : navIds) {
                 View it = findViewById(id);
@@ -3440,6 +3440,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private final ImageView[] navIcons = new ImageView[4];
     private final TextView[] navTexts = new TextView[4];
     private android.graphics.drawable.Drawable navActiveBg;
+    private android.graphics.drawable.Drawable navIdleBg;
     private int navSel = -1;
 
     private void setNavTab(int which) {
@@ -3463,7 +3464,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ImageView ic = navIcons[i];
             TextView tx = navTexts[i];
             if (item == null || ic == null || tx == null) continue;
-            item.setBackground(on ? navActiveBg : null);   // 缓存的那个 Drawable，不再每次 new
+            if (navIdleBg == null) {
+                android.util.TypedValue tvx = new android.util.TypedValue();
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tvx, true);
+                navIdleBg = getResources().getDrawable(tvx.resourceId, getTheme());
+            }
+            item.setBackground(on ? navActiveBg : navIdleBg);
             ic.setColorFilter(on ? active : inactive);
             tx.setTextColor(on ? active : inactive);
             tx.getPaint().setFakeBoldText(on);

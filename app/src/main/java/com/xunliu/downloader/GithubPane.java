@@ -176,7 +176,7 @@ final class GithubPane {
         TextView moreBar = new TextView(act);
         moreBar.setText("更多：新建仓库 / 编辑资料 / 复制链接 / 权限自检 / 退出 ›");
         moreBar.setTextSize(12f);
-        moreBar.setTextColor(0xFF475467);
+        moreBar.setTextColor(Ui.textSecondary(act));
         moreBar.setSingleLine(true);
         moreBar.setEllipsize(TextUtils.TruncateAt.END);
         moreBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -236,7 +236,7 @@ final class GithubPane {
             b.getPaint().setFakeBoldText(true);
             b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
-            b.setTextColor(0xFF475467);
+            b.setTextColor(Ui.textSecondary(act));
             b.setBackgroundResource(R.drawable.bg_pill_glass_blue);
         }
         b.setOnClickListener(l);

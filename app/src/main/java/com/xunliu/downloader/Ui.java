@@ -106,6 +106,16 @@ public final class Ui {
         return c.getResources().getColor(resId);
     }
 
+    /** 玻璃填充：浅色 92% 白，深色 96% 板岩黑 —— 深色下白块会糊掉白字 */
+    public static int glassFill(Context c) {
+        return isDark(c) ? 0xF51B2027 : 0xF2FFFFFF;
+    }
+
+    /** 玻璃描边：浅色冷灰，深色 16% 白 */
+    public static int glassLine(Context c) {
+        return isDark(c) ? 0x2AFFFFFF : 0x33B4C6D7;
+    }
+
     public static boolean isDark(Context c) {
         return (c.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)

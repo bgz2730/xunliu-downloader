@@ -369,7 +369,7 @@ public class BotActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageResource(R.drawable.art_bot);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        iv.setBackgroundColor(0xFFFFFFFF);
+        iv.setBackgroundColor(Ui.isDark(this) ? 0xFF232830 : 0xFFFFFFFF);
         iv.setClipToOutline(true);
         iv.setBackground(Ui.solid(this, 22f, 0xFFFFFFFF));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

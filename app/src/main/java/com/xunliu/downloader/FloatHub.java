@@ -83,13 +83,13 @@ public final class FloatHub {
             box.setTag("floatDl");
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(Ui.dp(act, 999));
-            bg.setColor(0xF2FFFFFF);
-            bg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x33000000);
+            bg.setColor(Ui.glassFill(act));
+            bg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.glassLine(act));
             box.setBackground(bg);
             box.setElevation(Ui.dp(act, 6));
             ImageView ic = new ImageView(act);
             ic.setImageResource(R.drawable.ic_download);
-            ic.setColorFilter(Ui.col(act, R.color.ink_brand));
+            ic.setColorFilter(Ui.isDark(act) ? 0xFF8FC0FF : Ui.col(act, R.color.ink_brand));
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     Ui.dp(act, 22), Ui.dp(act, 22));
             ilp.gravity = Gravity.CENTER;

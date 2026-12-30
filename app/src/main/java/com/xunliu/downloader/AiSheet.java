@@ -368,8 +368,8 @@ public final class AiSheet {
         chip.setPadding(dp(act, 10), dp(act, 6), dp(act, 10), dp(act, 6));
         GradientDrawable cb = new GradientDrawable();
         cb.setCornerRadius(dp(act, 999));
-        cb.setColor(0xE6FFFFFF);
-        cb.setStroke(Math.max(1, dp(act, 1)), 0x33B4C6D7);
+        cb.setColor(Ui.isDark(act) ? 0xF51B2027 : 0xE6FFFFFF);
+        cb.setStroke(Math.max(1, dp(act, 1)), Ui.glassLine(act));
         chip.setBackground(cb);
         chip.setVisibility(View.GONE);
         LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(-2, -2);
@@ -921,8 +921,8 @@ public final class AiSheet {
         box.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 8));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(act, 14));
-        bg.setColor(0xF2FFFFFF);
-        bg.setStroke(Math.max(1, dp(act, 1)), 0x33B4C6D7);
+        bg.setColor(Ui.glassFill(act));
+        bg.setStroke(Math.max(1, dp(act, 1)), Ui.glassLine(act));
         box.setBackground(bg);
         box.setContentDescription(tagText);
         return box;
@@ -2027,8 +2027,8 @@ public final class AiSheet {
         bg.setCornerRadius(dp(act, 14));
         if (user) bg.setColor(0xFF3B7BF6);
         else {
-            bg.setColor(0xF2FFFFFF);
-            bg.setStroke(Math.max(1, dp(act, 1)), 0x33B4C6D7);
+            bg.setColor(Ui.glassFill(act));
+            bg.setStroke(Math.max(1, dp(act, 1)), Ui.glassLine(act));
         }
         tv.setBackground(bg);
         tv.setTextIsSelectable(true);

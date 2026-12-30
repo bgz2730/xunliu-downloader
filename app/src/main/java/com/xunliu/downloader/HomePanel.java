@@ -181,7 +181,7 @@ public final class HomePanel {
             clear.setText("清空");
             clear.setTextSize(13f);
             clear.getPaint().setFakeBoldText(true);
-            clear.setTextColor(0xFF475467);
+            clear.setTextColor(Ui.textSecondary(act));
             clear.setGravity(Gravity.CENTER);
             clear.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
             clear.setBackgroundResource(R.drawable.bg_pill_glass_blue);

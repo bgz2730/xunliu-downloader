@@ -136,8 +136,8 @@ public final class MediaBar {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(Ui.dp(act, 18));
-        bg.setColor(0xF2FFFFFF);
-        bg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x33B4C6D7);
+        bg.setColor(Ui.glassFill(act));
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.glassLine(act));
         bar.setBackground(bg);
         bar.setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 10), Ui.dp(act, 10));
         bar.setElevation(Ui.dp(act, 6));

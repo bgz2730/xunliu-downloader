@@ -337,8 +337,8 @@ public final class SelfUpdate {
         // 目标稿（预览 17）：24dp 圆角玻璃卡 #FFFFFFEB + 1dp #66FFFFFF 高光边 + 轻阴影
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setCornerRadius(Ui.dp(act, 24));
-        bg.setColor(0xEBFFFFFF);
-        bg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
+        bg.setColor(Ui.isDark(act) ? 0xF21B2027 : 0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.isDark(act) ? 0x2AFFFFFF : 0x66FFFFFF);
         card.setBackground(bg);
         card.setElevation(Ui.dp(act, 8));
 

@@ -4420,25 +4420,55 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final android.widget.FrameLayout rootView = (android.widget.FrameLayout) findViewById(R.id.root);
         if (rootView == null) return;
         if (panel != null && panel.isOpen()) panel.close();
-        final View page = getLayoutInflater().inflate(R.layout.dialog_settings, rootView, false);
-        settingsPage = page;
-        page.setBackground(Ui.pageBg(this));
-        if (page instanceof android.widget.ScrollView) {
-            ((android.widget.ScrollView) page).setClipToPadding(false);
-        }
-        View card = page.findViewById(R.id.card);
-        if (card != null) {
-            card.setBackground(null);
-            // 底部 130dp + 导航栏：和别的页一样给悬浮胶囊让位，最后一项滚得出来
-            card.setPadding(dp(20), statusBarHeight() + dp(14), dp(20),
-                    dp(130) + navigationBarHeight());
-        }
-        rootView.addView(page, new android.widget.FrameLayout.LayoutParams(
+
+        final android.widget.ScrollView sv =
+                (android.widget.ScrollView) getLayoutInflater().inflate(R.layout.dialog_settings, rootView, false);
+        sv.setClipToPadding(false);
+        sv.setVerticalScrollBarEnabled(false);
+
+        LinearLayout card = (LinearLayout) sv.findViewById(R.id.card);
+        // 「设置」大标题 + 副标题从卡片里搬出来，做成自己的固定带（跟首页吸顶带一个道理），
+        // 内容从带子下面穿过去，上滑时标题不跟着走。
+        View titleV = card.getChildAt(0);
+        View subV = card.getChildAt(1);
+        card.removeViews(0, 2);
+        card.setBackground(null);
+        card.setPadding(dp(20), dp(4), dp(20), dp(130) + navigationBarHeight());
+        final TextView sub = (TextView) subV;
+        sub.setText("开关都即时生效，清不掉的都收在子页里");
+
+        final android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+        host.setBackground(Ui.pageBg(this));
+        // 首页吸顶带 elevation 是 3，设置页必须压过它，否则那条 hero 会浮在设置页上面（store→设置 会看到残留的时钟）
+        host.setElevation(dp(4));
+        host.addView(sv, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout band = new LinearLayout(this);
+        band.setOrientation(LinearLayout.VERTICAL);
+        band.setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(8));
+        band.setBackground(Ui.pageBg(this));
+        band.setElevation(dp(3));
+        if (titleV != null) band.addView(titleV);
+        if (subV != null) band.addView(subV);
+        host.addView(band, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        band.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
+                int h = v.getHeight();
+                if (h > 0 && sv.getPaddingTop() != h) {
+                    sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+                }
+            }
+        });
+
+        settingsPage = host;
+        rootView.addView(host, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (navBar != null) rootView.bringChildToFront(navBar);
-        final TextView sub = (TextView) page.findViewById(R.id.settingsSub);
-        if (sub != null) sub.setText("开关都即时生效，清不掉的都收在子页里");
-        LinearLayout body = (LinearLayout) page.findViewById(R.id.settingsBody);
+
+        LinearLayout body = (LinearLayout) sv.findViewById(R.id.settingsBody);
         buildSettings(body, new Runnable() {
             @Override
             public void run() {
@@ -4447,8 +4477,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
         paintSettingsTab(true);
         // 从底下上来：整页位移进场，不用 alpha（pageBg 是三层叠加，淡入中间帧会偏暗）
-        page.setTranslationY(rootView.getHeight() > 0 ? rootView.getHeight() : dp(760));
-        page.animate().translationY(0f)
+        band.post(new Runnable() {
+            @Override
+            public void run() {
+                int h = band.getHeight();
+                if (h > 0) sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+            }
+        });
+        host.setTranslationY(rootView.getHeight() > 0 ? rootView.getHeight() : dp(760));
+        host.animate().translationY(0f)
                 .setDuration(Motion.D_TAB)
                 .setInterpolator(Motion.EASE_STANDARD)
                 .start();

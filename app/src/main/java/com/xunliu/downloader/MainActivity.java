@@ -3182,7 +3182,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 2.30.75：整页滚动者底部补留白，否则最后一条仓库卡钻到胶囊和 AI 球底下被遮
         View sc = findViewById(R.id.scroll);
         if (sc != null) {
-            int padBottom = navigationBarHeight() + dp(12) + dp(58) + dp(16);
+            int padBottom = navigationBarHeight() + dp(12) + dp(48) + dp(16);   // 2.30.79 胶囊高 48
             sc.setPadding(sc.getPaddingLeft(), sc.getPaddingTop(), sc.getPaddingRight(), padBottom);
         }
                         }
@@ -3227,7 +3227,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 View it = findViewById(id);
                 if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
                 LinearLayout.LayoutParams ilp = (LinearLayout.LayoutParams) it.getLayoutParams();
-                ilp.width = dp(56);
+                ilp.width = dp(52);   // 5 格 × 52 + 16 内边距 = 276dp ≈ 67% 屏宽，与参考稿同比例
                 ilp.weight = 0f;
                 it.setLayoutParams(ilp);
             }
@@ -3356,7 +3356,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             android.widget.FrameLayout.LayoutParams lp =
                     (android.widget.FrameLayout.LayoutParams) aiFab.getLayoutParams();
             lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2)
-                    + (on ? 0 : dp(58) + dp(12));
+                    + (on ? 0 : dp(48) + dp(12));   // 2.30.79 胶囊高 48
             aiFab.setLayoutParams(lp);
         }
         // 快捷入口整块重建（4 个 ↔ 2 个）

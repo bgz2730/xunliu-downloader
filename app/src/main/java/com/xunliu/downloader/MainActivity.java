@@ -273,25 +273,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setPadding(dp(padH), 0, dp(padH), dp(150));
         }
         setupStickyHead(padH);
-        // 2.30.88：屏幕最底那条盖成页面色。
-        // 上一版把垫色层加在 root 的 index 0（最底层），被 ScrollView / 面板整个盖住，等于没画，
-        // 所以底下露出来的还是那条黑的。这次插在 ScrollView 之后、底栏之前，真正压在最上面。
-        try {
-            android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
-            View fill = new View(this);
-            navFill = fill;
-            android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(2));
-            flp.gravity = Gravity.BOTTOM;
-            fill.setBackgroundColor(Theme.bgBottom(this));
-            int idx = 0;
-            for (int i = 0; i < rootF.getChildCount(); i++) {
-                if (rootF.getChildAt(i) == findViewById(R.id.scroll)) { idx = i + 1; break; }
-            }
-            rootF.addView(fill, idx, flp);
-        } catch (Throwable ignored) {
-        }
-
+        // 2.30.103：底部那条实色垫删掉。它当年是为了压住黑缝，但也把胶囊后面的内容一起盖死了，
+        // 现在每层都自带不透明 pageBg，不需要这块，删掉后列表能真正滚到胶囊底下透过来。
         // 2.30.92：decor 兜一个单色底。切页动画中间两页都在半透明，
         // 底下垫一层不透明的页面色，就不会在空档里闪出窗口/系统的黑。
         try {
@@ -3374,19 +3357,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     /** 页内切换：关注 / 消息不再开新页面，直接盖一层在当前页上，返回键收起即可。 */
     private View stickyHead;
-    /** 2.30.88：屏幕最底那条「页面色」，注释见 onCreate 里的创建处。 */
-    private View navFill;
-
-    /** 面板 / 底栏都会往 root 追加 View，色块必须每次重新提到它们下面、底栏上面。 */
-    private void raiseNavFill() {
-        try {
-            android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
-            if (rootF == null || navFill == null || navFill.getParent() != rootF) return;
-            rootF.bringChildToFront(navFill);
-            if (navBar != null && navBar.getParent() == rootF) rootF.bringChildToFront(navBar);
-        } catch (Throwable ignored) {
-        }
-    }
 
     /** 2.30.99：实测「吸顶带底边 → 第一块内容」的真实像素差，一次补平。 */
     private boolean aligning;
@@ -3534,7 +3504,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (panel == null) {
             panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
         }
-        raiseNavFill();
         if (panel.tab() == which) {
             panel.close();
             setNavTab(HomePanel.TAB_STORE);

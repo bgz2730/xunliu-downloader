@@ -166,7 +166,9 @@ public final class Ui {
             // 仍然在透明导航栏后面压一层黑；直接把窗口导航栏色设成 Theme.bgBottom，
             // 系统再怎么叠也是同一色系，那条黑边就没了（Android 15 上这个调用本身就是 no-op）。
             if (android.os.Build.VERSION.SDK_INT < 35) {
-                w.setNavigationBarColor(Theme.bgTop(a));
+                // 2.30.103：取背景渐变末端色，和 pageBg 最底那一截接上；
+                // 原来用 bgTop 会在底部留一条比背景亮的硬边，看着像没渲染完
+                w.setNavigationBarColor(Theme.bgBottom(a));
             }
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 w.setNavigationBarDividerColor(0x00000000);
@@ -302,7 +304,7 @@ public final class Ui {
 
     /** 悬浮导航胶囊底（#E8FFFFFF，32dp 圆角）。 */
     public static Drawable navCapsule(final Context c) {
-        return cached(c, "navcap28_56" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
+        return cached(c, "navcap28_56_b" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
             @Override
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
@@ -311,8 +313,8 @@ public final class Ui {
                     // 2.30.81 玻璃：改成上下渐变 + 半透明，底下的列表内容能隐约透上来（原来纯 opaque 白没有玻璃感）
                     g.setCornerRadius(dp(c, 28f));   // 高 56 → 半径 28，全圆
                     g.setColors(isDark(c)
-                            ? new int[]{0xF21F242C, 0xDF161A21}
-                            : new int[]{0xF7FFFFFF, 0xE3FFFFFF});
+                            ? new int[]{0xB31F242C, 0x99161A21}
+                            : new int[]{0xB3FFFFFF, 0x99FFFFFF});
                     g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
                     g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
                     // 顶边一条更亮的线 = 玻璃的高光，底边收暗一点，像一块有厚度的玻璃

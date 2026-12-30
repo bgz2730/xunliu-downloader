@@ -407,7 +407,7 @@ public class AboutActivity extends AppCompatActivity {
             p.height = WindowManager.LayoutParams.WRAP_CONTENT;
             w.setAttributes(p);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     private void toast(String s) {

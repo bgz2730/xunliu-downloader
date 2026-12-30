@@ -142,7 +142,7 @@ public final class DeviceInfo {
             d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
                     a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 30)), h);
         }
-        d.show();
+        Ui.showSafe(d);
 
         final int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.52);
         sc.post(new Runnable() {

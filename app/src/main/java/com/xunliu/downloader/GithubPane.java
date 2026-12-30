@@ -299,7 +299,7 @@ final class GithubPane {
             d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
                     act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 「更多」：低频/危险操作都收在这里，主界面只留两个高频动作。 */
@@ -360,7 +360,7 @@ final class GithubPane {
             d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
                     act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 退出登录（清本机令牌，不动账号）。 */
@@ -760,6 +760,6 @@ final class GithubPane {
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             d.getWindow().setLayout(Ui.dp(act, 320), -2);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 }

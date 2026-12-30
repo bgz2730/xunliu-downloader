@@ -45,7 +45,7 @@ final class RepoManager {
                 openedFor = null;
             }
         });
-        d.show();
+        Ui.showSafe(d);
         return d;
     }
 
@@ -518,7 +518,7 @@ final class RepoManager {
                 }
             }
         });
-        d.show();
+        Ui.showSafe(d);
         load(a, repo, "", listBox, wrap);
     }
 

@@ -227,7 +227,7 @@ final class ProfileSheet {
                 }
             }
         });
-        d.show();
+        Ui.showSafe(d);
     }
 
     private static void avatarInto(final FrameLayout box, String url, final String name) {

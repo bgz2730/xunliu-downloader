@@ -185,7 +185,7 @@ public final class ForumSheet {
             int h = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.82);
             d.getWindow().setLayout(w, h);
         }
-        d.show();
+        Ui.showSafe(d);
         Anim.popIn(root);
 
         // 有 token 但还不知道自己是谁：先问一次 /user，自己发的气泡才能靠右
@@ -642,7 +642,7 @@ public final class ForumSheet {
             d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
                     a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 36)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
         Anim.popIn(box);
 
         go.setOnClickListener(new View.OnClickListener() {

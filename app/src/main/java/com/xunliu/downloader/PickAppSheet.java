@@ -234,7 +234,7 @@ final class PickAppSheet {
                     a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 40));
             d.getWindow().setLayout(w, (int) (a.getResources().getDisplayMetrics().heightPixels * 0.72f));
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 一行应用：名字 + 版本，第二行包名；已绑定的那条右侧标「当前绑定」。 */

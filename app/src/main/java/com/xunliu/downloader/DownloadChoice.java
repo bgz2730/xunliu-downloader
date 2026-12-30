@@ -105,7 +105,7 @@ class DownloadChoice {
             w.setGravity(Gravity.BOTTOM);
             w.setDimAmount(0.35f);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     private static View row(Activity act, String title, String desc, int c, View.OnClickListener l) {

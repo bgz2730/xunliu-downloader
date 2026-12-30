@@ -186,7 +186,7 @@ public final class MediaBar {
         d.setCanceledOnTouchOutside(true);
         D = d;
         try {
-            d.show();
+            Ui.showSafe(d);
         } catch (Throwable ignored) {
         }
     }

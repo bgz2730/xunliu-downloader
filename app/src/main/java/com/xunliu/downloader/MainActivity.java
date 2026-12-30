@@ -697,6 +697,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * urgent 不允许点外部关，只能按知道了——避免紧急通知被一划就没了。
      */
     private void showNotice(final Notice.Item it) {
+        // 2.30.65：退到后台/正在退出时不弹，防 BadTokenException（多机型闪退头号原因）
+        if (isFinishing()) return;
+        if (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()) return;
         // 2.30.63：多条公告时，弹窗里能左右翻，不用关掉再点横幅
         final java.util.List<Notice.Item> all = Notice.pickAll(this);
         int pos = -1;
@@ -857,7 +860,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         d.setCancelable(!it.urgent());
         d.setCanceledOnTouchOutside(!it.urgent());
-        d.show();
+        Ui.showSafe(d);
         Anim.popIn(card);
         if (it.urgent()) Anim.press(card, 0.995f);
     }
@@ -1804,7 +1807,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             d.getWindow().setLayout(Math.min(dp(300),
                     getResources().getDisplayMetrics().widthPixels - dp(56)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
     }
 
     private void styleCats() {
@@ -2521,7 +2524,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             d.getWindow().setLayout(Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(40)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
         Anim.popIn(box);
     }
 
@@ -2616,7 +2619,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             d.getWindow().setLayout(Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(40)), -2);
         }
-        d.show();
+        Ui.showSafe(d);
         Anim.popIn(box);
     }
 
@@ -3989,7 +3992,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 refresh();
             }
         });
-        d.show();
+        Ui.showSafe(d);
     }
 
     private void openFile(Task t) {
@@ -4107,7 +4110,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
-        d.show();
+        Ui.showSafe(d);
         input.requestFocus();
         input.postDelayed(new Runnable() {
             @Override
@@ -4358,7 +4361,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         LinearLayout body = d.findViewById(R.id.settingsBody);
         buildSettings(body, d);
-        d.show();
+        Ui.showSafe(d);
 
         // Sheet.style 会把内部 ScrollView 限高到屏幕 84%（抽屉模式的封顶）；
         // 这里是整页，限高会留下一条空白，所以显示后重新拉满，并摘掉抽屉的拖拽小把手。
@@ -5292,7 +5295,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                 });
                     }
                 });
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 保存目录子页：三条路径各自可打开 / 复制，长路径不再铺在主设置页上。 */
@@ -5358,7 +5361,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 toast("图片缓存已清理");
             }
         });
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 一行目录：标题 + 完整路径（小字可换行）+ 右侧「打开 / 复制」。 */

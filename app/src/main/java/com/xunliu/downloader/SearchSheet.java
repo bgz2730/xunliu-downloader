@@ -253,7 +253,7 @@ public final class SearchSheet {
             }
         });
         d.setCanceledOnTouchOutside(true);
-        d.show();
+        Ui.showSafe(d);
 
         final Runnable[] run = new Runnable[1];
         final View.OnClickListener goClick = new View.OnClickListener() {
@@ -633,7 +633,7 @@ public final class SearchSheet {
                 d.dismiss();
             }
         });
-        d.show();
+        Ui.showSafe(d);
     }
 
     private static void feed(final Activity act, final RecyclerView list,

@@ -1183,7 +1183,7 @@ public final class RepoSheet {
                 }
             }
         };
-        d.show();
+        Ui.showSafe(d);
         com.xunliu.downloader.log.ClickChain.stage("data");   // 首屏数据已绑完、面板已显示
         com.xunliu.downloader.log.PerfWatch.stop("repo.build", bT0);
         // flow.open.repo.end 不在这里打：首屏只建了 3 行，剩下的每帧补 3 行，
@@ -1440,7 +1440,7 @@ public final class RepoSheet {
                     act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 60)), -2);
         }
         try {
-            d.show();
+            Ui.showSafe(d);
         } catch (Throwable ignored) {
         }
         return d;

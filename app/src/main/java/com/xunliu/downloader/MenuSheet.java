@@ -123,7 +123,7 @@ final class MenuSheet {
             w.setWindowAnimations(R.style.SheetAnim);
         }
         d.setCanceledOnTouchOutside(true);
-        d.show();
+        Ui.showSafe(d);
     }
 
     static void show(final Activity act, String title, String[] items, Pick pick) {
@@ -284,7 +284,7 @@ final class MenuSheet {
             }
         });
 
-        d.show();
+        Ui.showSafe(d);
     }
 
     /**
@@ -401,7 +401,7 @@ final class MenuSheet {
             w.setWindowAnimations(R.style.SheetAnim);
         }
         d.setCanceledOnTouchOutside(true);
-        d.show();
+        Ui.showSafe(d);
 
         // 最多占屏幕 76%，日志再长也只在里面滚，不会顶出屏幕
         scroll.post(new Runnable() {

@@ -462,7 +462,7 @@ public class BotActivity extends Activity {
                 bot(backend().isEmpty() ? "已切回本地模式。" : "已接上后端：" + backend());
             }
         });
-        d.show();
+        Ui.showSafe(d);
     }
 
     /** 把整句话发给自己的后端（coding-agent 模式），失败就退回本地指令。 */

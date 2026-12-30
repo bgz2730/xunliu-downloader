@@ -50,46 +50,75 @@ public final class Sky {
     public static final class Spot {
         public final String name;
         public final double lat, lon;
+        /** 中国天气网城市编号（101xxxxxx）。有它就能直接读气象局实况，没有就退 open-meteo。 */
+        public final String code;
 
-        Spot(String n, double la, double lo) {
+        Spot(String n, double la, double lo, String code) {
             name = n;
             lat = la;
             lon = lo;
+            this.code = code;
         }
     }
 
     /** 首页长按天气行能选的城市。顺序按常用度排，第一个给「自动」。 */
     private static final Spot[] SPOTS = new Spot[]{
-            new Spot("南宁", 22.817, 108.366), new Spot("柳州", 24.326, 109.428),
-            new Spot("桂林", 25.274, 110.290), new Spot("北海", 21.473, 109.119),
-            new Spot("北京", 39.904, 116.407), new Spot("上海", 31.230, 121.474),
-            new Spot("广州", 23.129, 113.264), new Spot("深圳", 22.543, 114.058),
-            new Spot("杭州", 30.274, 120.155), new Spot("南京", 32.060, 118.796),
-            new Spot("成都", 30.573, 104.067), new Spot("重庆", 29.563, 106.551),
-            new Spot("武汉", 30.593, 114.306), new Spot("西安", 34.341, 108.940),
-            new Spot("天津", 39.125, 117.199), new Spot("苏州", 31.299, 120.585),
-            new Spot("长沙", 28.228, 112.939), new Spot("郑州", 34.747, 113.625),
-            new Spot("青岛", 36.067, 120.383), new Spot("大连", 38.914, 121.615),
-            new Spot("厦门", 24.480, 118.089), new Spot("福州", 26.075, 119.297),
-            new Spot("合肥", 31.820, 117.229), new Spot("济南", 36.651, 117.120),
-            new Spot("沈阳", 41.805, 123.431), new Spot("哈尔滨", 45.803, 126.535),
-            new Spot("长春", 43.817, 125.324), new Spot("昆明", 25.039, 102.712),
-            new Spot("贵阳", 26.578, 106.713), new Spot("南昌", 28.682, 115.858),
-            new Spot("石家庄", 38.042, 114.515), new Spot("太原", 37.870, 112.549),
-            new Spot("兰州", 36.061, 103.834), new Spot("西宁", 36.617, 101.778),
-            new Spot("银川", 38.487, 106.231), new Spot("乌鲁木齐", 43.826, 87.617),
-            new Spot("拉萨", 29.652, 91.172), new Spot("海口", 20.044, 110.199),
-            new Spot("三亚", 18.253, 109.512), new Spot("宁波", 29.868, 121.544),
-            new Spot("无锡", 31.491, 120.312), new Spot("佛山", 23.022, 113.122),
-            new Spot("东莞", 23.021, 113.752), new Spot("珠海", 22.271, 113.577),
-            new Spot("温州", 27.994, 120.699), new Spot("泉州", 24.874, 118.676),
-            new Spot("扬州", 32.394, 119.413), new Spot("香港", 22.319, 114.169),
-            new Spot("澳门", 22.199, 113.544), new Spot("台北", 25.033, 121.565),
+            new Spot("南宁", 22.817, 108.366, "101300101"),
+            new Spot("柳州", 24.326, 109.428, "101300601"),
+            new Spot("桂林", 25.274, 110.290, "101300501"),
+            new Spot("北海", 21.473, 109.119, "101301301"),
+            new Spot("北京", 39.904, 116.407, "101010100"),
+            new Spot("上海", 31.230, 121.474, "101020100"),
+            new Spot("广州", 23.129, 113.264, "101280101"),
+            new Spot("深圳", 22.543, 114.058, "101280601"),
+            new Spot("杭州", 30.274, 120.155, "101210101"),
+            new Spot("南京", 32.060, 118.796, "101190101"),
+            new Spot("成都", 30.573, 104.067, "101270101"),
+            new Spot("重庆", 29.563, 106.551, "101040100"),
+            new Spot("武汉", 30.593, 114.306, "101200101"),
+            new Spot("西安", 34.341, 108.940, "101110101"),
+            new Spot("天津", 39.125, 117.199, "101030100"),
+            new Spot("苏州", 31.299, 120.585, "101190401"),
+            new Spot("长沙", 28.228, 112.939, "101250101"),
+            new Spot("郑州", 34.747, 113.625, "101180101"),
+            new Spot("青岛", 36.067, 120.383, "101120201"),
+            new Spot("大连", 38.914, 121.615, "101070201"),
+            new Spot("厦门", 24.480, 118.089, "101230201"),
+            new Spot("福州", 26.075, 119.297, "101230101"),
+            new Spot("合肥", 31.820, 117.229, "101220101"),
+            new Spot("济南", 36.651, 117.120, "101120101"),
+            new Spot("沈阳", 41.805, 123.431, "101070101"),
+            new Spot("哈尔滨", 45.803, 126.535, "101050101"),
+            new Spot("长春", 43.817, 125.324, "101060101"),
+            new Spot("昆明", 25.039, 102.712, "101290101"),
+            new Spot("贵阳", 26.578, 106.713, "101260101"),
+            new Spot("南昌", 28.682, 115.858, "101240101"),
+            new Spot("石家庄", 38.042, 114.515, "101090101"),
+            new Spot("太原", 37.870, 112.549, "101100101"),
+            new Spot("兰州", 36.061, 103.834, "101160101"),
+            new Spot("西宁", 36.617, 101.778, "101150101"),
+            new Spot("银川", 38.487, 106.231, "101170101"),
+            new Spot("乌鲁木齐", 43.826, 87.617, "101130101"),
+            new Spot("拉萨", 29.652, 91.172, "101140101"),
+            new Spot("海口", 20.044, 110.199, "101310101"),
+            new Spot("三亚", 18.253, 109.512, "101310201"),
+            new Spot("宁波", 29.868, 121.544, "101210401"),
+            new Spot("无锡", 31.491, 120.312, "101190201"),
+            new Spot("佛山", 23.022, 113.122, "101280800"),
+            new Spot("东莞", 23.021, 113.752, "101281601"),
+            new Spot("珠海", 22.271, 113.577, "101280701"),
+            new Spot("温州", 27.994, 120.699, "101210701"),
+            new Spot("泉州", 24.874, 118.676, "101230501"),
+            new Spot("扬州", 32.394, 119.413, "101190601"),
+            new Spot("香港", 22.319, 114.169, "101320101"),
+            new Spot("澳门", 22.199, 113.544, "101330101"),
+            new Spot("台北", 25.033, 121.565, "101340101"),
     };
 
     private static String sBig = "", sTip = "", sRange = "", sCity = "";
     private static int sCode = -1;
     private static int sTemp = Integer.MIN_VALUE;
+    private static double sTempD = Double.NaN;   // 实况原值（一位小数），2.30.65 
     private static boolean loading;
     private static long lastTry;
 
@@ -131,6 +160,13 @@ public final class Sky {
         if (sTemp != Integer.MIN_VALUE) return sTemp;
         if (fresh(c)) sTemp = sp(c).getInt("temp", Integer.MIN_VALUE);
         return sTemp;
+    }
+
+    /** 实况温度原值（一位小数）；没数据返回 NaN。 */
+    public static double tempD(Context c) {
+        if (!Double.isNaN(sTempD)) return sTempD;
+        if (fresh(c)) sTempD = sp(c).getFloat("temp_d", Float.NaN);
+        return sTempD;
     }
 
     /** 中文城市名，没数据返回空串。 */
@@ -214,6 +250,7 @@ public final class Sky {
             sCode = sp(app).getInt("code", -1);
             sCity = sp(app).getString("city", "");
             sTemp = sp(app).getInt("temp", Integer.MIN_VALUE);
+            sTempD = sp(app).getFloat("temp_d", Float.NaN);
         }
         long now = System.currentTimeMillis();
         if (loading || (now - lastTry < 5 * 60 * 1000L)) return;
@@ -287,45 +324,85 @@ public final class Sky {
                             + "&current=temperature_2m,weather_code"
                             + "&daily=temperature_2m_max,temperature_2m_min"
                             + "&forecast_days=1&timezone=auto");
-                    if (wx == null) return;
-                    JSONObject root = new JSONObject(wx);
-                    JSONObject cur = root.optJSONObject("current");
-                    if (cur == null) return;
-                    int t = (int) Math.round(cur.optDouble("temperature_2m", 0));
-                    int code = cur.optInt("weather_code", -1);
+                    JSONObject root = wx == null ? null : new JSONObject(wx);
+                    JSONObject cur = root == null ? null : root.optJSONObject("current");
 
                     int tmax = Integer.MIN_VALUE, tmin = Integer.MIN_VALUE;
-                    JSONObject daily = root.optJSONObject("daily");
-                    if (daily != null) {
-                        JSONArray mx = daily.optJSONArray("temperature_2m_max");
-                        JSONArray mn = daily.optJSONArray("temperature_2m_min");
-                        if (mx != null && mx.length() > 0) tmax = (int) Math.round(mx.optDouble(0, 0));
-                        if (mn != null && mn.length() > 0) tmin = (int) Math.round(mn.optDouble(0, 0));
+                    if (root != null) {
+                        JSONObject daily = root.optJSONObject("daily");
+                        if (daily != null) {
+                            JSONArray mx = daily.optJSONArray("temperature_2m_max");
+                            JSONArray mn = daily.optJSONArray("temperature_2m_min");
+                            if (mx != null && mx.length() > 0) tmax = (int) Math.round(mx.optDouble(0, 0));
+                            if (mn != null && mn.length() > 0) tmin = (int) Math.round(mn.optDouble(0, 0));
+                        }
                     }
 
-                    String zh = zh(city);
-                    // 温度后面带城市：挂 VPN 配错地点时一眼能看出来
-                    String big = t > -100 ? word(code) + " " + t + "°C"
-                            + (TextUtils.isEmpty(zh) ? "" : " · " + zh) : "";
+                    // 2.30.65 以实测为准：中国天气网 sk_2d 是气象局站点实况，和系统自带天气同一口径；
+                    // open-meteo 是模式值，实测通常比它低 1~2°（南宁 12:30 模式 18.9°、实况 17.5°）。
+                    double tD = Double.NaN;
+                    String wText = "";
+                    int code = -1;
+                    if (cur != null) {
+                        tD = cur.optDouble("temperature_2m", Double.NaN);
+                        code = cur.optInt("weather_code", -1);
+                    }
+                    String zhCity = zh(city);
+                    Spot here = manual != null ? manual : spotOf(zhCity);
+                    if (here != null && here.code != null && !here.code.isEmpty()) {
+                        String sraw = getSk(here.code);
+                        if (sraw != null) {
+                            try {
+                                JSONObject sk = new JSONObject(sraw);
+                                double d = parseD(sk.optString("temp", ""));
+                                if (!Double.isNaN(d)) {
+                                    tD = d;                       // 温度换成实况
+                                    String w = sk.optString("weather", "");
+                                    if (!w.isEmpty()) {
+                                        wText = w;                // 天气词也换成实况（霾 / 雾 / 小雨…）
+                                        int c2 = wmoOf(w);
+                                        if (c2 >= 0) code = c2;
+                                    }
+                                    String st = sk.optString("time", "");
+                                    if (!st.isEmpty()) sp(app).edit().putString("sk_time", st).apply();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    if (cur == null && Double.isNaN(tD)) return;
+
+                    int t = Double.isNaN(tD) ? Integer.MIN_VALUE : (int) Math.floor(tD + 1e-6);
+                    String tText = Double.isNaN(tD) ? "" : fmtTemp(tD);
+                    String wword = TextUtils.isEmpty(wText) ? word(code) : wText;
+
+                    String big = "";
+                    if (!TextUtils.isEmpty(tText)) {
+                        big = (TextUtils.isEmpty(wword) ? tText + "°C" : wword + " " + tText + "°C")
+                                + (TextUtils.isEmpty(zhCity) ? "" : " · " + zhCity);
+                    }
+
                     StringBuilder r = new StringBuilder();
-                    if (!TextUtils.isEmpty(zh)) r.append(zh);
+                    if (!TextUtils.isEmpty(zhCity)) r.append(zhCity);
                     if (tmin > -100 && tmax > -100 && tmax > tmin) {
                         if (r.length() > 0) r.append(" · ");
                         r.append(tmin).append("~").append(tmax).append("°C");
-                    } else if (t > -100) {
+                    } else if (!tText.isEmpty()) {
                         if (r.length() > 0) r.append(" · ");
-                        r.append(t).append("°C");
+                        r.append(tText).append("°C");
                     }
-                    String tip = advice(t, tmin, tmax, code, zh);
+                    String tip = TextUtils.isEmpty(tText) ? "" : advice(t, tmin, tmax, code, zhCity);
 
                     sBig = big;
                     sTemp = t;
-                    sCity = zh;
+                    sTempD = tD;
+                    sCity = zhCity;
                     sRange = r.toString();
                     sTip = tip;
                     sCode = code;
                     sp(app).edit().putString("big", big).putString("range", r.toString())
-                            .putInt("temp", t).putString("city", zh)
+                            .putInt("temp", t).putFloat("temp_d", Double.isNaN(tD) ? Float.NaN : (float) tD)
+                            .putString("city", zhCity)
                             .putString("tip", tip).putInt("code", code)
                             .putLong("at", System.currentTimeMillis()).apply();
                 } catch (Throwable ignored) {
@@ -338,12 +415,60 @@ public final class Sky {
     }
 
     private static String get(String url) {
+        return get(url, null);
+    }
+
+    /** 中国天气网实况：返回 var dataSK={...} 里那段 JSON，拿不到返回 null。 */
+    private static String getSk(String code) {
+        String raw = get("http://d1.weather.com.cn/sk_2d/" + code + ".html", "http://www.weather.com.cn/");
+        if (raw == null) return null;
+        int i = raw.indexOf('{');
+        int j = raw.lastIndexOf('}');
+        if (i < 0 || j <= i) return null;
+        return raw.substring(i, j + 1);
+    }
+
+    /** "17.5" → 17.5；解析不了给 NaN。 */
+    private static double parseD(String s) {
+        if (s == null) return Double.NaN;
+        try {
+            return Double.parseDouble(s.trim());
+        } catch (Throwable e) {
+            return Double.NaN;
+        }
+    }
+
+    /** 温度显示：整数不带小数点，"17.5" 保留一位（跟气象局实况一致，不再四舍五入抹掉）。 */
+    private static String fmtTemp(double t) {
+        // 2.30.65：显示与手机自带天气同一个数字——气象局实况 17.5 就显示 17°（向下取整），
+        // 不再四舍五入成 18°，也不再显示「17.5°C」这种对不齐的画面。
+        return String.valueOf((int) Math.floor(t + 1e-6));
+    }
+
+    /**
+     * 实况天气词 → WMO 码（只为了让动画对上）。
+     * 认不出返回 -1，调用方继续用 open-meteo 的 code。
+     */
+    private static int wmoOf(String w) {
+        if (w == null) return -1;
+        if (w.contains("雷")) return 95;
+        if (w.contains("雪")) return 71;
+        if (w.contains("雨")) return w.contains("阵") ? 80 : (w.contains("大") || w.contains("暴") ? 65 : 61);
+        if (w.contains("霾") || w.contains("雾") || w.contains("沙") || w.contains("尘")) return 45;
+        if (w.contains("晴")) return 0;
+        if (w.contains("云")) return 3;
+        if (w.contains("阴")) return 3;
+        return -1;
+    }
+
+    private static String get(String url, String referer) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(6000);
             c.setRequestProperty("User-Agent", "Git.App/Android");
+            if (referer != null) c.setRequestProperty("Referer", referer);
             if (c.getResponseCode() / 100 != 2) return null;
             BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
             StringBuilder sb = new StringBuilder();
@@ -384,7 +509,7 @@ public final class Sky {
         if (code >= 80 && code <= 82) return p + "有阵雨，出门带把伞，鞋别选浅色";
         if (code >= 61 && code <= 67) return p + "在下雨，伞别忘了，路上慢一点";
         if (code >= 71 && code <= 86) return p + "下雪了，路面滑，走慢点，手别插兜";
-        if (code == 45 || code == 48) return p + "起雾了，能见度低，骑车开车都留足距离";
+        if (code == 45 || code == 48) return p + "有霾或雾，能见度低，口罩戴好，骑车开车留足距离";
 
         int diff = (tmin > -100 && tmax > -100) ? tmax - tmin : 0;
         if (diff >= 12) return p + "白天 " + tmax + "° 夜里 " + tmin + "°，温差 " + diff + "°，外套随时备着";

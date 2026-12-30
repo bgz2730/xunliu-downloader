@@ -85,29 +85,70 @@ public class TokenWebActivity extends Activity {
         status.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
         col.addView(status);
 
-        web = new WebView(this);
-        WebSettings ws = web.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setUseWideViewPort(true);
-        ws.setBuiltInZoomControls(false);
-        WebView.setWebContentsDebuggingEnabled(false);
-        CookieManager cm = CookieManager.getInstance();
-        cm.setAcceptCookie(true);
-        cm.setAcceptThirdPartyCookies(web, true);
-        web.setWebViewClient(new WebViewClient());
-        web.setWebChromeClient(new WebChromeClient());
-        // 直接把「新建令牌」页面摆出来：勾好 repo，点生成就完事
+        // 2.30.65：有些机型 WebView 被禁用/被精简（鸿蒙、极简 ROM、系统 WebView 未更新），
+        // 直接 new WebView 会抛异常把整页带崩。这里降级成「用浏览器打开 + 读剪贴板」。
         String scope = getIntent().getStringExtra(EXTRA_SCOPE);
-        // 默认就要 workflow：没有它，写 .github/workflows 会被 GitHub 直接 404
         if (scope == null || scope.trim().isEmpty()) scope = "repo,workflow";
-        web.loadUrl("https://github.com/settings/tokens/new?scopes=" + scope
-                + "&description=" + android.net.Uri.encode("迅流下载 令牌"));
-        FrameLayout holder = new FrameLayout(this);
-        holder.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 8));
-        holder.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        col.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        final String url = "https://github.com/settings/tokens/new?scopes=" + scope
+                + "&description=" + android.net.Uri.encode("迅流下载 令牌");
+
+        boolean webOk = false;
+        try {
+            web = new WebView(this);
+            WebSettings ws = web.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setLoadWithOverviewMode(true);
+            ws.setUseWideViewPort(true);
+            ws.setBuiltInZoomControls(false);
+            WebView.setWebContentsDebuggingEnabled(false);
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(web, true);
+            web.setWebViewClient(new WebViewClient());
+            web.setWebChromeClient(new WebChromeClient());
+            web.loadUrl(url);
+            webOk = true;
+        } catch (Throwable e) {
+            try {
+                if (web != null) web.destroy();
+            } catch (Throwable ignored) {
+            }
+            web = null;
+        }
+
+        if (webOk && web != null) {
+            FrameLayout holder = new FrameLayout(this);
+            holder.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 8));
+            holder.addView(web, new FrameLayout.LayoutParams(-1, -1));
+            col.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        } else {
+            status.setText("这台机器的 WebView 用不了（被系统禁用或没装好）。改用下面的办法："
+                    + "\n1) 点「用浏览器打开」，在浏览器里生成令牌"
+                    + "\n2) 回来把令牌复制到剪贴板"
+                    + "\n3) 点右上角「读取剪贴板」");
+            TextView open = new TextView(this);
+            open.setText("用浏览器打开令牌页");
+            open.setTextSize(14f);
+            open.setGravity(android.view.Gravity.CENTER);
+            open.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
+            open.setTextColor(Ui.col(this, R.color.accent));
+            open.setBackground(Ui.subtle(this, 14f));
+            open.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    try {
+                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(url)));
+                    } catch (Throwable e) {
+                        status.setText("连浏览器都没有可用的？把地址手动拷出去：" + url);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+            olp.topMargin = Ui.dp(this, 10);
+            col.addView(open, olp);
+        }
 
         setContentView(col);
     }

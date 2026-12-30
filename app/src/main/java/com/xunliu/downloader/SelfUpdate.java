@@ -527,7 +527,7 @@ public final class SelfUpdate {
             w.setAttributes(lp);
         }
         try {
-            d.show();
+            Ui.showSafe(d);
             sp(act).edit().putString("prompted",
                     info.versionName == null ? "" : info.versionName).apply();
             logPopupShow(act, info);

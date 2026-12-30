@@ -568,4 +568,29 @@ public final class Ui {
     public static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | (alpha << 24);
     }
+
+    /**
+     * 2.30.65：安全弹窗。别的机型闪退最常见的一条就是
+     * 「Activity 已经 finish/销毁了，异步回调还在 show Dialog」→ WindowManager$BadTokenException。
+     * 统一从这里过一道，退到后台/正在退出就静默丢掉，不崩。
+     */
+    public static void showSafe(android.app.Dialog d) {
+        if (d == null) return;
+        try {
+            android.content.Context c = d.getContext();
+            if (c instanceof android.app.Activity) {
+                android.app.Activity a = (android.app.Activity) c;
+                if (a.isFinishing()) return;
+                if (android.os.Build.VERSION.SDK_INT >= 17) {
+                    try {
+                        if (a.isDestroyed()) return;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (d.isShowing()) return;
+            d.show();
+        } catch (Throwable ignored) {
+        }
+    }
 }

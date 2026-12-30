@@ -2,16 +2,16 @@
   "_readme": "公告源：改这个文件就等于广播。这个 App 只是把提交这一步搬到手机上。",
   "items": [
     {
-      "id": "20261230-1139",
+      "id": "20261230-1140",
       "title": "1",
-      "body": "1",
-      "level": "info",
+      "body": "测试",
+      "level": "urgent",
       "once": true,
       "startAt": "",
       "endAt": "",
       "minVc": 0,
       "maxVc": 0,
-      "updatedAt": 1798601987381
+      "updatedAt": 1798602059082
     }
   ]
 }

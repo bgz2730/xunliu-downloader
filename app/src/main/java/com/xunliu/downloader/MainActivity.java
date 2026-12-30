@@ -1068,6 +1068,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * <br>2) 不用 View 级 alpha 动画（{@code animate().alpha()}）：那会给骨架挂一层硬件层，
      *       骨架本身又画半透明，某些 GPU 上这层会被合成成黑块。骨架自己会呼吸，直接显隐就够。
      */
+    /**
+     * 2.30.65：等待态统一成转圈，不再写「正在取资源…」这类文字。
+     * · 首页还没有内容 → 交给上面那个大 LoadingView（repoSkeleton）转，这里不重复；
+     * · 列表已经有内容 → 在列表底下转一个小圈，说明「在补下一批」。
+     */
+    private void busyPull(boolean on) {
+        View sp = findViewById(R.id.storeSpin);
+        if (sp instanceof LoadingView) {
+            LoadingView lv = (LoadingView) sp;
+            lv.setCompact(true);
+            lv.setVisibility(on && !shownRepos.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (on && storeHint != null) storeHint.setText("");
+    }
+
     private void showSkeleton(boolean on) {
         if (repoSkeleton == null) return;
         if (on) {
@@ -1952,7 +1967,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         } else if (btnMore != null) {
             btnMore.setText("加载中…");
         }
-        if (storeHint != null && !silent) storeHint.setText("正在取资源…");
+        if (!silent) busyPull(true);
 
         final int round = recRound++;   // 「换一批」和「加载更多」都换页，避免同一屏重复
         final java.util.List<Repo> acc = new java.util.ArrayList<>();
@@ -2029,9 +2044,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final int page = 1 + recRnd.nextInt(5);        // 1~5 页，避开高页码空结果
         recQuery = q;
         recPage = page;
-        if (storeHint != null) {
-            storeHint.setText(step == 0 ? "正在取资源…"
-                    : "正在补推荐（" + (step + 1) + "/" + Math.min(chain.size(), REC_TRY) + "）…");
+        busyPull(true);
+        if (step > 0 && storeHint != null) {
+            storeHint.setText("正在补推荐（" + (step + 1) + "/" + Math.min(chain.size(), REC_TRY) + "）…");
         }
         GithubClient.discover(q, page, new GithubClient.Callback<List<Repo>>() {
             @Override
@@ -2112,6 +2127,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (good.isEmpty()) {
             if (!repos.isEmpty() || !shownRepos.isEmpty()) {
                 // 有旧数据：保留旧的，只提示一句，绝不清空
+                busyPull(false);
                 if (storeHint != null) storeHint.setText("这次没换到新的，先把上一批留着 · 再点换一批重试");
                 resetRecUi();
                 return;
@@ -2303,6 +2319,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             btnMore.setText("加载更多");
             btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
         }
+        busyPull(false);
         if (storeHint != null) storeHint.setText("");
         if (!shownRepos.isEmpty()) okPull(false, shownRepos.size());
     }
@@ -2399,7 +2416,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     storeHint.setText(trendHint(repos.size(), today));
                     okPull(true, repos.size());
                 } else {
-                    storeHint.setText("正在取资源…");
+                    busyPull(true);
                 }
             }
         });

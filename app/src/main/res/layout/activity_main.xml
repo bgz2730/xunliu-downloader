@@ -475,6 +475,13 @@
                 android:textColor="@color/accent"
                 android:textSize="12sp" />
 
+            <com.xunliu.downloader.LoadingView
+                android:id="@+id/storeSpin"
+                android:text=""
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/storeHint"
                 android:layout_width="match_parent"

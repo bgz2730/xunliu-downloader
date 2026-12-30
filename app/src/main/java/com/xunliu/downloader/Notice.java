@@ -45,7 +45,11 @@ public final class Notice {
      * 所以降到 5 分钟；api.github.com 那条继续压 6 小时，免得匿名 60 次/小时被打满。
      */
     private static final long FETCH_GAP = 5 * 60 * 1000L;
-    private static final long API_GAP = 6 * 60 * 60 * 1000L;
+    /**
+     * 2.30.65：6 小时 → 25 分钟。投放器删掉一条公告后，raw 若刚好被墙就只能走 api 通道，
+     * 6 小时的冷却会让「删了但 App 还挂着」持续半天。25 分钟 = 每小时最多 2~3 次，离 60 次/小时很远。
+     */
+    private static final long API_GAP = 25 * 60 * 1000L;
 
     public static final String LEVEL_INFO = "info";
     public static final String LEVEL_WARN = "warn";
@@ -134,10 +138,21 @@ public final class Notice {
                 if (raw != null) {
                     // 只存「是合法 JSON」的响应，避免把 404 页面塞进缓存
                     try {
+                        // 2.30.65：以线上为准。投放器删掉的公告，这里连它的「已读」标记一起清掉，
+                        // 免得之后同 id 的公告重新投放时莫名被当成「看过一次就不再出现」。
                         new JSONObject(raw);
-                        sp(c).edit().putString(K_CACHE, raw)
+                        android.content.SharedPreferences.Editor ed = sp(c).edit()
+                                .putString(K_CACHE, raw)
                                 .putLong(K_AT, done)
-                                .putLong(K_FETCH, done).apply();
+                                .putLong(K_FETCH, done);
+                        java.util.Set<String> live = idsOf(raw);
+                        java.util.Map<String, ?> all = sp(c).getAll();
+                        for (String k : all.keySet()) {
+                            if (k != null && k.startsWith(K_PREFIX_READ) && !live.contains(k.substring(K_PREFIX_READ.length()))) {
+                                ed.remove(k);
+                            }
+                        }
+                        ed.apply();
                     } catch (Exception e) {
                         sp(c).edit().putLong(K_FETCH, done).apply();
                     }
@@ -200,6 +215,23 @@ public final class Notice {
         while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
         in.close();
         return new String(bo.toByteArray(), "UTF-8");
+    }
+
+    /** 线上这份 json 里还活着的 id 集合。 */
+    private static java.util.Set<String> idsOf(String raw) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        try {
+            org.json.JSONArray arr = new org.json.JSONObject(raw).optJSONArray("items");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id", "");
+                if (!id.isEmpty()) out.add(id);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 
     // ============================ 取用 ============================

@@ -62,6 +62,20 @@ public class LoadingView extends LinearLayout {
         setText("正在加载…");
     }
 
+    /** 紧凑档：给「列表底下补一批」那种小等待用，转圈 22dp、上下留白小。 */
+    public void setCompact(boolean compact) {
+        int pad = dp(compact ? 10 : 26);
+        setPadding(0, pad, 0, pad);
+        if (spin != null) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) spin.getLayoutParams();
+            int sz = dp(compact ? 22 : 28);
+            lp.width = sz;
+            lp.height = sz;
+            spin.setLayoutParams(lp);
+        }
+        if (label != null) label.setTextSize(compact ? 11f : 12f);
+    }
+
     public void setText(String s) {
         text = s == null ? "" : s;
         if (label != null) label.setText(text);

@@ -8,7 +8,9 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                    "v2.30.94（本版）\n"
+                    "v2.30.95（本版）\n"
+                    + "· 首页再删一排标签（Magisk / LSPosed / KernelSU / APatch / Zygisk Next…），历史搜索下面直接接快捷入口卡，整段往上收。\n",
+                    "v2.30.94\n"
                     + "· 首页去掉两个小标题：历史记录行前的「历史」、快捷入口卡上面的「快捷入口」，卡片直接接在标签行下面。\n",
                     "v2.30.93\n"
                     + "· 面板底恢复全背景（渐变+光斑，跟商店页同一张），整页从下往上滑入、往下滑出，全程不靠透明度过渡，快速切页不再闪。\n"

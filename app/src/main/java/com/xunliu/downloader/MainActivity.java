@@ -119,9 +119,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private TextView pullTip;
     private final java.util.Map<String, TextView> catChips = new java.util.LinkedHashMap<>();
     private TextView btnMore;
-    private LinearLayout quickRow;
     private LinearLayout historyRow;
-    private View quickScroll;
     private View catScroll;
     // 热门筛选项：跟手机版「探索 → 热门」顶部那三个一致
     private String trendSince = "daily";
@@ -1505,13 +1503,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
-        quickRow = findViewById(R.id.quickRow);
         historyRow = findViewById(R.id.historyRow);
-        quickScroll = findViewById(R.id.quickScroll);
         // 实用标签这行按新首页规格恢复（横向滚动 + 右侧渐隐）
         catScroll = findViewById(R.id.catScroll);
         historyScroll = findViewById(R.id.historyScroll);
-        buildQuickRow();
         buildHistoryRow();
 
         btnMore = findViewById(R.id.btnMore);
@@ -2998,53 +2993,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         pullBar.postDelayed(hidePullTask, ms);
     }
 
-    /** 常用玩机快捷入口：直接点开就是该仓库的版本与下载。 */
-    private void buildQuickRow() {
-        if (quickRow == null) return;
-        quickRow.removeAllViews();
-        String[][] quick = {
-                {"topjohnwu/Magisk", "Magisk"},
-                {"LSPosed/LSPosed", "LSPosed"},
-                {"tiann/KernelSU", "KernelSU"},
-                {"KernelSU-Next/KernelSU-Next", "KernelSU Next"},
-                {"bmax121/APatch", "APatch"},
-                {"Dr-TSNG/ZygiskNext", "Zygisk Next"},
-                {"LSPosed/LSPatch", "LSPatch"},
-                {"JingMatrix/Vector", "Vector"},
-                {"Dr-TSNG/Hide-My-Applist", "Hide My Applist"},
-                {"RikkaApps/Shizuku", "Shizuku"},
-                {"vvb2060/KeyAttestation", "KeyAttestation"}
-        };
-        for (final String[] item : quick) {
-            TextView chip = new TextView(this);
-            chip.setText(item[1]);
-            chip.setTextSize(12f);
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);          // 标签一律单行，宽度由文字决定，不再被压成两行截断
-            // 内边距收一点：一屏能多露一个标签，剩下的靠横向滚动 + 右侧渐隐
-            chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-            chip.setBackgroundResource(R.drawable.bg_chip_fill);
-            chip.setTextColor(Ui.col(this, R.color.chip_text));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(8);
-            chip.setLayoutParams(lp);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Repo r = Repo.of(item[0], "常用玩机资源 · " + item[1]);
-                    RepoSheet.open(MainActivity.this, r, new RepoSheet.OnStart() {
-                        @Override
-                        public void onStart(Asset a, Task t) {
-                            refresh();
-                        }
-                    });
-                }
-            });
-            quickRow.addView(chip);
-        }
-    }
-
+    // 2.30.95：原来那排 Magisk / LSPosed / KernelSU 之类的标签整块删掉（含 buildQuickRow 方法与调用点）。
     /** 历史搜索（最近 10 条），空则不占位置。 */
     private void buildHistoryRow() {
         if (historyRow == null || historyScroll == null) return;
@@ -3124,7 +3073,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         searchingMode = searching;
         int vis = searching ? View.GONE : View.VISIBLE;
         if (catScroll != null) catScroll.setVisibility(vis);
-        if (quickScroll != null) quickScroll.setVisibility(vis);
         syncTrendChips();
         if (btnMore != null && searching) btnMore.setVisibility(View.GONE);
         // 展示页不再贴「AI 识别 · 分类」的角标：标签只留给「可能想找」这种有用的信息

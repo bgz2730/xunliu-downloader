@@ -176,7 +176,7 @@
                 android:id="@+id/historyScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:clipToPadding="false"
                 android:scrollbars="none"
                 android:visibility="gone">
@@ -189,29 +189,8 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- 标签区：一行横向滚动 + 右侧渐隐，避免最后一个标签被硬切 -->
-            <!-- 标签行：靠系统 fadingEdge 做右侧淡出（内容自身 alpha 渐隐，不会盖出白色矩形） -->
-            <HorizontalScrollView
-                android:id="@+id/quickScroll"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:clipToPadding="false"
-                android:fadingEdge="horizontal"
-                android:fadingEdgeLength="22dp"
-                android:requiresFadingEdge="horizontal"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/quickRow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingEnd="18dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-
+            <!-- 2.30.95：整排玩机标签（Magisk / LSPosed / KernelSU / APatch / Zygisk Next…）删掉，
+                 历史搜索下面直接就是快捷入口卡 -->
             <!-- 2.30.94：去掉「快捷入口」这四个字的标题，卡片直接接在标签行下面 -->
             <LinearLayout
                 android:id="@+id/quickBox"

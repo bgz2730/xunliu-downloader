@@ -166,7 +166,7 @@ public final class Ui {
             // 仍然在透明导航栏后面压一层黑；直接把窗口导航栏色设成 Theme.bgBottom，
             // 系统再怎么叠也是同一色系，那条黑边就没了（Android 15 上这个调用本身就是 no-op）。
             if (android.os.Build.VERSION.SDK_INT < 35) {
-                w.setNavigationBarColor(Theme.bgBottom(a));
+                w.setNavigationBarColor(Theme.bgTop(a));
             }
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 w.setNavigationBarDividerColor(0x00000000);

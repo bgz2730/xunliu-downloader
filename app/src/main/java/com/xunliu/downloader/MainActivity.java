@@ -275,16 +275,22 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setPadding(dp(padH), 0, dp(padH), dp(150));
         }
         setupStickyHead(padH);
-        // 2.30.87：屏幕最底部垫一层「页面底部色」。手势条那块系统会压半透明 scrim，
-        // 垫一层同色底之后即使被压暗也是一个色系，不再是一条纯黑的边。
+        // 2.30.88：屏幕最底那条盖成页面色。
+        // 上一版把垫色层加在 root 的 index 0（最底层），被 ScrollView / 面板整个盖住，等于没画，
+        // 所以底下露出来的还是那条黑的。这次插在 ScrollView 之后、底栏之前，真正压在最上面。
         try {
             android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
-            View navFill = new View(this);
+            View fill = new View(this);
+            navFill = fill;
             android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(14));
+                    -1, navigationBarHeight() + dp(26));
             flp.gravity = Gravity.BOTTOM;
-            navFill.setBackgroundColor(Theme.bgBottom(this));
-            rootF.addView(navFill, 0, flp);
+            fill.setBackgroundColor(Theme.bgTop(this));
+            int idx = 0;
+            for (int i = 0; i < rootF.getChildCount(); i++) {
+                if (rootF.getChildAt(i) == findViewById(R.id.scroll)) { idx = i + 1; break; }
+            }
+            rootF.addView(fill, idx, flp);
         } catch (Throwable ignored) {
         }
 
@@ -3412,6 +3418,19 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     /** 页内切换：关注 / 消息不再开新页面，直接盖一层在当前页上，返回键收起即可。 */
     private View stickyHead;
+    /** 2.30.88：屏幕最底那条「页面色」，注释见 onCreate 里的创建处。 */
+    private View navFill;
+
+    /** 面板 / 底栏都会往 root 追加 View，色块必须每次重新提到它们下面、底栏上面。 */
+    private void raiseNavFill() {
+        try {
+            android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
+            if (rootF == null || navFill == null || navFill.getParent() != rootF) return;
+            rootF.bringChildToFront(navFill);
+            if (navBar != null && navBar.getParent() == rootF) rootF.bringChildToFront(navBar);
+        } catch (Throwable ignored) {
+        }
+    }
 
     /**
      * 2.30.85：首页吸顶。
@@ -3500,6 +3519,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (panel == null) {
             panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
         }
+        raiseNavFill();
         if (panel.tab() == which) {
             panel.close();
             Motion.showQuiet(content, Motion.D_TAB);

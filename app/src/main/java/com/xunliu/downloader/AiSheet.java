@@ -412,10 +412,16 @@ public final class AiSheet {
             qc.setTextSize(11.5f);
             qc.setTextColor(Ui.textPrimary(act));
             qc.setPadding(dp(act, 11), dp(act, 5), dp(act, 11), dp(act, 5));
+            // 2.30.114：快捷词胶囊跟着主题强调色走 —— 原来写死白底 + 冷蓝边，
+            // 换粉色主题还是白的，跟页面不是一个调子。
+            int qa = Theme.accent(act);
             GradientDrawable qbg = new GradientDrawable();
             qbg.setCornerRadius(dp(act, 999));
-            qbg.setColor(0xCCFFFFFF);
-            qbg.setStroke(Math.max(1, dp(act, 1)), 0x2E7AA7F0);
+            qbg.setColor(Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, qa,
+                    Ui.isDark(act) ? 0.18f : 0.10f));
+            qbg.setStroke(Math.max(1, dp(act, 1)),
+                    Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, qa,
+                            Ui.isDark(act) ? 0.42f : 0.26f));
             qc.setBackground(qbg);
             qc.setTag(quick[i][1]);
             LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-2, -2);
@@ -434,8 +440,16 @@ public final class AiSheet {
         clip.setText("＋");
         clip.setTextSize(18f);
         clip.setGravity(Gravity.CENTER);
-        clip.setTextColor(Ui.textPrimary(act));
-        clip.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFEAF1FF, 0xFFDCE8FF));
+        // 2.30.114：＋ 跟着主题强调色，深色下不再是一块白，浅色下不再是铁打的蓝
+        int ca = Theme.accent(act);
+        clip.setTextColor(Ui.isDark(act)
+                ? Ui.alphaOver(0xFF16181F, ca, 0.85f)
+                : 0xFFFFFFFF);
+        clip.setBackground(Ui.gradient(act, Ui.R_BTN,
+                Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ca,
+                        Ui.isDark(act) ? 0.30f : 0.16f),
+                Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ca,
+                        Ui.isDark(act) ? 0.16f : 0.06f)));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 38));
         clp.rightMargin = dp(act, 8);
         inRow.addView(clip, clp);
@@ -457,7 +471,10 @@ public final class AiSheet {
         send.setGravity(Gravity.CENTER);
         send.setTextColor(0xFFFFFFFF);
         send.getPaint().setFakeBoldText(true);
-        send.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+        int sa = Theme.accent(act);
+        send.setBackground(Ui.gradient(act, Ui.R_BTN,
+                Ui.alphaOver(0xFF000000, sa, 0.92f) | 0xFF000000,
+                sa));
         LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(dp(act, 62), dp(act, 38));
         slp2.leftMargin = dp(act, 8);
         inRow.addView(send, slp2);
@@ -960,8 +977,16 @@ public final class AiSheet {
         b.setGravity(Gravity.CENTER);
         b.setTextColor(solid ? 0xFFFFFFFF : Ui.textPrimary(act));
         b.getPaint().setFakeBoldText(true);
-        b.setBackground(solid ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
-                : Ui.gradient(act, Ui.R_BTN, 0xFFEAF1FF, 0xFFDCE8FF));
+        // 2.30.114：卡片上那排小钮（下一页 / 换一批 / 展开）也跟主题强调色，
+        // 原来写死的是浅蓝渐变 + 纯蓝实心，跟粉色主题打架
+        int ba = Theme.accent(act);
+        b.setBackground(solid
+                ? Ui.gradient(act, Ui.R_BTN, ba, Ui.alphaOver(0xFF000000, ba, 0.82f) | 0xFF000000)
+                : Ui.gradient(act, Ui.R_BTN,
+                        Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ba,
+                                Ui.isDark(act) ? 0.24f : 0.12f),
+                        Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ba,
+                                Ui.isDark(act) ? 0.12f : 0.05f)));
         return b;
     }
 

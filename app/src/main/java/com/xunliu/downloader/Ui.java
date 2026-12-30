@@ -681,6 +681,21 @@ public final class Ui {
         return g;
     }
 
+    /**
+     * 在 base 上按 ratio（0~1）混进 accent，返回不透明实色。
+     * 自绘 UI 里要给「玻璃底」「胶囊边」带上主题色但又不想要半透明叠加时用它：
+     * 结果是一块确定的实色，不会因为底下透出别的东西而变脏。
+     */
+    public static int alphaOver(int base, int accent, float ratio) {
+        float r = ratio < 0f ? 0f : (ratio > 1f ? 1f : ratio);
+        int br = (base >> 16) & 0xFF, bg = (base >> 8) & 0xFF, bb = base & 0xFF;
+        int ar = (accent >> 16) & 0xFF, ag = (accent >> 8) & 0xFF, ab = accent & 0xFF;
+        int cr = (int) (br + (ar - br) * r);
+        int cg = (int) (bg + (ag - bg) * r);
+        int cb = (int) (bb + (ab - bb) * r);
+        return 0xFF000000 | (cr << 16) | (cg << 8) | cb;
+    }
+
     public static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | (alpha << 24);
     }

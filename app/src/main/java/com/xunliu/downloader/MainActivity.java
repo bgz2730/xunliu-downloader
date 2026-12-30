@@ -3243,6 +3243,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 // 2.30.111：设置页开着时先收掉它。不收的话它一直压在上面，
                 // setNavTab(TAB_STORE) 又被 settingsOpen() 守卫挡住，点商店看着像没反应。
                 closeSettingsIfOpen();
+                showStoreLayers();
                 Anim.bounce(findViewById(R.id.navStoreIcon));
                 // 关注 / 消息是盖在首页上的面板，点商店就收起来，回到原来的滚动位置
                 // 2.30.24：条件从 isOpen() 换成 isOpen() || isShowing()。
@@ -3532,12 +3533,42 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
+    /** 面板完全展开后把商店那两层收掉：静态页面上一点首页内容都不该透出来。 */
+    private void hideStoreLayers() {
+        boolean panelOpen = panel != null && (panel.isOpen() || panel.isShowing());
+        if (settingsOpen() && !panelOpen) return;
+        if (!panelOpen) return;
+        if (content != null && content.getVisibility() == View.VISIBLE) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            // 动画已经结束，收掉不会露底；INVISIBLE 保留布局尺寸，不会触发重新对齐
+            content.setVisibility(View.INVISIBLE);
+        }
+        if (stickyHead != null) stickyHead.setVisibility(View.GONE);
+        if (pullBar != null) pullBar.setVisibility(View.GONE);
+    }
+
+    /** 从面板回商店前先把首页放出来：面板是滑走的，底下必须已经是有内容的一页。 */
+    private void showStoreLayers() {
+        if (content != null && !settingsOpen()) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            content.setVisibility(View.VISIBLE);
+        }
+        if (stickyHead != null && !settingsOpen()) stickyHead.setVisibility(View.VISIBLE);
+    }
+
     private void openPanel(int which) {
         closeSettingsIfOpen();
         if (panel == null) {
             panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
         }
         if (panel.tab() == which) {
+            showStoreLayers();            // 面板要滑走，底下先得有内容
             panel.close();
             setNavTab(HomePanel.TAB_STORE);
             return;
@@ -3554,6 +3585,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             public void run() {
                 if (which == HomePanel.TAB_MSG) Msgs.markAllRead(MainActivity.this);
                 paintMsgDot();
+                // 2.30.112：面板这会儿已经铺满了，把商店的吸顶带 / 内容 / 下拉胶囊收掉，
+                // 静态页面上不会再有任何首页残留浮上来（不受 elevation 竞争影响）
+                hideStoreLayers();
             }
         }, Motion.D_TAB);
     }
@@ -3665,6 +3699,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             return;
         }
         if (panel != null && (panel.isOpen() || panel.isShowing())) {
+            showStoreLayers();            // 面板要滑走，底下先得有内容
             panel.forceClose();
             setNavTab(HomePanel.TAB_STORE);
             return;

@@ -8,7 +8,9 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                    "v2.30.79（本版）\n"
+                    "v2.30.80（本版）\n"
+                    + "· 底栏加高加长照 GitApps：栏高 48→56dp、每格 52→60dp（总宽 316dp ≈ 77% 屏宽）、图标 20dp、圆角 28dp。\n",
+                    "v2.30.79\n"
                     + "· 底栏尺寸照 GitApps 1.6.3.0 实测抄：胶囊高 48dp、全圆半径 24dp、宽度约 67% 屏宽居中、每格 52dp、图标 18dp。\n"
                     + "· 选中项改回整格浅蓝胶囊（#DCEBFF，两端半圆中间直边），不再内缩一圈。\n",
                     "v2.30.78\n"

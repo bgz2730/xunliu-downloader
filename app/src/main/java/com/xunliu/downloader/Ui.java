@@ -276,14 +276,14 @@ public final class Ui {
 
     /** 悬浮导航胶囊底（#E8FFFFFF，32dp 圆角）。 */
     public static Drawable navCapsule(final Context c) {
-        return cached(c, "navcap24_48" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
+        return cached(c, "navcap28_56" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
             @Override
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 if (isLiquid(c)) {
                     // 液态玻璃：纯白悬浮胶囊 + 极浅描边（2.30.74 圆角收到卡片档 R_CARD，与快捷入口卡同一套）
-                    g.setCornerRadius(dp(c, 24f));   // 2.30.79 全圆胶囊（高 48 → 半径 24），尺寸照 GitApps
+                    g.setCornerRadius(dp(c, 28f));   // 2.30.80 全圆胶囊（高 56 → 半径 28），尺寸照 GitApps
                     g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
                     g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);
                     return g;
@@ -562,7 +562,7 @@ public final class Ui {
         // 2.30.79 从 GitApps 1.6.3.0 抄回来：选中块就是整格，高度=胶囊高，圆角=半高，
         // 所以两端自然是半圆，中间直边 —— 不再往外缩一圈。
         GradientDrawable body = new GradientDrawable();
-        body.setCornerRadius(dp(c, 24));   // = navBar 48dp 的半高
+        body.setCornerRadius(dp(c, 28));   // = navBar 56dp 的半高（2.30.80 栏加高）
         body.setColor(isDark(c) ? withAlpha(accent, 0x33)
                 : 0xFFDCEBFF);            // 参考稿中实测的浅蓝，比 E9F1FF 更饱和一点
         return body;

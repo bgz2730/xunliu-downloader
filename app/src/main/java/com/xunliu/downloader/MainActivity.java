@@ -3382,6 +3382,45 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
+    /** 2.30.99：实测「吸顶带底边 → 第一块内容」的真实像素差，一次补平。 */
+    private boolean aligning;
+
+    private void alignContentTop() {
+        final View head = stickyHead;
+        final ScrollView sv = scroll;
+        final View qb = findViewById(R.id.quickBox);
+        if (aligning || head == null || sv == null || qb == null) return;
+        if (head.getHeight() <= 0 || qb.getHeight() <= 0) return;
+        aligning = true;
+        sv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    int[] a = new int[2];
+                    int[] b = new int[2];
+                    qb.getLocationInWindow(a);
+                    head.getLocationInWindow(b);
+                    int gap = a[1] - (b[1] + head.getHeight());   // 实测空档（已含卡片自身 marginTop）
+                    int want = dp(6);
+                    int need = gap - want;                        // >0：还要往上收这么多
+                    if (Math.abs(need) <= dp(1)) return;
+                    int pt = sv.getPaddingTop() - need;
+                    if (pt < 0) {
+                        // padding 不能为负：先清零，剩下的转成负 margin
+                        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) qb.getLayoutParams();
+                        lp.topMargin = lp.topMargin + pt;
+                        pt = 0;
+                        qb.requestLayout();
+                    }
+                    sv.setPadding(sv.getPaddingLeft(), pt, sv.getPaddingRight(), sv.getPaddingBottom());
+                } catch (Throwable ignored) {
+                } finally {
+                    aligning = false;
+                }
+            }
+        });
+    }
+
     /**
      * 2.30.85：首页吸顶。
      *
@@ -3423,16 +3462,36 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void run() {
                         int h = head.getHeight();
-                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(24), sv.getPaddingRight(), sv.getPaddingBottom());
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(8), sv.getPaddingRight(), sv.getPaddingBottom());
                     }
                 });
-                head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                // 2.30.99：不再靠猜常量。head 与第一块内容都 layout 完以后量一次真实 y 差，
+            // 把差额直接扣进 ScrollView 的 paddingTop（扣不动的部分再转成负 margin），
+            // 这样无论 head 里多算了几 dp，历史行下面都不会留空。
+            head.post(new Runnable() {
+                @Override
+                public void run() {
+                    alignContentTop();
+                }
+            });
+            head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    private int lastH;
+
                     @Override
                     public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
-                        int h = v.getHeight() - dp(24);
-                        if (h > 0 && sv.getPaddingTop() != h) {
-                            sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
-                        }
+                        int bh = v.getHeight();
+                        // 只在 head 自身高度变化时重设基础值：否则 alignContentTop 补进去的差值
+                        // 会被这里改回去，两下互相触发就是抖
+                        if (bh <= 0 || bh == lastH) return;
+                        lastH = bh;
+                        int h = bh - dp(8);
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+                        v.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                alignContentTop();
+                            }
+                        });
                     }
                 });
             }

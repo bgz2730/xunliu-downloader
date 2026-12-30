@@ -694,6 +694,22 @@ public final class GithubClient {
     private static final java.util.concurrent.ConcurrentHashMap<String, long[]> API_BAD =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * 2.30.82：官方直连的匿名额度（每小时 60 次，按出口 IP）单独一条闸。
+     * 打光只停官方这条线，不再调用 ApiCache.limit() 把整个 App 一起锁死 ——
+     * 镜像/反代各有独立出口 IP 的配额，不登录也能继续取数据。
+     */
+    private static volatile long OFFICIAL_PAUSED_UNTIL = 0;
+
+    private static void pauseOfficial(long ms) {
+        long until = System.currentTimeMillis() + Math.max(60 * 1000L, ms);
+        if (until > OFFICIAL_PAUSED_UNTIL) OFFICIAL_PAUSED_UNTIL = until;
+    }
+
+    private static boolean officialPaused() {
+        return System.currentTimeMillis() < OFFICIAL_PAUSED_UNTIL;
+    }
+
     private static boolean apiBad(String host) {
         if (host == null) return false;
         long[] v = API_BAD.get(host);
@@ -761,15 +777,17 @@ public final class GithubClient {
         // ② 还处在限流期：能拿旧缓存就先顶住，别继续把额度打空
         //    2.30.52：绑了令牌就不吃匿名这道闸 —— 以前匿名叫限流之后，用户填好令牌照样一路被拦，
         //    表现就是「登录了我的 GitHub，额度还是不生效、还是提示限流」。带令牌直接放行去问官方。
-        if (ApiCache.limited() && tk.isEmpty()) {
+        // 2.30.82：官方线暂停（或曾经全线限流）时，只跳过官方直连，镜像照走。
+        // 以前这里直接 throw，导致「匿名 60 次用完 = 整个软件锁死，哪怕镜像还活着」。
+        boolean officialOff = ApiCache.limited() || officialPaused();
+        if (officialOff) {
             String stale = ApiCache.getStale(url);
             if (stale != null) return stale;
-            throw new Exception(ApiCache.hint());
         }
 
         List<String> lines = new ArrayList<>();
         if (url.startsWith("https://api.github.com/")) {
-            lines.add(url);
+            if (!officialOff) lines.add(url);
             // 备用接口照样一起发车 —— 以前「有 token 就只走官方」是怕白烧额度，
             // 但日志里 flow.open.repo.end 的 networkMs 全是 2000–3800ms：国内直连 api.github.com
             // 本身就慢，省下的额度换来的是每次点开都要等三秒。现在官方（带 token）和备用接口
@@ -789,8 +807,10 @@ public final class GithubClient {
             }
             // 反代接口：前缀 + 完整地址（只加 3 条，别让一次竞速开出七八个连接）
             int added = 0;
+            // 官方线停着的时候把镜像并发放到 5 条：多一条线多一份独立的匿名配额
+            int mirrorCap = officialOff ? 5 : 3;
             for (String m : API_MIRRORS) {
-                if (added >= 3 || lines.size() >= 5) break;
+                if (added >= mirrorCap || lines.size() >= 6) break;
                 String line = m + url;
                 if (apiBad(line) || (ctx != null && Mirrors.isBad(ctx, line))) continue;
                 if (lines.contains(line)) continue;
@@ -802,6 +822,10 @@ public final class GithubClient {
                 if (!lines.contains(m)) lines.add(m);
                 if (lines.size() >= 5) break;
             }
+        }
+
+        if (lines.isEmpty()) {
+            throw new Exception(ApiCache.hint());
         }
 
         if (lines.size() == 1) {
@@ -860,7 +884,9 @@ public final class GithubClient {
         String m = e.getMessage() == null ? "" : e.getMessage();
         boolean broken = m.contains("SSL") || m.contains("TLS") || m.contains("UNRECOGNIZED_NAME")
                 || m.contains("Certificate") || e instanceof java.net.UnknownHostException
-                || m.contains("timeout") || m.contains("timed out");
+                || m.contains("timeout") || m.contains("timed out")
+                // 镜像自己的 403/429（它那份匿名或令牌配额也打光了）：冷却一条线，换别的线路
+                || m.contains("线路 403") || m.contains("线路 429");
         if (!broken) return;
         markApiBad(line);
         try {
@@ -970,8 +996,8 @@ public final class GithubClient {
                 long wait = resetAt - System.currentTimeMillis() + 5000L;
                 if (wait > 0) ms = Math.min(60 * 60 * 1000L, wait);
             }
-            ApiCache.limit("GitHub 接口限流", ms);
-            throw new com.xunliu.downloader.log.HttpError(403, ApiCache.hint());
+            pauseOfficial(ms);
+            throw new com.xunliu.downloader.log.HttpError(403, "官方额度用尽，改走镜像线路");
         }
         if (rateLimited) {
             // 镜像站自己的 403（它也被限流了 / 拒绝这个路径）：只算这条线路失败，换个线路继续

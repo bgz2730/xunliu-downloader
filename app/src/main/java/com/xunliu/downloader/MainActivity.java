@@ -3240,6 +3240,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             @Override
             public void onClick(View v) {
                 Track.click("MainActivity", "底部导航 · 商店");
+                // 2.30.111：设置页开着时先收掉它。不收的话它一直压在上面，
+                // setNavTab(TAB_STORE) 又被 settingsOpen() 守卫挡住，点商店看着像没反应。
+                closeSettingsIfOpen();
                 Anim.bounce(findViewById(R.id.navStoreIcon));
                 // 关注 / 消息是盖在首页上的面板，点商店就收起来，回到原来的滚动位置
                 // 2.30.24：条件从 isOpen() 换成 isOpen() || isShowing()。

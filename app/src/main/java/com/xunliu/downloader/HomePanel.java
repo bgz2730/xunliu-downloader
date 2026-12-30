@@ -64,6 +64,9 @@ public final class HomePanel {
         // 必须完全不透明：之前 97% 透明，首页的时间卡会从底下透上来，看着像「时间残留」
         // 2.19.0：关注/消息面板不再是「纯白/淡灰底」，直接铺首页同一张极光（opaque，仍能挡住底下的商店内容）
         host.setBackground(Ui.pageBg(act));
+        // 2.30.111：面板必须压过首页那两层。吸顶带 elevation 是 3、仓库卡也是 3，
+        // 面板没有 elevation 时它们会画在面板上 —— 看着就是「商店内容浮在关注/消息页上」。
+        host.setElevation(Ui.dp(act, 4));
         host.setPadding(0, statusBar() + Ui.dp(act, 16), 0, 0);
         followPane = buildFollowPane();
         msgPane = buildMsgPanel();

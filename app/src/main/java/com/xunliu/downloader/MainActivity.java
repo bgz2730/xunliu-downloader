@@ -278,7 +278,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 2.30.92：decor 兜一个单色底。切页动画中间两页都在半透明，
         // 底下垫一层不透明的页面色，就不会在空档里闪出窗口/系统的黑。
         try {
-            getWindow().getDecorView().setBackgroundColor(Theme.bgTop(this));
+            getWindow().getDecorView().setBackgroundColor(Theme.bgBottom(this));
         } catch (Throwable ignored) {
         }
         // 2.30.89：root 自己铺一遍主题背景。整页以前依赖窗口那层，底部/切换瞬间露出的就是窗口层，
@@ -2524,6 +2524,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void pageTop() {
+        // 2.30.104：回商店先把首页内容复位。面板/设置页的淡出动画被中途打断时，
+        // content 会停在 alpha<1 或 INVISIBLE，这时底下是空的，透出窗口底色就是那块「白」。
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            content.setTranslationY(0f);
+            content.setVisibility(View.VISIBLE);
+        }
         if (useRv && homeList != null) {
             if (homeList.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
                 ((androidx.recyclerview.widget.LinearLayoutManager) homeList.getLayoutManager())
@@ -3543,6 +3553,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private int navSel = -1;
 
     private void setNavTab(int which) {
+        if (which == HomePanel.TAB_STORE && content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            content.setVisibility(View.VISIBLE);
+        }
         if (stickyHead != null) {
             boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen());
             stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -3641,6 +3658,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 首帧画出来时自动落一条 page.resume —— 以后再出现「切回来白一下」，日志能指到具体哪一段
         ResumeTrace.begin("MainActivity");
         super.onResume();
+        // 2.30.104：从别的页面/Activity 回来先复位首页内容，别让上一轮动画留下的半透明状态
+        // 在一帧里透出窗口底色（那一下看着就是「流白」）
+        try {
+            if (content != null) {
+                content.animate().cancel();
+                content.setAlpha(1f);
+                content.setScaleX(1f);
+                content.setScaleY(1f);
+                content.setVisibility(View.VISIBLE);
+            }
+        } catch (Throwable ignored) {
+        }
         // 回到前台先把时间校一遍，别让旧时间留在屏上
         updateClock();
         // 2.30.56：顶栏时钟每秒走，回前台要把 tick 重新挂上（后台里被系统掐掉过）
@@ -4350,7 +4379,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 paintSettingsTab(false);
                 navSel = -1;
                 if (panel != null && panel.isOpen()) return;
-                if (content != null) Motion.showQuiet(content, Motion.D_TAB);
+                if (content != null) {
+                    // 2.30.104：设置页收回不再淡入。淡入必然经过 alpha 中间值，
+                    // 那一两帧透出的是窗口底色，看着就是「流白」。
+                    content.animate().cancel();
+                    content.setAlpha(1f);
+                    content.setScaleX(1f);
+                    content.setScaleY(1f);
+                    content.setVisibility(View.VISIBLE);
+                }
                 setNavTab(HomePanel.TAB_STORE);   // 顺手把吸顶带恢复出来
             }
         });

@@ -499,8 +499,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 word.setGravity(Gravity.CENTER);
                 word.setTextColor(Ui.col(this, R.color.ink_brand));
                 word.getPaint().setFakeBoldText(true);
-                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -1);
+                // 2.30.101：文字占满整行并在行内居中，左右各垫 44dp 抵消右侧图标宽度，
+                // 这样「多云 20°C · 南宁」的视觉中心正好压在时间中心上，不再被图标挤得偏左。
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -1, 1f);
                 row.addView(word, wlp);
+                word.setPadding(dp(44), 0, dp(44), 0);
 
                 WeatherFx mini = new WeatherFx(this);
                 mini.setTag("weatherMini");
@@ -511,7 +514,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
                 // 宽必须 -1：heroCol 是 match_parent，这样 34dp 动画才真落到行尾（屏幕右侧）
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-                rlp.topMargin = dp(10);
+                rlp.topMargin = dp(8);
                 heroCol.addView(row, Math.min(heroCol.getChildCount(),
                         heroCol.indexOfChild(title) + 1), rlp);
             }
@@ -650,7 +653,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-        blp.topMargin = dp(16);
+        blp.topMargin = dp(12);   // 2.30.101：公告条离上面那行再收 4dp
         hero.addView(car, blp);
         noticeBar = car;
         Anim.fadeUp(car, 120);
@@ -3439,7 +3442,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.VERTICAL);
-            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), 0);   // 2.30.96 底部不留 padding
+            head.setPadding(dp(padH), statusBarHeight(), dp(padH), 0);   // 2.30.96 底部不留 padding
             head.setBackground(Ui.headBackdrop(this));
 
             int[] ids = {R.id.heroBox, R.id.searchRow, R.id.historyScroll};

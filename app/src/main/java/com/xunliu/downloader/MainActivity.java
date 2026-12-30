@@ -533,6 +533,261 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
     }
 
+    // ==================== 公告（2.30.60）====================
+
+    private View noticeBar;
+
+    /** 启动时拉一次公告（6 小时内不重复发请求），拉完或命中缓存都会重新渲染横幅。 */
+    private void bootNotice() {
+        Notice.refresh(this, new Runnable() {
+            @Override
+            public void run() {
+                renderNotice();
+            }
+        });
+    }
+
+    /**
+     * 把当前该显示的公告画成首页一条横幅，挂在 heroCol 最末（天气行和检查更新的按钮之上都不动）。
+     * 没有公告就移除横幅，不留空壳。
+     */
+    private void renderNotice() {
+        View col = findViewById(R.id.heroCol);
+        if (!(col instanceof LinearLayout)) return;
+        LinearLayout hero = (LinearLayout) col;
+
+        if (noticeBar != null && noticeBar.getParent() == hero) hero.removeView(noticeBar);
+        noticeBar = null;
+
+        final Notice.Item it = Notice.pick(this);
+        if (it == null) return;
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setTag("noticeBar");
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.setBackground(Ui.subtle(this, 16f));
+
+        // 左侧状态竖条：info=主色 / warn=橙 / urgent=红。宽度 3dp，圆角让它在胶囊底里不扎眼
+        View stripe = new View(this);
+        stripe.setBackground(Ui.gradient(this, 2f, levelColor(it), Ui.withAlpha(levelColor(it), 0x00)));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(3), -1);
+        slp.rightMargin = dp(10);
+        bar.addView(stripe, slp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = new TextView(this);
+        t1.setText(it.title);
+        t1.setTextSize(14f);
+        t1.setIncludeFontPadding(false);
+        t1.setMaxLines(1);
+        t1.setEllipsize(TextUtils.TruncateAt.END);
+        t1.setTextColor(Ui.col(this, R.color.ink_brand));
+        t1.getPaint().setFakeBoldText(true);
+        texts.addView(t1);
+
+        TextView t2 = new TextView(this);
+        String line = oneLine(it.body);
+        t2.setText(line);
+        t2.setTextSize(12f);
+        t2.setIncludeFontPadding(false);
+        t2.setMaxLines(1);
+        t2.setEllipsize(TextUtils.TruncateAt.END);
+        t2.setTextColor(Ui.textSecondary(this));
+        if (line.isEmpty()) t2.setVisibility(View.GONE);
+        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(-1, -2);
+        t2lp.topMargin = dp(3);
+        texts.addView(t2, t2lp);
+
+        bar.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView more = new TextView(this);
+        more.setText("查看");
+        more.setTextSize(12.5f);
+        more.setIncludeFontPadding(false);
+        more.setTextColor(Ui.textTertiary(this));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+        mlp.leftMargin = dp(8);
+        bar.addView(more, mlp);
+
+        bar.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showNotice(it);
+            }
+        });
+        Anim.press(bar, 0.985f);
+
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = dp(12);
+        hero.addView(bar, blp);
+        noticeBar = bar;
+        Anim.fadeUp(bar, 120);
+
+        // 紧急公告：没读过就自己弹一次（横幅容易被划过去，停服/漏洞这类必须砸到脸上）
+        if (it.urgent() && !Notice.read(this, it)) {
+            final Notice.Item urgent = it;
+            bar.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) showNotice(urgent);
+                }
+            }, 600);
+        }
+    }
+
+    private int levelColor(Notice.Item it) {
+        if (it != null && Notice.LEVEL_URGENT.equals(it.level)) return 0xFFE5484D;
+        if (it != null && Notice.LEVEL_WARN.equals(it.level)) return 0xFFF0A020;
+        return Ui.col(this, R.color.accent);
+    }
+
+    /** 相对时间：刚/分钟/小时/天。公告弹窗里标「多久前同步的」用。 */
+    private static String ago(long at) {
+        long d = System.currentTimeMillis() - at;
+        if (d < 60_000L) return "刚刚";
+        if (d < 3_600_000L) return (d / 60_000L) + " 分钟前";
+        if (d < 86_400_000L) return (d / 3_600_000L) + " 小时前";
+        return (d / 86_400_000L) + " 天前";
+    }
+
+    /** 正文压成一行给横幅用：换行变空格、连续空白合一。 */
+    private static String oneLine(String body) {
+        if (body == null) return "";
+        String s = body.replace('\r', ' ').replace('\n', ' ').trim().replaceAll("\\s+", " ");
+        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
+    }
+
+    /**
+     * 公告详情弹窗：圆角 20dp 居中卡，正文可滚动，一个「知道了」，有 action 时多一个「去看看」。
+     * urgent 不允许点外部关，只能按知道了——避免紧急通知被一划就没了。
+     */
+    private void showNotice(final Notice.Item it) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        card.setBackground(Ui.cardSolid(this, 20f));
+        Ui.clipRound(card, 20f);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        View dot = new View(this);
+        dot.setBackground(Ui.gradient(this, 4f, levelColor(it), levelColor(it)));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        head.addView(dot, dlp);
+
+        TextView title = new TextView(this);
+        title.setText(it.title);
+        title.setTextSize(17f);
+        title.setIncludeFontPadding(false);
+        title.setTextColor(Ui.col(this, R.color.ink_brand));
+        title.getPaint().setFakeBoldText(true);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(head);
+
+        TextView stamp = new TextView(this);
+        long at = Notice.lastAt(this);
+        stamp.setText(at > 0 ? "公告同步 " + ago(at) : "本地缓存");
+        stamp.setTextSize(11.5f);
+        stamp.setIncludeFontPadding(false);
+        stamp.setTextColor(Ui.textHint(this));
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-2, -2);
+        stlp.topMargin = dp(6);
+        card.addView(stamp, stlp);
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        TextView body = new TextView(this);
+        body.setText(it.body);
+        body.setTextSize(14.5f);
+        body.setLineSpacing(dp(4), 1f);
+        body.setTextColor(Ui.textPrimary(this));
+        body.setPadding(0, dp(12), 0, dp(12));
+        sv.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(-1, -2);
+        svlp.topMargin = dp(4);
+        card.addView(sv, svlp);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+
+        if (it.hasAction()) {
+            TextView go = new TextView(this);
+            go.setText(it.actionLabel == null || it.actionLabel.isEmpty() ? "去看看" : it.actionLabel);
+            go.setTextSize(14f);
+            go.setIncludeFontPadding(false);
+            go.setGravity(Gravity.CENTER);
+            go.setPadding(dp(16), dp(10), dp(16), dp(10));
+            go.setTextColor(Ui.col(this, R.color.accent));
+            go.setBackground(Ui.subtle(this, 12f));
+            go.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Notice.markRead(MainActivity.this, it);
+                    try {
+                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(it.actionUrl)));
+                    } catch (Exception ignored) {
+                    }
+                    d.dismiss();
+                    renderNotice();
+                }
+            });
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+            glp.rightMargin = dp(8);
+            btns.addView(go, glp);
+        }
+
+        TextView ok = new TextView(this);
+        ok.setText("知道了");
+        ok.setTextSize(14f);
+        ok.setIncludeFontPadding(false);
+        ok.setGravity(Gravity.CENTER);
+        ok.setPadding(dp(18), dp(10), dp(18), dp(10));
+        ok.setTextColor(0xFFFFFFFF);
+        ok.setBackground(Ui.gradient(this, 12f, BTN_FROM, BTN_TO));
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Notice.markRead(MainActivity.this, it);
+                d.dismiss();
+                renderNotice();
+            }
+        });
+        btns.addView(ok, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(-1, -2);
+        btlp.topMargin = dp(6);
+        card.addView(btns, btlp);
+
+        d.setContentView(card);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams p = w.getAttributes();
+            int scr = getResources().getDisplayMetrics().widthPixels;
+            p.width = Math.min(scr - dp(48), dp(420));
+            p.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            p.gravity = Gravity.CENTER;
+            p.dimAmount = it.urgent() ? 0.55f : 0.38f;
+            w.setAttributes(p);
+        }
+        d.setCancelable(!it.urgent());
+        d.setCanceledOnTouchOutside(!it.urgent());
+        d.show();
+        Anim.popIn(card);
+        if (it.urgent()) Anim.press(card, 0.995f);
+    }
+
     /**
      * 首页副信息（2.18.0）：「已关注 N · 可更新 M · vX.Y.Z」。
      * 只读本地数据（Follows 列表 + 自更新缓存），不发网络；每次回前台刷新一次。
@@ -3365,6 +3620,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 再排一次 2.5 秒的联网检查（60 秒短冷却在 SelfUpdate 里，不会重复发请求）
         selfUpdateHandler.removeCallbacks(selfUpdateCheck);
         selfUpdateHandler.postDelayed(selfUpdateCheck, 220);
+        // 公告（2.30.60）：无服务器，读仓库 notice.json。先用缓存画横幅，6 小时内不重复发请求。
+        renderNotice();
+        bootNotice();
         if (engine == null) {                  // 未登录时 onCreate 提前结束，这里不能再碰引擎
             ResumeTrace.kickDone();            // 没有数据也没有请求，直接进「等首帧」
             ResumeTrace.firstFrame();

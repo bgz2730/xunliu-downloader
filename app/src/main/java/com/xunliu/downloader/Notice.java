@@ -1,0 +1,286 @@
+package com.xunliu.downloader;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Base64;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+
+/**
+ * 2.30.60：无服务器公告。
+ *
+ * 公告源就是仓库根目录的 notice.json（raw 直链），改公告 = 提交一次文件，不需要任何后端。
+ * 拉取三层兜底：
+ *   1. raw.githubusercontent.com       —— 不计 API 配额，最快
+ *   2. api.github.com/contents（base64） —— raw 被墙/挂了时退
+ *   3. 本地缓存                        —— 断网也能显示未过期的公告
+ *
+ * 反过来的约束：raw 有约 5 分钟 CDN 缓存，所以每次请求带 ?t=毫秒 破缓存键；
+ * 拉取频率压到 6 小时一次，不会因为轮询把评论次数打满（raw 本来也不吃配额）。
+ *
+ * 公告格式见 tools/notice.sh 生成的那份 json。
+ */
+public final class Notice {
+
+    /** 公告源仓库根路径。改文件名要同步改 tools/notice.sh。 */
+    private static final String REPO = "bgz2730/xunliu-downloader";
+    private static final String FILE = "notice.json";
+
+    private static final String PREF = "notice";
+    private static final String K_CACHE = "cache";
+    private static final String K_AT = "at";
+    private static final String K_FETCH = "fetch_at";
+    private static final String K_PREFIX_READ = "read_";
+
+    /** 拉取间隔：6 小时。启动时若超过这个间隔才真发请求。 */
+    private static final long FETCH_GAP = 6 * 60 * 60 * 1000L;
+
+    public static final String LEVEL_INFO = "info";
+    public static final String LEVEL_WARN = "warn";
+    public static final String LEVEL_URGENT = "urgent";
+
+    /** 一条公告。字段少，够广播用。 */
+    public static final class Item {
+        public String id = "";
+        public String title = "";
+        public String body = "";
+        public String level = LEVEL_INFO;
+        public boolean once = true;
+        public long startAt = 0;          // 0 = 立即生效
+        public long endAt = 0;            // 0 = 永久
+        public int minVc = 0;
+        public int maxVc = 0;
+        public String actionLabel = "";
+        public String actionUrl = "";
+        public long updatedAt = 0;        // 用于「同 id 改了正文要重弹」
+
+        public boolean urgent() {
+            return LEVEL_URGENT.equals(level);
+        }
+
+        public boolean hasAction() {
+            return actionUrl != null && actionUrl.length() > 0;
+        }
+
+        /** 拼给弹窗用：标题 + 空行 + 正文（正文里的 \n 原样保留）。 */
+        public String plain() {
+            return title + "\n\n" + body;
+        }
+    }
+
+    private Notice() {
+    }
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    // ============================ 拉取 ============================
+
+    /**
+     * 后台拉一次公告。超过 6 小时才真发请求；成功写缓存，失败什么都不动（继续用缓存）。
+     * after 一定在主线程回调，不管成功失败——界面照旧渲染缓存里那份。
+     */
+    public static void refresh(final Context c, final Runnable after) {
+        final long now = System.currentTimeMillis();
+        final long last = sp(c).getLong(K_FETCH, 0);
+        if (now - last < FETCH_GAP) {
+            // 没到间隔：直接不回调，界面用缓存那份（调用方自己已经画过一次）
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String raw = null;
+                String err = null;
+                try {
+                    raw = fetchRaw(now);
+                } catch (Exception e) {
+                    err = e.toString();
+                }
+                if (raw == null) {
+                    try {
+                        raw = fetchApi();
+                    } catch (Exception e) {
+                        if (err == null) err = e.toString();
+                    }
+                }
+                if (raw != null) {
+                    // 只存「是合法 JSON」的响应，避免把 404 页面塞进缓存
+                    try {
+                        new JSONObject(raw);
+                        sp(c).edit().putString(K_CACHE, raw)
+                                .putLong(K_AT, System.currentTimeMillis())
+                                .putLong(K_FETCH, System.currentTimeMillis()).apply();
+                    } catch (Exception e) {
+                        err = "bad json";
+                    }
+                }
+                if (err != null) {
+                    // 失败也推进 fetch_at 的一半，别在断网时每次启动都打一遍
+                    sp(c).edit().putLong(K_FETCH, System.currentTimeMillis() - FETCH_GAP / 2).apply();
+                }
+                mainPost(after);
+            }
+        }).start();
+    }
+
+    private static void mainPost(final Runnable r) {
+        if (r == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(r);
+    }
+
+    private static String fetchRaw(long now) throws Exception {
+        String url = "https://raw.githubusercontent.com/" + REPO + "/main/" + FILE
+                + "?t=" + now;
+        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
+        cn.setConnectTimeout(6000);
+        cn.setReadTimeout(8000);
+        // GitHub 对空 UA 直接 403
+        cn.setRequestProperty("User-Agent", "Git.App/" + AppConfig.VERSION_NAME);
+        cn.setRequestProperty("Accept", "application/json");
+        try {
+            int code = cn.getResponseCode();
+            if (code != 200) return null;
+            return read(cn.getInputStream());
+        } finally {
+            cn.disconnect();
+        }
+    }
+
+    /** raw 挂了时的退路：contents 接口返回 base64，解出来就是同一份文件。 */
+    private static String fetchApi() throws Exception {
+        String url = "https://api.github.com/repos/" + REPO + "/contents/" + FILE;
+        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
+        cn.setConnectTimeout(6000);
+        cn.setReadTimeout(8000);
+        cn.setRequestProperty("User-Agent", "Git.App/" + AppConfig.VERSION_NAME);
+        cn.setRequestProperty("Accept", "application/vnd.github+json");
+        try {
+            int code = cn.getResponseCode();
+            if (code != 200) return null;
+            JSONObject o = new JSONObject(read(cn.getInputStream()));
+            String b64 = o.optString("content", "").replaceAll("\\s", "");
+            if (b64.isEmpty()) return null;
+            return new String(Base64.decode(b64, Base64.DEFAULT), "UTF-8");
+        } finally {
+            cn.disconnect();
+        }
+    }
+
+    private static String read(InputStream in) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return new String(bo.toByteArray(), "UTF-8");
+    }
+
+    // ============================ 取用 ============================
+
+    /** 从缓存里挑出「此刻该显示的那一条」：时间窗、版本区间都过，且没被标已读。没有就返回 null。 */
+    public static Item pick(Context c) {
+        String raw = sp(c).getString(K_CACHE, null);
+        if (raw == null || raw.isEmpty()) return null;
+        final long now = System.currentTimeMillis();
+        final int vc = AppConfig.VERSION_CODE;
+        try {
+            JSONObject root = new JSONObject(raw);
+            org.json.JSONArray arr = root.optJSONArray("items");
+            if (arr == null) return null;
+            Item best = null;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                Item it = parse(o);
+                if (it.id.isEmpty() || it.title.isEmpty()) continue;
+                if (it.startAt > 0 && now < it.startAt) continue;
+                if (it.endAt > 0 && now > it.endAt) continue;
+                if (it.minVc > 0 && vc < it.minVc) continue;
+                if (it.maxVc > 0 && vc > it.maxVc) continue;
+                if (it.once && !it.urgent() && read(c, it)) continue;
+                // urgent 永远排前面；同为 urgent 取更新时间更新的
+                if (best == null) {
+                    best = it;
+                } else if (it.urgent() && !best.urgent()) {
+                    best = it;
+                } else if (it.urgent() == best.urgent() && it.updatedAt > best.updatedAt) {
+                    best = it;
+                }
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Item parse(JSONObject o) {
+        Item it = new Item();
+        it.id = o.optString("id", "");
+        it.title = o.optString("title", "");
+        it.body = o.optString("body", "");
+        it.level = normLevel(o.optString("level", LEVEL_INFO));
+        it.once = o.optBoolean("once", true);
+        it.startAt = ms(o.optString("startAt", ""));
+        it.endAt = ms(o.optString("endAt", ""));
+        it.minVc = o.optInt("minVc", 0);
+        it.maxVc = o.optInt("maxVc", 0);
+        it.updatedAt = o.optLong("updatedAt", 0);
+        JSONObject act = o.optJSONObject("action");
+        if (act != null) {
+            it.actionLabel = act.optString("label", "");
+            it.actionUrl = act.optString("url", "");
+        }
+        return it;
+    }
+
+    private static String normLevel(String s) {
+        String low = s == null ? "" : s.toLowerCase(Locale.US);
+        if (low.contains("urgent") || low.contains("紧急") || low.contains("停服")) return LEVEL_URGENT;
+        if (low.contains("warn") || low.contains("warning") || low.contains("警告")) return LEVEL_WARN;
+        return LEVEL_INFO;
+    }
+
+    /** ISO 时间、yyyy-MM-dd、yyyy-MM-dd HH:mm 都认；解析不了返回 0（= 不限制）。 */
+    private static long ms(String s) {
+        if (s == null || s.trim().isEmpty()) return 0;
+        String t = s.trim().replace('T', ' ').replaceAll("Z$", "");
+        // 长 pattern 在前：先试秒级，再试分钟级，最后只到日
+        String[] pats = {"yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
+                "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy/MM/dd"};
+        for (String p : pats) {
+            if (t.length() > p.length()) continue;
+            try {
+                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(p, Locale.US);
+                f.setLenient(false);
+                java.util.Date d = f.parse(t);
+                if (d != null) return d.getTime();
+            } catch (Exception ignored) {
+            }
+        }
+        return 0;
+    }
+
+    /** 这条是否已被点过「知道了」。urgent 不按已读过滤，但这个查询对外可用。 */
+    public static boolean read(Context c, Item it) {
+        return sp(c).getBoolean(K_PREFIX_READ + it.id, false);
+    }
+
+    /** 标已读：按 id 记，一条公告一个键，不会互相覆盖。 */
+    public static void markRead(Context c, Item it) {
+        if (c == null || it == null || it.id.isEmpty()) return;
+        sp(c).edit().putBoolean(K_PREFIX_READ + it.id, true).apply();
+    }
+
+    /** 缓存里最近一次成功拉取的时间（毫秒），0 = 从没成功过。给设置页/关于页显示用。 */
+    public static long lastAt(Context c) {
+        return sp(c).getLong(K_AT, 0);
+    }
+}

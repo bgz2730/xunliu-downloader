@@ -8,7 +8,9 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                    "v2.30.99（本版）\n"
+                    "v2.30.100（本版）\n"
+                    + "· 顶栏去掉「Git.App」字样，时间整块顶上来；时钟换窄体字（sans-serif-condensed 粗体 + 字距 0.03、36sp）。\n",
+                    "v2.30.99\n"
                     + "· 首页首块位置改成实测贴合：layout 完成后量吸顶带底边到第一块内容的真实距离，差多少直接补进滚动偏移，历史行下面不再留空。\n",
                     "v2.30.98\n"
                     + "· 首页下半段压紧：内容起点再上提 8dp（共 24dp），「发现开源应用」行、分类行、列表内边距一起收到 8/6/0。\n",

@@ -47,27 +47,8 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <LinearLayout
-                        android:id="@+id/homeTop"
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        android:layout_marginTop="2dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                                            <!-- 2.30.100：删掉顶部「Git.App」那一行，时间直接顶上来 -->
 
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:letterSpacing="0.01"
-                            android:id="@+id/brandName"
-                            android:gravity="center"
-                            android:text="Git.App"
-                            android:textColor="@color/ink_brand"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/title"

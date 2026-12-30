@@ -437,8 +437,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * 先读缓存秒显，再后台拉一次；拉到就重画一遍。
      */
     private void refreshSky() {
-        final TextView brand = findViewById(R.id.brandName);
-        if (brand == null) return;
+        final TextView brand = findViewById(R.id.brandName);   // 2.30.100 已从布局移除
+        if (brand == null && findViewById(R.id.title) == null) return;
         // 心跳只在 applySky 里挂一次：这里再 post 一遍会变成每秒走两格
         applySky();
         Sky.warm(this, new Runnable() {
@@ -461,14 +461,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView title = findViewById(R.id.title);
         if (title != null) {
             title.setText(Sky.clockSec());
-            title.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 28f : 33f);
+            // 2.30.100：时间换窄体字（sans-serif-condensed），数字等宽瘦长，像钟表盘；
+            // 字距 +0.03，数字之间透一点气，比默认粗体干净。
+            try {
+                title.setTypeface(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD));
+                title.setLetterSpacing(0.03f);
+            } catch (Throwable ignored) {
+            }
+            title.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 30f : 36f);
             title.setTextColor(Ui.col(this, R.color.ink));
             title.removeCallbacks(skyTick);
             title.postDelayed(skyTick, 1000);
         }
-        TextView brand = findViewById(R.id.brandName);
-        if (brand != null) brand.setText("Git.App");
-
         ViewGroup heroCol = null;
         View col = findViewById(R.id.heroCol);
         if (col instanceof ViewGroup) heroCol = (ViewGroup) col;
@@ -985,7 +989,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /** 首屏进场：插画 / 标题 / 胶囊 / 入口卡依次浮上来，比「啪一下全出来」精致很多。 */
     private void enterAnimation() {
         View[] seq = new View[]{
-                findViewById(R.id.homeTop),
                 findViewById(R.id.title),
                 findViewById(R.id.subtitle),
                 findViewById(R.id.verChip),

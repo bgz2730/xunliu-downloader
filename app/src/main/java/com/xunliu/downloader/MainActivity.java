@@ -283,9 +283,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             View fill = new View(this);
             navFill = fill;
             android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(40));
+                    -1, navigationBarHeight() + dp(56));
             flp.gravity = Gravity.BOTTOM;
-            fill.setBackgroundColor(Theme.bgTop(this));
+            fill.setBackground(Ui.bottomFade(this));
             int idx = 0;
             for (int i = 0; i < rootF.getChildCount(); i++) {
                 if (rootF.getChildAt(i) == findViewById(R.id.scroll)) { idx = i + 1; break; }

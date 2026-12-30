@@ -591,6 +591,14 @@ public final class Ui {
         return g;
     }
 
+    /** 2.30.90：屏幕最底的收尾层 —— 顶边透明、往下渐实到主题顶部色，压在内容上不留硬边。 */
+    public static Drawable bottomFade(Context c) {
+        int top = Theme.bgTop(c);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{(top & 0x00FFFFFF), (top & 0x00FFFFFF), top});
+        return g;
+    }
+
     /** 2.30.85：主题淡底胶囊（下载按钮、快捷入口图标底托这类「浅色块」），跟着主题走。 */
     public static Drawable pillTint(Context c) {
         return boxTint(c, R_BTN);

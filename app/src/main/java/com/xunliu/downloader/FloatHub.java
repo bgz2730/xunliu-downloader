@@ -63,7 +63,7 @@ public final class FloatHub {
             t.setGravity(Gravity.CENTER);
             t.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
             t.setElevation(Ui.dp(act, 8));
-            decor.addView(t, ballLp(act, decor, "ai", 0.90f, 152f, side));
+            decor.addView(t, ballLp(act, decor, "ai", 0.93f, 176f, side));   // 2.30.75 抬高+贴右，别压住右侧「下载 vX」按钮
             drag(act, decor, t, "ai", side, new Runnable() {
                 @Override
                 public void run() {

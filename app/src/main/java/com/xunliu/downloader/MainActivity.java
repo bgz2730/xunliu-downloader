@@ -3178,6 +3178,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                     (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
                             lp.bottomMargin = bars.bottom + dp(10);
                             navBar.setLayoutParams(lp);
+
+        // 2.30.75：整页滚动者底部补留白，否则最后一条仓库卡钻到胶囊和 AI 球底下被遮
+        View sc = findViewById(R.id.scroll);
+        if (sc != null) {
+            int padBottom = navigationBarHeight() + dp(12) + dp(58) + dp(16);
+            sc.setPadding(sc.getPaddingLeft(), sc.getPaddingTop(), sc.getPaddingRight(), padBottom);
+        }
                         }
                         // 右下搜索圆钮跟胶囊同一基线（不然一个高一个低，看着像被裁了一半）
                         View fab = rootView.findViewWithTag("homeSearchFab");
@@ -3212,13 +3219,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             if (lp instanceof android.widget.FrameLayout.LayoutParams) {
                 ((android.widget.FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             }
-            navBar.setPadding(dp(8), 0, dp(8), 0);
+            // 2.30.75：内容原来贴到 24dp 圆角的弧线上，看着"占满边"。留 12dp 内边距，图标离弧线有余量
+            navBar.setPadding(dp(12), 0, dp(12), 0);
             int[] navIds = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
             for (int id : navIds) {
                 View it = findViewById(id);
                 if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
                 LinearLayout.LayoutParams ilp = (LinearLayout.LayoutParams) it.getLayoutParams();
-                ilp.width = dp(60);
+                ilp.width = dp(56);
                 ilp.weight = 0;
                 it.setLayoutParams(ilp);
             }

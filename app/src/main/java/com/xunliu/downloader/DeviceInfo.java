@@ -43,7 +43,7 @@ public final class DeviceInfo {
         final Dialog d = new Dialog(a);
         final LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, 26f));
+        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 18);
         wrap.setPadding(p, Ui.dp(a, 16), p, Ui.dp(a, 12));
 
@@ -171,7 +171,7 @@ public final class DeviceInfo {
 
                 LinearLayout card = new LinearLayout(a);
                 card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(Ui.subtle(a, 18f));
+                card.setBackground(Ui.subtle(a, Ui.R_BTN));
                 int cp = Ui.dp(a, 12);
                 card.setPadding(cp, Ui.dp(a, 6), cp, Ui.dp(a, 10));
                 int idx = 0;
@@ -256,8 +256,8 @@ public final class DeviceInfo {
         t.setTextSize(12.5f);
         t.setGravity(Gravity.CENTER);
         t.setTextColor(primary ? 0xFFFFFFFF : Ui.textSecondary(a));
-        t.setBackground(primary ? Ui.gradient(a, 999f, Theme.accentFrom(a), Theme.accentTo(a))
-                : Ui.subtle(a, 999f));
+        t.setBackground(primary ? Ui.gradient(a, Ui.R_BTN, Theme.accentFrom(a), Theme.accentTo(a))
+                : Ui.subtle(a, Ui.R_BTN));
         t.setPadding(Ui.dp(a, 16), Ui.dp(a, 9), Ui.dp(a, 16), Ui.dp(a, 9));
         Anim.press(t, 0.94f);
         return t;

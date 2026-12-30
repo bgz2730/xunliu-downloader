@@ -345,14 +345,14 @@ public final class RepoSheet {
         final LayoutInflater inf = LayoutInflater.from(act);
         // 每行都 new 一个 GradientDrawable 也是一笔开销：外观完全一样，做一个共享给所有行
         final android.graphics.drawable.Drawable linkBg = Ui.chip(act, Ui.R_BTN);   // 版本行右侧「链接」胶囊底
-        final android.graphics.drawable.Drawable assetBg = Ui.subtle(act, 14f); // 资产行圆角底
+        final android.graphics.drawable.Drawable assetBg = Ui.subtle(act, Ui.R_BTN); // 资产行圆角底
 
         // ---------- 头部：图标 + 名称
         View iconBox = d.findViewById(R.id.iconBox);
         final TextView letter = d.findViewById(R.id.iconLetter);
         final ImageView icon = d.findViewById(R.id.repoIcon);
         int[] cs = repo.colors();
-        iconBox.setBackground(Ui.gradient(act, 15f, cs[0], cs[1]));
+        iconBox.setBackground(Ui.gradient(act, Ui.R_BTN, cs[0], cs[1]));
         letter.setText(repo.letter());
         bindCircle(act, repo.avatarUrl, icon, letter);
 
@@ -619,7 +619,7 @@ public final class RepoSheet {
             typeChips.setVisibility(View.GONE);
             followBtn.setText("Gitee 暂不支持关注");
             followBtn.setTextColor(Ui.textTertiary(act));
-            followBtn.setBackground(Ui.subtle(act, 999f));
+            followBtn.setBackground(Ui.subtle(act, Ui.R_BTN));
         }
         followBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -656,7 +656,7 @@ public final class RepoSheet {
 
         // ---------- 作者行
         View authorCard = d.findViewById(R.id.authorCard);
-        authorCard.setBackground(Ui.subtle(act, 16f));
+        authorCard.setBackground(Ui.subtle(act, Ui.R_BTN));
         final ImageView authorAvatar = d.findViewById(R.id.authorAvatar);
         final TextView authorName = d.findViewById(R.id.authorName);
         final TextView authorBio = d.findViewById(R.id.authorBio);
@@ -853,7 +853,7 @@ public final class RepoSheet {
 
             if (first) {
                 badge.setVisibility(View.VISIBLE);
-                badge.setBackground(Ui.gradient(act, 8f, 0xFF8CEBA1, 0xFF35C86E));
+                badge.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF8CEBA1, 0xFF35C86E));
             }
 
             // 按类型归类：安装包（APK/IPA）→ 附带源码 → 其他文件，分组带小标题
@@ -1347,7 +1347,7 @@ public final class RepoSheet {
         r.body.setVisibility(r.open ? View.VISIBLE : View.GONE);
         r.note.setVisibility(r.open && !TextUtils.isEmpty(r.brief) ? View.VISIBLE : View.GONE);
         r.arrow.animate().rotation(r.open ? 180f : 0f).setDuration(160).start();
-        r.item.setBackground(r.open ? Ui.subtle(act, 16f) : null);
+        r.item.setBackground(r.open ? Ui.subtle(act, Ui.R_BTN) : null);
     }
 
     private static void bindCircle(final Activity act, String url, final ImageView iv,
@@ -1402,7 +1402,7 @@ public final class RepoSheet {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(act, 22f));
+        wrap.setBackground(Ui.sheetBg(act, Ui.R_CARD));
         int p = Ui.dp(act, 18);
         wrap.setPadding(p, Ui.dp(act, 16), p, Ui.dp(act, 14));
 

@@ -66,7 +66,7 @@ public class WebActivity extends AppCompatActivity {
 
         ((TextView) findViewById(R.id.title)).setText(
                 TextUtils.isEmpty(title) ? "站内浏览" : title);
-        findViewById(R.id.bar).setBackground(Ui.glass(this, 18f));
+        findViewById(R.id.bar).setBackground(Ui.glass(this, Ui.R_CARD));
         final View bar = findViewById(R.id.bar);
         bar.post(new Runnable() {
             @Override

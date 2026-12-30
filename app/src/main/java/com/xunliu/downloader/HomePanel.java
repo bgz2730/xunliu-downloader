@@ -712,7 +712,7 @@ public final class HomePanel {
         c.setGravity(Gravity.CENTER);
         c.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
         boolean on = kind.equals(msgFilter);
-        c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, Ui.R_BTN));
+        c.setBackground(on ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, Ui.R_BTN));
         c.setTextColor(on ? Color.WHITE : Ui.textSecondary(act));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = Ui.dp(act, 7);
@@ -752,7 +752,7 @@ public final class HomePanel {
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(side, side);
             alp.rightMargin = Ui.dp(act, 12);
             avBox.setLayoutParams(alp);
-            avBox.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            avBox.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
             fillAvatar(avBox, av, TextUtils.isEmpty(nm) ? m.title : nm, "msg:" + m.id);
             top.addView(avBox);
         }
@@ -775,7 +775,7 @@ public final class HomePanel {
             star.setText("重点关注");
             star.setTextSize(9f);
             star.setPadding(Ui.dp(act, 6), Ui.dp(act, 2), Ui.dp(act, 6), Ui.dp(act, 2));
-            star.setBackground(Ui.gradient(act, 7f, 0xFFFF7A6B, 0xFFE8443A));
+            star.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFFF7A6B, 0xFFE8443A));
             star.setTextColor(Color.WHITE);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
             slp.leftMargin = Ui.dp(act, 6);
@@ -818,7 +818,7 @@ public final class HomePanel {
             note.setEllipsize(TextUtils.TruncateAt.END);
             if (bot) note.setVisibility(View.GONE);    // 机器人播报默认折叠成一行
             note.setPadding(Ui.dp(act, 9), Ui.dp(act, 7), Ui.dp(act, 9), Ui.dp(act, 7));
-            note.setBackground(Ui.subtle(act, 12f));
+            note.setBackground(Ui.subtle(act, Ui.R_BTN));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
             nlp.topMargin = Ui.dp(act, 8);
             card.addView(note, nlp);
@@ -937,7 +937,7 @@ public final class HomePanel {
         bubble.setTextColor(Ui.textPrimary(act));
         bubble.setLineSpacing(Ui.dp(act, 3), 1f);
         bubble.setPadding(Ui.dp(act, 10), Ui.dp(act, 8), Ui.dp(act, 10), Ui.dp(act, 8));
-        bubble.setBackground(Ui.subtle(act, 12f));
+        bubble.setBackground(Ui.subtle(act, Ui.R_BTN));
         bubble.setMaxLines(3);                       // 最多 3 行，点一下展开全文
         bubble.setEllipsize(TextUtils.TruncateAt.END);
         final TextView[] bub = {bubble};
@@ -1021,7 +1021,7 @@ public final class HomePanel {
         note.setTextColor(Ui.textTertiary(act));
         note.setLineSpacing(Ui.dp(act, 3), 1f);
         note.setPadding(Ui.dp(act, 9), Ui.dp(act, 7), Ui.dp(act, 9), Ui.dp(act, 7));
-        note.setBackground(Ui.subtle(act, 12f));
+        note.setBackground(Ui.subtle(act, Ui.R_BTN));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
         nlp.topMargin = Ui.dp(act, 8);
         note.setVisibility(View.GONE);

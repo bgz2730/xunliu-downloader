@@ -71,7 +71,7 @@ final class GithubPane {
 
         avatar = new ImageView(act);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+        avatar.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         avatar.setClipToOutline(true);
         avatar.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -181,7 +181,7 @@ final class GithubPane {
         moreBar.setEllipsize(TextUtils.TruncateAt.END);
         moreBar.setGravity(Gravity.CENTER_VERTICAL);
         moreBar.setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10));
-        moreBar.setBackground(Ui.subtle(act, 999f));
+        moreBar.setBackground(Ui.subtle(act, Ui.R_BTN));
         moreBar.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -234,7 +234,7 @@ final class GithubPane {
         if (primary) {
             b.setTextColor(Color.WHITE);
             b.getPaint().setFakeBoldText(true);
-            b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            b.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(act));
             b.setBackgroundResource(R.drawable.bg_pill_glass_blue);
@@ -259,7 +259,7 @@ final class GithubPane {
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(act, 20f));
+        wrap.setBackground(Ui.sheetBg(act, Ui.R_CARD));
         int p = Ui.dp(act, 16);
         wrap.setPadding(p, Ui.dp(act, 12), p, Ui.dp(act, 12));
         TextView h = new TextView(act);
@@ -309,7 +309,7 @@ final class GithubPane {
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(act, 20f));
+        wrap.setBackground(Ui.sheetBg(act, Ui.R_CARD));
         int p = Ui.dp(act, 16);
         wrap.setPadding(p, Ui.dp(act, 12), p, Ui.dp(act, 12));
         TextView h = new TextView(act);
@@ -455,7 +455,7 @@ final class GithubPane {
         b.setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 14), Ui.dp(act, 8));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            b.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(act));
             b.setBackground(Ui.chip(act, Ui.R_BTN));
@@ -477,7 +477,7 @@ final class GithubPane {
             accountState.setText(TextUtils.isEmpty(u) ? "已登录" : "@" + u);
             tokenState.setText("令牌已保存 · 正在读取账号信息…");
             avatar.setImageDrawable(null);
-            avatar.setBackground(Ui.gradient(act, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+            avatar.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         }
         load();
     }
@@ -686,7 +686,7 @@ final class GithubPane {
     private void paste() {
         final LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(act, 24f));
+        box.setBackground(Ui.sheetBg(act, Ui.R_CARD));
         int p = Ui.dp(act, 18);
         box.setPadding(p, p, p, p);
 
@@ -711,7 +711,7 @@ final class GithubPane {
         in.setTextColor(Ui.textPrimary(act));
         in.setHintTextColor(Ui.textHint(act));
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        in.setBackground(Ui.subtle(act, 14f));
+        in.setBackground(Ui.subtle(act, Ui.R_BTN));
         in.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10));
         in.setText(GithubApi.token(act));
         box.addView(in);

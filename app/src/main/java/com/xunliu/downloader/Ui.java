@@ -102,6 +102,9 @@ public final class Ui {
         return c.getResources().getColor(resId);
     }
 
+    /** 卡片/弹层的圆角：全站一个数，不再有 18/20/22/26 混着摆。 */
+    public static final float R_CARD = 24f;
+
     /** 玻璃填充：浅色 92% 白，深色 96% 板岩黑 —— 深色下白块会糊掉白字 */
     public static int glassFill(Context c) {
         return isDark(c) ? 0xF51B2027 : 0xF2FFFFFF;

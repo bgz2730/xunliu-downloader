@@ -282,7 +282,7 @@ public class AppLibraryActivity extends AppCompatActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         int p = Ui.dp(this, 12);
         row.setPadding(p, p, p, p);
-        row.setBackground(Ui.subtle(this, 18f));
+        row.setBackground(Ui.subtle(this, Ui.R_BTN));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rp.topMargin = Ui.dp(this, 8);
@@ -296,7 +296,7 @@ public class AppLibraryActivity extends AppCompatActivity {
         box.setLayoutParams(bp);
         View circle = new View(this);
         circle.setLayoutParams(new FrameLayout.LayoutParams(boxSize, boxSize));
-        circle.setBackground(Ui.gradient(this, 18f, 0xFF7FB4F8, 0xFF4A7DF0));
+        circle.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF7FB4F8, 0xFF4A7DF0));
         box.addView(circle);
         TextView letter = new TextView(this);
         letter.setText(letterOf(r.label, r.pkg));

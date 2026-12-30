@@ -435,7 +435,7 @@ public final class AiSheet {
         clip.setTextSize(18f);
         clip.setGravity(Gravity.CENTER);
         clip.setTextColor(Ui.textPrimary(act));
-        clip.setBackground(Ui.gradient(act, 999f, 0xFFEAF1FF, 0xFFDCE8FF));
+        clip.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFEAF1FF, 0xFFDCE8FF));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 38));
         clp.rightMargin = dp(act, 8);
         inRow.addView(clip, clp);
@@ -457,7 +457,7 @@ public final class AiSheet {
         send.setGravity(Gravity.CENTER);
         send.setTextColor(0xFFFFFFFF);
         send.getPaint().setFakeBoldText(true);
-        send.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        send.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(dp(act, 62), dp(act, 38));
         slp2.leftMargin = dp(act, 8);
         inRow.addView(send, slp2);
@@ -960,8 +960,8 @@ public final class AiSheet {
         b.setGravity(Gravity.CENTER);
         b.setTextColor(solid ? 0xFFFFFFFF : Ui.textPrimary(act));
         b.getPaint().setFakeBoldText(true);
-        b.setBackground(solid ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6)
-                : Ui.gradient(act, 999f, 0xFFEAF1FF, 0xFFDCE8FF));
+        b.setBackground(solid ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                : Ui.gradient(act, Ui.R_BTN, 0xFFEAF1FF, 0xFFDCE8FF));
         return b;
     }
 
@@ -1046,7 +1046,7 @@ public final class AiSheet {
             go.setGravity(Gravity.CENTER);
             go.setTextColor(0xFFFFFFFF);
             go.getPaint().setFakeBoldText(true);
-            go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
             glp.leftMargin = dp(act, 8);
             row.addView(go, glp);
@@ -1080,7 +1080,7 @@ public final class AiSheet {
                             if (error != null || rel == null || rel.assets.isEmpty()) {
                                 // 无资产：按钮就地变成「主页」，用户下一步有路可走，不会被卡在提示上
                                 go.setText("主页");
-                                go.setBackground(Ui.subtle(act, 999f));
+                                go.setBackground(Ui.subtle(act, Ui.R_BTN));
                                 go.setTextColor(Ui.col(act, R.color.accent_dark));
                                 Tip.show(act, "没有可下文件，已切成「主页」，点它看作者");
                                 return;
@@ -1304,7 +1304,7 @@ public final class AiSheet {
             play.setGravity(Gravity.CENTER);
             play.setTextColor(0xFFFFFFFF);
             play.getPaint().setFakeBoldText(true);
-            play.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            play.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
             plp.leftMargin = dp(act, 8);
             row.addView(play, plp);

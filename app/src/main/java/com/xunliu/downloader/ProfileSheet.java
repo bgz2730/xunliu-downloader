@@ -45,14 +45,14 @@ final class ProfileSheet {
 
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.sheetBg(a, 26f));
+        card.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         card.setClipToOutline(true);
         int p = Ui.dp(a, 14);
         card.setPadding(p, Ui.dp(a, 10), p, Ui.dp(a, 10));
 
         // 把手
         View grip = new View(a);
-        grip.setBackground(Ui.subtle(a, 999f));
+        grip.setBackground(Ui.subtle(a, Ui.R_BTN));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(a, 34), Ui.dp(a, 4));
         glp.gravity = Gravity.CENTER_HORIZONTAL;
         glp.bottomMargin = Ui.dp(a, 8);
@@ -94,7 +94,7 @@ final class ProfileSheet {
         close.setTextSize(13f);
         close.setGravity(Gravity.CENTER);
         close.setTextColor(Ui.textSecondary(a));
-        close.setBackground(Ui.subtle(a, 999f));
+        close.setBackground(Ui.subtle(a, Ui.R_BTN));
         head.addView(close, new LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30)));
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -105,7 +105,7 @@ final class ProfileSheet {
 
         // 网页本体
         FrameLayout box = new FrameLayout(a);
-        box.setBackground(Ui.subtle(a, 18f));
+        box.setBackground(Ui.subtle(a, Ui.R_BTN));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         blp.topMargin = Ui.dp(a, 10);

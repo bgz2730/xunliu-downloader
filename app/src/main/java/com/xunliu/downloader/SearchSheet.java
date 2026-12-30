@@ -56,8 +56,8 @@ public final class SearchSheet {
         final LinearLayout suggestBox = d.findViewById(R.id.searchSuggest);
         final HorizontalScrollView suggestScroll = d.findViewById(R.id.searchSuggestScroll);
 
-        input.setBackground(Ui.subtle(act, 999f));
-        go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        input.setBackground(Ui.subtle(act, Ui.R_BTN));
+        go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
 
         final boolean openGe = Repo.GE.equals(platLoad(act));
         title.setText("搜索 · " + query + (openGe ? " · Gitee" : " · GitHub"));
@@ -613,11 +613,11 @@ public final class SearchSheet {
     /** 选中态用平台品牌色填充，未选中态是淡玻璃 —— 一眼能看出这次搜的是哪家。 */
     private static void paintPlat(Activity act, String cur, TextView gh, TextView ge) {
         boolean g = Repo.GE.equals(cur);
-        gh.setBackground(g ? Ui.subtle(act, 999f)
-                : Ui.gradient(act, 999f, 0xFF24292F, 0xFF57606A));
+        gh.setBackground(g ? Ui.subtle(act, Ui.R_BTN)
+                : Ui.gradient(act, Ui.R_BTN, 0xFF24292F, 0xFF57606A));
         gh.setTextColor(g ? Ui.textSecondary(act) : 0xFFFFFFFF);
-        ge.setBackground(!g ? Ui.subtle(act, 999f)
-                : Ui.gradient(act, 999f, 0xFFC71D23, 0xFFE2454B));
+        ge.setBackground(!g ? Ui.subtle(act, Ui.R_BTN)
+                : Ui.gradient(act, Ui.R_BTN, 0xFFC71D23, 0xFFE2454B));
         ge.setTextColor(!g ? Ui.textSecondary(act) : 0xFFFFFFFF);
     }
 
@@ -635,11 +635,11 @@ public final class SearchSheet {
                         + "勾 projects 读权限）。只存本机，不上传。");
         final EditText et = d.findViewById(R.id.input1);
         et.setHint("粘贴私人令牌");
-        et.setBackground(Ui.subtle(act, 14f));
+        et.setBackground(Ui.subtle(act, Ui.R_BTN));
         final TextView tip = d.findViewById(R.id.inputTip);
         TextView go = d.findViewById(R.id.inputGo);
         go.setText("保存并搜索");
-        go.setBackground(Ui.gradient(act, 999f, 0xFFC71D23, 0xFFE2454B));
+        go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFC71D23, 0xFFE2454B));
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -819,7 +819,7 @@ public final class SearchSheet {
             boolean on = modes[i][0].equals(sort[0]);
             c.setText(modes[i][1]);
             c.setAlpha(1f);
-            c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6)
+            c.setBackground(on ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
                     : Ui.softGlass(act, 999f));
             c.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(act));
             c.getPaint().setFakeBoldText(on);

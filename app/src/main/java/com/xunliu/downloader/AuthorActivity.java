@@ -64,7 +64,7 @@ public class AuthorActivity extends AppCompatActivity {
         setupAsCard();
 
         content = findViewById(R.id.content);
-        findViewById(R.id.profileCard).setBackground(Ui.glass(this, 26f));
+        findViewById(R.id.profileCard).setBackground(Ui.glass(this, Ui.R_CARD));
 
         login = getIntent().getStringExtra(EXTRA_LOGIN);
         if (TextUtils.isEmpty(login)) {
@@ -201,7 +201,7 @@ public class AuthorActivity extends AppCompatActivity {
 
             View root = findViewById(R.id.root);
             if (root != null) {
-                root.setBackground(Ui.sheetBg(this, 26f));
+                root.setBackground(Ui.sheetBg(this, Ui.R_CARD));
                 Ui.clipRound(root, 26f);
             }
             View sc = findViewById(R.id.scroll);
@@ -480,8 +480,8 @@ public class AuthorActivity extends AppCompatActivity {
             TextView chip = (TextView) row.getChildAt(i);
             String t = String.valueOf(chip.getTag());
             boolean on = t.equals(typeFilter);
-            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.subtle(this, 999f));
+            chip.setBackground(on ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                    : Ui.subtle(this, Ui.R_BTN));
             chip.setTextColor(on ? android.graphics.Color.WHITE : Ui.textSecondary(this));
             chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
@@ -672,7 +672,7 @@ public class AuthorActivity extends AppCompatActivity {
                 // 卡片内部点击不冒泡到外面的关闭逻辑
             }
         });
-        rootView.setBackground(Ui.sheetBg(this, 26f));
+        rootView.setBackground(Ui.sheetBg(this, Ui.R_CARD));
         Ui.clipRound(rootView, 26f);
         rootView.setClipToOutline(true);
         rootView.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -696,7 +696,7 @@ public class AuthorActivity extends AppCompatActivity {
         android.view.ViewGroup g = (android.view.ViewGroup) row;
         for (int i = 0; i < g.getChildCount(); i++) {
             View cell = g.getChildAt(i);
-            cell.setBackground(Ui.subtle(this, 12f));   // Aurora Clean：统计改成一行小数字块
+            cell.setBackground(Ui.subtle(this, Ui.R_BTN));   // Aurora Clean：统计改成一行小数字块
             int ph = Ui.dp(this, 8), pv = Ui.dp(this, 7);
             cell.setPadding(ph, pv, ph, pv);
             android.view.ViewGroup.LayoutParams lp = cell.getLayoutParams();

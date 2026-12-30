@@ -61,7 +61,7 @@ public final class FloatHub {
             t.setTextColor(0xFFFFFFFF);
             t.getPaint().setFakeBoldText(true);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            t.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
             t.setElevation(Ui.dp(act, 8));
             decor.addView(t, ballLp(act, decor, "ai", 0.90f, 152f, side));
             drag(act, decor, t, "ai", side, new Runnable() {

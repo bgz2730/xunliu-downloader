@@ -38,7 +38,7 @@ public final class SortPop {
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 8);
         card.setPadding(p, Ui.dp(act, 8), p, Ui.dp(act, 8));
-        card.setBackground(Ui.sheetBg(act, 18f));
+        card.setBackground(Ui.sheetBg(act, Ui.R_CARD));
 
         if (title != null && !title.isEmpty()) {
             TextView head = new TextView(act);
@@ -61,7 +61,7 @@ public final class SortPop {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(Ui.subtle(act, 12f));
+            row.setBackground(Ui.subtle(act, Ui.R_BTN));
             int rp = Ui.dp(act, 10);
             row.setPadding(rp, Ui.dp(act, 9), rp, Ui.dp(act, 9));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(

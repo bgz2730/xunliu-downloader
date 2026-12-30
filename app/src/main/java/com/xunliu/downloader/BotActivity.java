@@ -47,7 +47,7 @@ public class BotActivity extends Activity {
         msgList = findViewById(R.id.msgList);
         scroll = findViewById(R.id.scroll);
         input = findViewById(R.id.input);
-        input.setBackground(Ui.cardSolid(this, 14f));
+        input.setBackground(Ui.cardSolid(this, Ui.R_CARD));
         input.setTextColor(Ui.textPrimary(this));
         input.setHintTextColor(Ui.textHint(this));
 
@@ -169,7 +169,7 @@ public class BotActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setTag("guide");
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.cardSolid(this, 20f));
+        card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
         int p = Ui.dp(this, 14);
         card.setPadding(p, Ui.dp(this, 13), p, Ui.dp(this, 13));
 
@@ -371,7 +371,7 @@ public class BotActivity extends Activity {
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         iv.setBackgroundColor(Ui.isDark(this) ? 0xFF232830 : 0xFFFFFFFF);
         iv.setClipToOutline(true);
-        iv.setBackground(Ui.solid(this, 22f, 0xFFFFFFFF));
+        iv.setBackground(Ui.solid(this, Ui.R_BTN, 0xFFFFFFFF));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 128));
         lp.topMargin = Ui.dp(this, 2);
@@ -381,7 +381,7 @@ public class BotActivity extends Activity {
 
     private void styleBadge() {
         TextView av = findViewById(R.id.botAvatar);
-        av.setBackground(Ui.gradient(this, 15f, 0xFF8FD6FF, 0xFF7C6BF0));
+        av.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF8FD6FF, 0xFF7C6BF0));
     }
 
     /** 输入框上方的快捷指令胶囊，点一下直接发。 */
@@ -439,7 +439,7 @@ public class BotActivity extends Activity {
 
         final EditText et = d.findViewById(R.id.backendInput);
         et.setText(backend());
-        et.setBackground(Ui.subtle(this, 14f));
+        et.setBackground(Ui.subtle(this, Ui.R_BTN));
 
         TextView cancel = d.findViewById(R.id.cancelBtn);
         cancel.setBackground(Ui.subtle(this, Ui.R_BTN));
@@ -3421,8 +3421,8 @@ public class BotActivity extends Activity {
         tv.setTextSize(13f);
         tv.setLineSpacing(Ui.dp(this, 4), 1f);
         tv.setTextColor(mine ? 0xFFFFFFFF : Ui.textPrimary(this));
-        tv.setBackground(mine ? Ui.gradient(this, 18f, 0xFF5B93F8, 0xFF3B7BF6)
-                : Ui.cardSolid(this, 18f));
+        tv.setBackground(mine ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                : Ui.cardSolid(this, Ui.R_CARD));
         int p = Ui.dp(this, 13);
         tv.setPadding(p, Ui.dp(this, 11), p, Ui.dp(this, 11));
         tv.setTextIsSelectable(true);        // 长按能复制日志、链接

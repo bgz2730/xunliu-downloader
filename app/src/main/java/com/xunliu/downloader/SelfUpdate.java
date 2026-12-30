@@ -455,7 +455,7 @@ public final class SelfUpdate {
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
         go.getPaint().setFakeBoldText(true);
-        go.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         btnRow.addView(go, new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f));
 
         // 点「立即更新」但没 APK 资产时，直接把出口转成 Release 页

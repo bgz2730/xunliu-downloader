@@ -266,7 +266,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         Object oldTile = h.tile.getTag(R.id.tile);
         if (oldTile == null || !tileKey.equals(oldTile)) {
             h.tile.setTag(R.id.tile, tileKey);
-            h.tile.setBackground(Ui.gradientFlat(ctx, 22f, cs2[0], cs2[1]));
+            h.tile.setBackground(Ui.gradientFlat(ctx, Ui.R_BTN, cs2[0], cs2[1]));
         }
         set(h.letter, r.letter());
         set(h.name, clip(r.name, 48));
@@ -399,13 +399,13 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 set(h.catTag, catText);
                 if ("flag".equals(catId)) {
                     h.catTag.setTextColor(0xFFFFFFFF);
-                    h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFF3B7BF6, 0xFF3B7BF6));
+                    h.catTag.setBackground(Ui.gradient(ctx, Ui.R_BTN, 0xFF3B7BF6, 0xFF3B7BF6));
                 } else if ("src:ge".equals(catId)) {
                     h.catTag.setTextColor(0xFFFFFFFF);
-                    h.catTag.setBackground(Ui.gradient(ctx, 8f, 0xFFC71D23, 0xFFE2454B));
+                    h.catTag.setBackground(Ui.gradient(ctx, Ui.R_BTN, 0xFFC71D23, 0xFFE2454B));
                 } else {
                     h.catTag.setTextColor(Ui.textTertiary(ctx));
-                    h.catTag.setBackground(Ui.subtle(ctx, 8f));
+                    h.catTag.setBackground(Ui.subtle(ctx, Ui.R_BTN));
                 }
                 if (h.catTag.getVisibility() != View.VISIBLE) h.catTag.setVisibility(View.VISIBLE);
             }

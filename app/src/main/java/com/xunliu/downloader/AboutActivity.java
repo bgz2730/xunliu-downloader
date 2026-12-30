@@ -60,8 +60,8 @@ public class AboutActivity extends AppCompatActivity {
             if (v != null) v.setBackground(Ui.auroraCard(this, 26f));
         }
 
-        checkBtn.setBackground(Ui.gradient(this, 999f, BTN_FROM, BTN_TO));
-        updateBtn.setBackground(Ui.gradient(this, 999f, 0xFF8CEBA1, 0xFF35C86E));
+        checkBtn.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
+        updateBtn.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF8CEBA1, 0xFF35C86E));
 
         // 品牌名用蓝→青的渐变字（目标稿里 HyperGO 那个渐变标题）
         final TextView brand = findViewById(R.id.brandName);
@@ -308,7 +308,7 @@ public class AboutActivity extends AppCompatActivity {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
-        box.setBackground(Ui.glass(this, 24f));
+        box.setBackground(Ui.glass(this, Ui.R_CARD));
         int pad = Ui.dp(this, 22);
         box.setPadding(pad, pad, pad, Ui.dp(this, 14));
 
@@ -335,7 +335,7 @@ public class AboutActivity extends AppCompatActivity {
         repoInput.setHintTextColor(Ui.textHint(this));
         repoInput.setTextSize(12);
         repoInput.setSingleLine(true);
-        repoInput.setBackground(Ui.subtle(this, 12f));
+        repoInput.setBackground(Ui.subtle(this, Ui.R_BTN));
         repoInput.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         android.widget.LinearLayout.LayoutParams rp0 =
                 new android.widget.LinearLayout.LayoutParams(-1, -2);
@@ -349,7 +349,7 @@ public class AboutActivity extends AppCompatActivity {
         input.setHintTextColor(Ui.textHint(this));
         input.setTextSize(12);
         input.setSingleLine(true);
-        input.setBackground(Ui.subtle(this, 12f));
+        input.setBackground(Ui.subtle(this, Ui.R_BTN));
         input.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         android.widget.LinearLayout.LayoutParams ip =
                 new android.widget.LinearLayout.LayoutParams(-1, -2);

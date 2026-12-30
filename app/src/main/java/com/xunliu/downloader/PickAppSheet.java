@@ -76,7 +76,7 @@ final class PickAppSheet {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, 24f));
+        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 16);
         wrap.setPadding(p, Ui.dp(a, 14), p, Ui.dp(a, 12));
 
@@ -103,7 +103,7 @@ final class PickAppSheet {
         search.setTextSize(13f);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
-        search.setBackground(Ui.subtle(a, 12f));
+        search.setBackground(Ui.subtle(a, Ui.R_BTN));
         search.setPadding(Ui.dp(a, 12), Ui.dp(a, 9), Ui.dp(a, 12), Ui.dp(a, 9));
         wrap.addView(search, new LinearLayout.LayoutParams(-1, -2));
 
@@ -255,7 +255,7 @@ final class PickAppSheet {
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(Gravity.CENTER);
         int sz = Ui.dp(a, 34);
-        letter.setBackground(Ui.gradient(a, 999f, 0xFF7BA7F5, 0xFF5B8DEF));
+        letter.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF7BA7F5, 0xFF5B8DEF));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(sz, sz);
         llp.rightMargin = Ui.dp(a, 10);
         r.addView(letter, llp);
@@ -288,7 +288,7 @@ final class PickAppSheet {
             cur.setTextSize(10f);
             cur.setTextColor(0xFF16803C);
             cur.setPadding(Ui.dp(a, 8), Ui.dp(a, 3), Ui.dp(a, 8), Ui.dp(a, 3));
-            cur.setBackground(Ui.solid(a, 999f, 0x1422C55E));
+            cur.setBackground(Ui.solid(a, Ui.R_BTN, 0x1422C55E));
             r.addView(cur);
         }
         return r;
@@ -303,8 +303,8 @@ final class PickAppSheet {
         t.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 14), Ui.dp(a, 8));
         t.setTextColor(primary ? 0xFFFFFFFF : Ui.textSecondary(a));
         t.setBackground(primary
-                ? Ui.solid(a, 999f, 0xFF3B7BF6)
-                : Ui.subtle(a, 999f));
+                ? Ui.solid(a, Ui.R_BTN, 0xFF3B7BF6)
+                : Ui.subtle(a, Ui.R_BTN));
         t.setOnClickListener(click);
         return t;
     }

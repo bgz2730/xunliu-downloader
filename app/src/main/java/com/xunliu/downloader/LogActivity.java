@@ -201,7 +201,7 @@ public class LogActivity extends AppCompatActivity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.glass(this, 22f));
+        c.setBackground(Ui.glass(this, Ui.R_CARD));
         c.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 16));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -268,7 +268,7 @@ public class LogActivity extends AppCompatActivity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         t.setTextColor(primary ? 0xFFFFFFFF : Ui.textSecondary(this));
-        t.setBackground(primary ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6) : Ui.subtle(this, 12f));
+        t.setBackground(primary ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6) : Ui.subtle(this, Ui.R_BTN));
         t.setOnClickListener(l);
         return t;
     }
@@ -352,7 +352,7 @@ public class LogActivity extends AppCompatActivity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        r.setBackground(Ui.subtle(this, 12f));
+        r.setBackground(Ui.subtle(this, Ui.R_BTN));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rp.bottomMargin = Ui.dp(this, 6);

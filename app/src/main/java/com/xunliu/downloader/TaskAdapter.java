@@ -46,7 +46,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
     /** 页面上手工铺行时也能复用同一套绑定逻辑（下载任务页已改为 ScrollView 布局）。 */
     public static void bindRow(Context ctx, View v, final Task t, final Callback cb) {
         View root = v;
-        root.setBackground(Ui.glass(ctx, 22f));
+        root.setBackground(Ui.glass(ctx, Ui.R_CARD));
         Ui.elev(root, 1);   // M3 level1：列表卡片（不写死 4f，走 token）
         TextView name = v.findViewById(R.id.name);
         TextView meta = v.findViewById(R.id.meta);
@@ -245,7 +245,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             from = 0xFFC3B0FF;
             to = 0xFF8365E6;
         }
-        iconBox.setBackground(Ui.gradient(ctx, 16f, from, to));
+        iconBox.setBackground(Ui.gradient(ctx, Ui.R_BTN, from, to));
         // 大小未知：没有百分比，进度条改成「流动」态（在跑，但量不出到哪了）
         boolean unk = t.sizeUnknown();
         bar.setFlow(unk && t.status == Task.RUNNING);
@@ -328,7 +328,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         final Task t = data.get(position);
         if (t == null) return;
 
-        h.card.setBackground(Ui.glass(ctx, 22f));
+        h.card.setBackground(Ui.glass(ctx, Ui.R_CARD));
         h.name.setText(t.name);
 
         String sizeText = t.size > 0 ? Fmt.size(t.size) : "未知大小";
@@ -352,7 +352,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             from = 0xFFC3B0FF;
             to = 0xFF8365E6;
         }
-        h.iconBox.setBackground(Ui.gradient(ctx, 16f, from, to));
+        h.iconBox.setBackground(Ui.gradient(ctx, Ui.R_BTN, from, to));
 
         boolean unk2 = t.sizeUnknown();
         h.bar.setFlow(unk2 && t.status == Task.RUNNING);

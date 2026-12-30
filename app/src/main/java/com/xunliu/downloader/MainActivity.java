@@ -661,7 +661,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         t.setIncludeFontPadding(false);
         t.setGravity(Gravity.CENTER);
         t.setTextColor(enabled ? Ui.col(this, R.color.accent) : Ui.textHint(this));
-        t.setBackground(Ui.subtle(this, 10f));
+        t.setBackground(Ui.subtle(this, Ui.R_BTN));
         t.setEnabled(enabled);
         t.setAlpha(enabled ? 1f : 0.45f);
         if (enabled) Anim.press(t, 0.92f);
@@ -716,7 +716,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(20), dp(20), dp(16));
-        card.setBackground(Ui.cardSolid(this, 20f));
+        card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
         Ui.clipRound(card, 20f);
 
         LinearLayout head = new LinearLayout(this);
@@ -803,7 +803,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             go.setGravity(Gravity.CENTER);
             go.setPadding(dp(16), dp(10), dp(16), dp(10));
             go.setTextColor(Ui.col(this, R.color.accent));
-            go.setBackground(Ui.subtle(this, 12f));
+            go.setBackground(Ui.subtle(this, Ui.R_BTN));
             go.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1155,7 +1155,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ball.setTextColor(0xFFFFFFFF);
         ball.getPaint().setFakeBoldText(true);
         ball.setGravity(Gravity.CENTER);
-        ball.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        ball.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         ball.setElevation(dp(8));
         int side = dp(46);
         final android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(side, side);
@@ -1349,7 +1349,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView botEntry = findViewById(R.id.botEntry);
         // 2.18.3：目标稿首页不放机器人入口（XML 里已 visibility=gone），这里只保留逻辑不显示
         // 机器人入口做成渐变胶囊：一眼能看到，也不抢内容
-        botEntry.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF7C6BF0));
+        botEntry.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF7C6BF0));
         botEntry.setTextColor(0xFFFFFFFF);
         botEntry.getPaint().setFakeBoldText(true);
         botEntry.setPadding(Ui.dp(this, 13), Ui.dp(this, 7), Ui.dp(this, 13), Ui.dp(this, 7));
@@ -1365,7 +1365,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         sortEntry = findViewById(R.id.sortEntry);
         if (sortEntry != null) {
-            sortEntry.setBackground(Ui.subtle(this, 12f));
+            sortEntry.setBackground(Ui.subtle(this, Ui.R_BTN));
             sortEntry.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1407,7 +1407,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         TextView dlEntry = findViewById(R.id.dlEntry);
         dlEntry.setVisibility(View.GONE);   // 2.18.3：下载任务入口收敛到「快捷入口」卡
-        dlEntry.setBackground(Ui.subtle(this, 12f));
+        dlEntry.setBackground(Ui.subtle(this, Ui.R_BTN));
         dlEntry.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1493,7 +1493,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         buildHistoryRow();
 
         btnMore = findViewById(R.id.btnMore);
-        btnMore.setBackground(Ui.subtle(this, 16f));
+        btnMore.setBackground(Ui.subtle(this, Ui.R_BTN));
         btnMore.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1696,8 +1696,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void styleTiny(TextView v, boolean active) {
-        v.setBackground(active ? Ui.gradient(this, 999f, ACCENT, ACCENT)
-                : Ui.subtle(this, 999f));
+        v.setBackground(active ? Ui.gradient(this, Ui.R_BTN, ACCENT, ACCENT)
+                : Ui.subtle(this, Ui.R_BTN));
         v.setTextColor(active ? Color.WHITE : Ui.textSecondary(this));
     }
 
@@ -1707,7 +1707,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(this, 22f));
+        wrap.setBackground(Ui.sheetBg(this, Ui.R_CARD));
         int p = dp(16);
         wrap.setPadding(p, dp(14), p, dp(10));
 
@@ -2378,7 +2378,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final Dialog d = new Dialog(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(this, 24f));
+        box.setBackground(Ui.sheetBg(this, Ui.R_CARD));
         int p = dp(18);
         box.setPadding(p, dp(16), p, dp(10));
 
@@ -2403,14 +2403,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10), dp(10), dp(10), dp(10));
-            row.setBackground(Ui.subtle(this, 16f));
+            row.setBackground(Ui.subtle(this, Ui.R_BTN));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = dp(7);
             row.setLayoutParams(lp);
             Anim.press(row, 0.98f);
 
             View swatch = new View(this);
-            swatch.setBackground(Ui.gradient(this, 999f, c[0], c[1]));
+            swatch.setBackground(Ui.gradient(this, Ui.R_BTN, c[0], c[1]));
             row.addView(swatch, new LinearLayout.LayoutParams(dp(40), dp(24)));
 
             LinearLayout col = new LinearLayout(this);
@@ -2741,7 +2741,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         pullBar = new LinearLayout(this);
         pullBar.setOrientation(LinearLayout.HORIZONTAL);
         pullBar.setGravity(Gravity.CENTER_VERTICAL);
-        pullBar.setBackground(Ui.cardSolid(this, 999f));
+        pullBar.setBackground(Ui.cardSolid(this, Ui.R_CARD));
         pullBar.setElevation(dp(10));
         pullBar.setPadding(dp(14), dp(8), dp(18), dp(8));
         pullBar.setAlpha(0f);
@@ -3043,7 +3043,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             LinearLayout pill = new LinearLayout(this);
             pill.setOrientation(LinearLayout.HORIZONTAL);
             pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setBackground(Ui.subtle(this, 999f));
+            pill.setBackground(Ui.subtle(this, Ui.R_BTN));
             pill.setPadding(dp(11), dp(6), dp(6), dp(6));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3815,10 +3815,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void askDelete(final Task t) {
         final Dialog d = sheet(R.layout.dialog_confirm);
-        ((View) d.findViewById(R.id.card)).setBackground(Ui.glass(this, 26f));
+        ((View) d.findViewById(R.id.card)).setBackground(Ui.glass(this, Ui.R_CARD));
         TextView ok = d.findViewById(R.id.ok);
         ok.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFFF9A90, 0xFFE0463C));
-        d.findViewById(R.id.cancel).setBackground(Ui.subtle(this, 14f));
+        d.findViewById(R.id.cancel).setBackground(Ui.subtle(this, Ui.R_BTN));
         d.findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -3882,15 +3882,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void showAddDialog() {
         final Dialog d = sheet(R.layout.dialog_add);
         View card = d.findViewById(R.id.card);
-        card.setBackground(Ui.cardSolid(this, 20f));
+        card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
 
         final EditText input = d.findViewById(R.id.urlInput);
-        input.setBackground(Ui.subtle(this, 14f));
+        input.setBackground(Ui.subtle(this, Ui.R_BTN));
 
         TextView paste = d.findViewById(R.id.pasteBtn);
-        paste.setBackground(Ui.subtle(this, 14f));
+        paste.setBackground(Ui.subtle(this, Ui.R_BTN));
         TextView cancel = d.findViewById(R.id.cancel);
-        cancel.setBackground(Ui.subtle(this, 14f));
+        cancel.setBackground(Ui.subtle(this, Ui.R_BTN));
         TextView ok = d.findViewById(R.id.ok);
         ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
 
@@ -4913,7 +4913,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         b.setPadding(0, dp(10), 0, dp(10));
         if (primary) {
             b.setTextColor(0xFFFFFFFF);
-            b.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            b.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.col(this, R.color.ink_card));
             b.setBackground(Ui.chip(this, Ui.R_BTN));
@@ -5231,7 +5231,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         t.setTextSize(11.5f);
         t.setTextColor(Ui.textSoft(this));
         t.setPadding(dp(8), dp(6), dp(8), dp(6));
-        t.setBackground(Ui.subtle(this, 12f));
+        t.setBackground(Ui.subtle(this, Ui.R_BTN));
         Anim.press(t, 0.96f);
         return t;
     }

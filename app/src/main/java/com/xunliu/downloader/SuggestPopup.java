@@ -195,7 +195,7 @@ public final class SuggestPopup {
         ilp.rightMargin = Ui.dp(act, 10);
         icon.setLayoutParams(ilp);
         int[] cs = r.colors();
-        icon.setBackground(Ui.gradient(act, 12f, cs[0], cs[1]));
+        icon.setBackground(Ui.gradient(act, Ui.R_BTN, cs[0], cs[1]));
         TextView letter = new TextView(act);
         letter.setText(r.letter());
         letter.setTextSize(14f);
@@ -264,7 +264,7 @@ public final class SuggestPopup {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(Ui.subtle(act, 12f));
+        row.setBackground(Ui.subtle(act, Ui.R_BTN));
         row.setPadding(Ui.dp(act, 11), Ui.dp(act, 9), Ui.dp(act, 11), Ui.dp(act, 9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(act, 6);
@@ -279,7 +279,7 @@ public final class SuggestPopup {
         t.setTextSize(8.5f);
         t.setTextColor(Color.WHITE);
         t.setPadding(Ui.dp(act, 6), Ui.dp(act, 2), Ui.dp(act, 6), Ui.dp(act, 2));
-        t.setBackground(Ui.gradient(act, 7f, from, to));
+        t.setBackground(Ui.gradient(act, Ui.R_BTN, from, to));
         return t;
     }
 

@@ -68,10 +68,10 @@ public class GithubProfileActivity extends AppCompatActivity {
                 });
         ViewCompat.requestApplyInsets(findViewById(R.id.root));
 
-        findViewById(R.id.loginCard).setBackground(Ui.glass(this, 24f));
-        findViewById(R.id.profileCard).setBackground(Ui.glass(this, 24f));
+        findViewById(R.id.loginCard).setBackground(Ui.glass(this, Ui.R_CARD));
+        findViewById(R.id.profileCard).setBackground(Ui.glass(this, Ui.R_CARD));
         final EditText tokenInput = findViewById(R.id.tokenInput);
-        tokenInput.setBackground(Ui.subtle(this, 14f));
+        tokenInput.setBackground(Ui.subtle(this, Ui.R_BTN));
         final TextView loginBtn = findViewById(R.id.loginBtn);
         loginBtn.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         final TextView loginState = findViewById(R.id.loginState);
@@ -226,7 +226,7 @@ public class GithubProfileActivity extends AppCompatActivity {
 
                 TextView letter = findViewById(R.id.avatarLetter);
                 letter.setText(me.login.isEmpty() ? "G" : me.login.substring(0, 1).toUpperCase());
-                letter.setBackground(Ui.gradient(GithubProfileActivity.this, 999f,
+                letter.setBackground(Ui.gradient(GithubProfileActivity.this, Ui.R_BTN,
                         0xFF8CEBA1, 0xFF3BC96A));
                 bindAvatar(me.avatarUrl);
             }
@@ -289,8 +289,8 @@ public class GithubProfileActivity extends AppCompatActivity {
         for (int i = 0; i < tabRow.getChildCount(); i++) {
             TextView chip = (TextView) tabRow.getChildAt(i);
             boolean on = String.valueOf(chip.getTag()).equals(tab);
-            chip.setBackground(on ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.subtle(this, 999f));
+            chip.setBackground(on ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                    : Ui.subtle(this, Ui.R_BTN));
             chip.setTextColor(on ? android.graphics.Color.WHITE : Ui.textSecondary(this));
             chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
@@ -352,7 +352,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         chip.setTextSize(12f);
         chip.setGravity(android.view.Gravity.CENTER);
         chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        chip.setBackground(Ui.subtle(this, 999f));
+        chip.setBackground(Ui.subtle(this, Ui.R_BTN));
         chip.setTextColor(Ui.textSecondary(this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -373,8 +373,8 @@ public class GithubProfileActivity extends AppCompatActivity {
         final EditText bio = new EditText(this);
         bio.setHint("简介 bio");
         bio.setText(((TextView) findViewById(R.id.meBio)).getText());
-        name.setBackground(Ui.subtle(this, 12f));
-        bio.setBackground(Ui.subtle(this, 12f));
+        name.setBackground(Ui.subtle(this, Ui.R_BTN));
+        bio.setBackground(Ui.subtle(this, Ui.R_BTN));
         name.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         bio.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

@@ -45,14 +45,14 @@ public final class Sheet {
 
         View card = d.findViewById(cardId);
         if (card == null) return;
-        card.setBackground(Ui.sheetBg(a, 28f));
+        card.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         Ui.clipRound(card, 28f);
         addGrabber(a, card);
         View scroll = d.findViewById(R.id.settingsScroll);
         if (scroll != null) {
             // 圆角画在「滚动容器」上、卡面留透明：否则滚动时圆角会被卡片的直角切掉，
             // 看起来就像从圆角变成了一块方板
-            scroll.setBackground(Ui.sheetBg(a, 28f));
+            scroll.setBackground(Ui.sheetBg(a, Ui.R_CARD));
             Ui.clipRound(scroll, 28f);
             card.setBackground(null);
             Ui.clipRound(scroll, 28f);

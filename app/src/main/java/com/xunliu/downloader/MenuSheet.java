@@ -44,7 +44,7 @@ final class MenuSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 18);
         card.setPadding(p, Ui.dp(act, 20), p, Ui.dp(act, 14));
-        card.setBackground(Ui.sheetBg(act, 26f));
+        card.setBackground(Ui.sheetBg(act, Ui.R_CARD));
 
         TextView head = new TextView(act);
         head.setText(title == null ? "" : title);
@@ -74,7 +74,7 @@ final class MenuSheet {
             altView.setTextSize(12.5f);
             altView.setGravity(Gravity.CENTER);
             altView.setTextColor(Ui.textSecondary(act));
-            altView.setBackground(Ui.subtle(act, 14f));
+            altView.setBackground(Ui.subtle(act, Ui.R_BTN));
             altView.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -141,7 +141,7 @@ final class MenuSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 16);
         card.setPadding(p, Ui.dp(act, 18), p, Ui.dp(act, 12));
-        card.setBackground(Ui.sheetBg(act, 26f));
+        card.setBackground(Ui.sheetBg(act, Ui.R_CARD));
 
         if (title != null && !title.isEmpty()) {
             TextView head = new TextView(act);
@@ -170,7 +170,7 @@ final class MenuSheet {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(Ui.subtle(act, 14f));
+            row.setBackground(Ui.subtle(act, Ui.R_BTN));
             int rp = Ui.dp(act, 12);
             row.setPadding(rp, Ui.dp(act, 11), Ui.dp(act, 10), Ui.dp(act, 11));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -183,7 +183,7 @@ final class MenuSheet {
             num.setTextSize(10f);
             num.setGravity(Gravity.CENTER);
             num.setTextColor(Ui.col(act, R.color.accent));
-            num.setBackground(Ui.subtle(act, 999f));
+            num.setBackground(Ui.subtle(act, Ui.R_BTN));
             int ns = Ui.dp(act, 22);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ns, ns);
             nlp.rightMargin = Ui.dp(act, 10);
@@ -308,11 +308,11 @@ final class MenuSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 16);
         card.setPadding(p, Ui.dp(act, 18), p, Ui.dp(act, 12));
-        card.setBackground(Ui.sheetBg(act, 26f));
+        card.setBackground(Ui.sheetBg(act, Ui.R_CARD));
 
         // 把手
         View grip = new View(act);
-        grip.setBackground(Ui.subtle(act, 999f));
+        grip.setBackground(Ui.subtle(act, Ui.R_BTN));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 4));
         glp.gravity = Gravity.CENTER_HORIZONTAL;
         glp.bottomMargin = Ui.dp(act, 10);
@@ -331,7 +331,7 @@ final class MenuSheet {
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setBackground(Ui.subtle(act, 16f));
+        scroll.setBackground(Ui.subtle(act, Ui.R_BTN));
         int sp = Ui.dp(act, 12);
         scroll.setPadding(sp, sp, sp, sp);
         card.addView(scroll, new LinearLayout.LayoutParams(

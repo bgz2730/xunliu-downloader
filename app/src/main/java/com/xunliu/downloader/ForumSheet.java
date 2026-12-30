@@ -51,7 +51,7 @@ public final class ForumSheet {
         final Dialog d = new Dialog(a);
         final LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Ui.sheetBg(a, 26f));
+        root.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 16);
         root.setPadding(p, Ui.dp(a, 14), p, Ui.dp(a, 10));
 
@@ -94,7 +94,7 @@ public final class ForumSheet {
         close.setTextColor(Ui.textSecondary(a));
         int cs = Ui.dp(a, 30);
         close.setLayoutParams(new LinearLayout.LayoutParams(cs, cs));
-        close.setBackground(Ui.subtle(a, 999f));
+        close.setBackground(Ui.subtle(a, Ui.R_BTN));
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -116,7 +116,7 @@ public final class ForumSheet {
         backChip.setTextSize(11.5f);
         backChip.setTextColor(Ui.col(a, R.color.accent));
         backChip.setPadding(Ui.dp(a, 11), Ui.dp(a, 6), Ui.dp(a, 11), Ui.dp(a, 6));
-        backChip.setBackground(Ui.subtle(a, 999f));
+        backChip.setBackground(Ui.subtle(a, Ui.R_BTN));
         backChip.setVisibility(View.GONE);
         tools.addView(backChip);
 
@@ -133,7 +133,7 @@ public final class ForumSheet {
         newBtn.setTextSize(11f);
         newBtn.setTextColor(Color.WHITE);
         newBtn.setPadding(Ui.dp(a, 12), Ui.dp(a, 7), Ui.dp(a, 12), Ui.dp(a, 7));
-        newBtn.setBackground(Ui.gradient(a, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        newBtn.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         Anim.press(newBtn, 0.94f);
         tools.addView(newBtn);
 
@@ -160,7 +160,7 @@ public final class ForumSheet {
         input.setTextSize(12.5f);
         input.setTextColor(Ui.textPrimary(a));
         input.setHintTextColor(Ui.textHint(a));
-        input.setBackground(Ui.subtle(a, 16f));
+        input.setBackground(Ui.subtle(a, Ui.R_BTN));
         input.setPadding(Ui.dp(a, 12), Ui.dp(a, 9), Ui.dp(a, 12), Ui.dp(a, 9));
         input.setMaxLines(4);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -523,7 +523,7 @@ public final class ForumSheet {
     private static View threadCard(Activity a, JSONObject o, String full, View.OnClickListener click) {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.glass(a, 18f));
+        card.setBackground(Ui.glass(a, Ui.R_CARD));
         int p = Ui.dp(a, 12);
         card.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -608,7 +608,7 @@ public final class ForumSheet {
         final Dialog d = new Dialog(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(a, 22f));
+        box.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 18);
         box.setPadding(p, Ui.dp(a, 16), p, Ui.dp(a, 14));
 
@@ -678,7 +678,7 @@ public final class ForumSheet {
         e.setTextSize(12.5f);
         e.setTextColor(Ui.textPrimary(a));
         e.setHintTextColor(Ui.textHint(a));
-        e.setBackground(Ui.subtle(a, 14f));
+        e.setBackground(Ui.subtle(a, Ui.R_BTN));
         e.setPadding(Ui.dp(a, 12), Ui.dp(a, 9), Ui.dp(a, 12), Ui.dp(a, 9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(a, 10);
@@ -765,7 +765,7 @@ public final class ForumSheet {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.topMargin = Ui.dp(a, 10);
             btn.setLayoutParams(lp);
-            btn.setBackground(Ui.subtle(a, 999f));
+            btn.setBackground(Ui.subtle(a, Ui.R_BTN));
             if (click != null) btn.setOnClickListener(click);
             box.addView(btn);
         }

@@ -209,8 +209,8 @@ public final class FollowPage {
             boolean on = typeFilter.equals(t);
             // 选中：实心 #3B7BF6 白字；未选：#A8FFFFFF 半透明白 + #31465A 文字；都是 999dp 全圆角
             chip.setTextColor(on ? 0xFFFFFFFF : 0xFF31465A);
-            chip.setBackground(on ? Ui.solid(act, 999f, 0xFF3B7BF6)
-                    : Ui.solid(act, 999f, 0xA8FFFFFF));
+            chip.setBackground(on ? Ui.solid(act, Ui.R_BTN, 0xFF3B7BF6)
+                    : Ui.solid(act, Ui.R_BTN, 0xA8FFFFFF));
             if (on) chip.getPaint().setFakeBoldText(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -493,7 +493,7 @@ public final class FollowPage {
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
         ilp.rightMargin = Ui.dp(act, 12);
         iconBox.setLayoutParams(ilp);
-        iconBox.setBackground(Ui.gradient(act, 999f, cs[0], cs[1]));
+        iconBox.setBackground(Ui.gradient(act, Ui.R_BTN, cs[0], cs[1]));
         TextView letter = new TextView(act);
         letter.setText(r.letter());
         letter.setTextSize(15f);
@@ -541,7 +541,7 @@ public final class FollowPage {
             // 直接在这行点「更新」就下最新安装包（不用再进面板挑版本、挑资产）
             badge.setText("更新");
             badge.setTextColor(0xFFFFFFFF);
-            badge.setBackground(Ui.gradient(act, 999f, 0xFF3B7BF6, 0xFF3B7BF6));
+            badge.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF3B7BF6, 0xFF3B7BF6));
             badge.setClickable(true);
             badge.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -554,11 +554,11 @@ public final class FollowPage {
         } else if (known) {
             badge.setText("已最新");
             badge.setTextColor(Ui.textTertiary(act));
-            badge.setBackground(Ui.subtle(act, 999f));
+            badge.setBackground(Ui.subtle(act, Ui.R_BTN));
         } else {
             badge.setText("查询中…");
             badge.setTextColor(Ui.textTertiary(act));
-            badge.setBackground(Ui.subtle(act, 999f));
+            badge.setBackground(Ui.subtle(act, Ui.R_BTN));
         }
         badge.setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
@@ -1166,7 +1166,7 @@ public final class FollowPage {
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
         ilp.rightMargin = Ui.dp(act, 12);
         iconBox.setLayoutParams(ilp);
-        iconBox.setBackground(Ui.gradient(act, 999f,
+        iconBox.setBackground(Ui.gradient(act, Ui.R_BTN,
                 pending ? 0xFFF7B267 : 0xFFB7C2D0, pending ? 0xFFF0923F : 0xFF9AA7B6));
         TextView letter = new TextView(act);
         letter.setText(TextUtils.isEmpty(a.label) ? "?" : a.label.substring(0, 1).toUpperCase());
@@ -1208,11 +1208,11 @@ public final class FollowPage {
         if (pending) {
             badge.setText("确认");
             badge.setTextColor(0xFFFFFFFF);
-            badge.setBackground(Ui.gradient(act, 999f, 0xFFF0923F, 0xFFF0923F));
+            badge.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFF0923F, 0xFFF0923F));
         } else {
             badge.setText("复制包名");
             badge.setTextColor(Ui.textTertiary(act));
-            badge.setBackground(Ui.subtle(act, 999f));
+            badge.setBackground(Ui.subtle(act, Ui.R_BTN));
         }
         badge.setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
@@ -1336,7 +1336,7 @@ public final class FollowPage {
         ilp.rightMargin = Ui.dp(act, 12);
         iconBox.setLayoutParams(ilp);
         int[] cs = it.repo().colors();
-        iconBox.setBackground(Ui.gradient(act, 999f, cs[0], cs[1]));
+        iconBox.setBackground(Ui.gradient(act, Ui.R_BTN, cs[0], cs[1]));
         TextView letter = new TextView(act);
         letter.setText(TextUtils.isEmpty(it.name) ? "G" : it.name.substring(0, 1).toUpperCase());
         letter.setTextSize(16f);
@@ -1437,7 +1437,7 @@ public final class FollowPage {
         tag.setSingleLine(true);
         tag.setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5));
         tag.setTextColor(badgeTextColor);
-        tag.setBackground(Ui.solid(act, 999f, badgeFill));
+        tag.setBackground(Ui.solid(act, Ui.R_BTN, badgeFill));
         if (canUpdate || packUpdate || iosNewer) tag.getPaint().setFakeBoldText(true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);

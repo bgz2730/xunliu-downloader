@@ -303,7 +303,7 @@ public class MsgActivity extends AppCompatActivity {
         avatar.setTextSize(12f);
         avatar.setGravity(Gravity.CENTER);
         avatar.setTextColor(0xFFFFFFFF);
-        avatar.setBackground(Ui.gradient(this, 999f, 0xFFB79BFF, 0xFF7B5CE5));
+        avatar.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFB79BFF, 0xFF7B5CE5));
         head.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
 
         LinearLayout titles = new LinearLayout(this);
@@ -448,8 +448,8 @@ public class MsgActivity extends AppCompatActivity {
             boolean on = e.getKey().equals(filter);
             TextView v = e.getValue();
             v.setBackground(on
-                    ? Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.subtle(this, 999f));
+                    ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                    : Ui.subtle(this, Ui.R_BTN));
             v.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(this));
             v.getPaint().setFakeBoldText(on);
         }
@@ -465,7 +465,7 @@ public class MsgActivity extends AppCompatActivity {
         letter.setTextColor(0xFFFFFFFF);
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.gradient(this, 999f, 0xFFC6DBFF, 0xFF3B7BF6));
+        letter.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFC6DBFF, 0xFF3B7BF6));
         box.addView(letter, new android.widget.FrameLayout.LayoutParams(-1, -1));
         if (TextUtils.isEmpty(url)) return;
         android.graphics.Bitmap bmp = ImageLoader.cached(url);
@@ -473,7 +473,7 @@ public class MsgActivity extends AppCompatActivity {
             android.widget.ImageView iv = new android.widget.ImageView(this);
             iv.setImageBitmap(bmp);
             iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            iv.setBackground(Ui.subtle(this, 999f));
+            iv.setBackground(Ui.subtle(this, Ui.R_BTN));
             box.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
             return;
         }
@@ -550,7 +550,7 @@ public class MsgActivity extends AppCompatActivity {
             star.setText("重点关注");
             star.setTextSize(9f);
             star.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-            star.setBackground(Ui.gradient(this, 7f, 0xFFFF7A6B, 0xFFE8443A));
+            star.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFFF7A6B, 0xFFE8443A));
             star.setTextColor(0xFFFFFFFF);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -580,7 +580,7 @@ public class MsgActivity extends AppCompatActivity {
             from = 0xFF5B93F8;
             to = 0xFF3B7BF6;
         }
-        badge.setBackground(Ui.gradient(this, 8f, from, to));
+        badge.setBackground(Ui.gradient(this, Ui.R_BTN, from, to));
         badge.setTextColor(0xFFFFFFFF);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -591,7 +591,7 @@ public class MsgActivity extends AppCompatActivity {
         fresh.setText("新消息");
         fresh.setTextSize(9f);
         fresh.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        fresh.setBackground(Ui.gradient(this, 7f, 0xFF8CEBA1, 0xFF35B36A));
+        fresh.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF8CEBA1, 0xFF35B36A));
         fresh.setTextColor(0xFFFFFFFF);
         fresh.setVisibility(m.read ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
@@ -634,7 +634,7 @@ public class MsgActivity extends AppCompatActivity {
             note.setMaxLines(3);
             note.setEllipsize(TextUtils.TruncateAt.END);
             note.setPadding(Ui.dp(this, 9), Ui.dp(this, 7), Ui.dp(this, 9), Ui.dp(this, 7));
-            note.setBackground(Ui.subtle(this, 12f));
+            note.setBackground(Ui.subtle(this, Ui.R_BTN));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             nlp.topMargin = Ui.dp(this, 8);

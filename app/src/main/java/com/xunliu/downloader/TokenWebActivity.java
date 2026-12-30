@@ -68,7 +68,7 @@ public class TokenWebActivity extends Activity {
         grab.setTextSize(11.5f);
         grab.setTextColor(Color.WHITE);
         grab.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        grab.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+        grab.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         grab.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

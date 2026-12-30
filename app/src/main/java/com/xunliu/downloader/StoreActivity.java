@@ -80,9 +80,9 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         miniState = findViewById(R.id.miniState);
         miniProgress = findViewById(R.id.miniProgress);
 
-        searchInput.setBackground(Ui.subtle(this, 16f));
+        searchInput.setBackground(Ui.subtle(this, Ui.R_BTN));
         findViewById(R.id.searchBtn).setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
-        miniBar.setBackground(Ui.glass(this, 22f));
+        miniBar.setBackground(Ui.glass(this, Ui.R_CARD));
         miniBar.setElevation(Ui.dp(this, 12f));
 
         repoList.setLayoutManager(new LinearLayoutManager(this));

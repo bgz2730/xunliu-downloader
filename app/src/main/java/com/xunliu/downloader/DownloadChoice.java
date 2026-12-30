@@ -43,7 +43,7 @@ class DownloadChoice {
         box.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 16);
         box.setPadding(p, Ui.dp(act, 14), p, Ui.dp(act, 10));
-        box.setBackground(Ui.cardSolid(act, 22f));
+        box.setBackground(Ui.cardSolid(act, Ui.R_CARD));
 
         TextView head = new TextView(act);
         head.setText("选择下载方式");

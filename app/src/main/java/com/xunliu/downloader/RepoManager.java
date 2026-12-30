@@ -29,7 +29,7 @@ final class RepoManager {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, 24f));
+        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 18);
         wrap.setPadding(p, Ui.dp(a, 14), p, p);
         wrap.addView(content);
@@ -69,7 +69,7 @@ final class RepoManager {
         e.setTextSize(12.5f);
         e.setTextColor(Ui.textPrimary(a));
         e.setHintTextColor(Ui.textHint(a));
-        e.setBackground(Ui.subtle(a, 14f));
+        e.setBackground(Ui.subtle(a, Ui.R_BTN));
         e.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
         if (multiline) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -87,7 +87,7 @@ final class RepoManager {
         b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(a, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            b.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(a));
             b.setBackground(Ui.chip(a, Ui.R_BTN));
@@ -458,7 +458,7 @@ final class RepoManager {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         final LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, 24f));
+        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
         int p = Ui.dp(a, 18);
         wrap.setPadding(p, Ui.dp(a, 14), p, p);
 
@@ -591,7 +591,7 @@ final class RepoManager {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackground(Ui.subtle(a, 12f));
+        r.setBackground(Ui.subtle(a, Ui.R_BTN));
         r.setPadding(Ui.dp(a, 11), Ui.dp(a, 9), Ui.dp(a, 11), Ui.dp(a, 9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(a, 6);
@@ -687,7 +687,7 @@ final class RepoManager {
         content.setText("正在读取…");
         content.setTextSize(11f);
         content.setTextColor(Ui.textSecondary(a));
-        content.setBackground(Ui.subtle(a, 12f));
+        content.setBackground(Ui.subtle(a, Ui.R_BTN));
         content.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
         content.setTextIsSelectable(true);
         ScrollView sc = new ScrollView(a);

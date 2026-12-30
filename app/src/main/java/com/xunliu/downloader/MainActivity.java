@@ -341,13 +341,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         safe("home.quickEntries", new Runnable() {
             @Override public void run() { buildQuickEntries(); }
         });
-        safe("home.searchFab", new Runnable() {
-            @Override public void run() { attachSearchFab(); }
-        });
-        // 2.30.54：AI 钮改成全局悬浮球（FloatHub 在所有页面挂），主页这颗不再单独建
-        safe("home.aiFab", new Runnable() {
-            @Override public void run() { }
-        });
         // 2.30.26：净化模式最后落一次（快捷入口 / 悬浮钮此时都已建好，收起来才干净）
         safe("home.purify", new Runnable() {
             @Override public void run() { applyPurify(); }
@@ -468,7 +461,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 row = new LinearLayout(this);
                 row.setTag("weatherRow");
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
+                // 2.30.71：顶栏整块居中，天气行跟着居中排（文字在左、动画在右的相对顺序不变）
+                row.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
 
                 // 2.30.59：文字在左、动画在右（用户要的这个顺序），文字吃掉剩余宽度、贴左
                 row.setLayoutParams(new LinearLayout.LayoutParams(
@@ -478,10 +472,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 word.setTag("weatherWord");
                 word.setTextSize(15f);
                 word.setIncludeFontPadding(false);
-                word.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                word.setGravity(Gravity.CENTER);
                 word.setTextColor(Ui.col(this, R.color.ink_brand));
                 word.getPaint().setFakeBoldText(true);
-                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -1, 1f);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -1);
                 row.addView(word, wlp);
 
                 WeatherFx mini = new WeatherFx(this);
@@ -967,81 +961,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /**
-     * 主页悬浮 AI 钮（2.30.27）：商店页右下角，压在搜索圆钮上方一格。
-     * 两种界面风格都建 —— 这是功能入口，不是装饰。
-     */
-    private void attachAiFab() {
-        if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
-        final android.view.ViewGroup root = (android.view.ViewGroup) findViewById(R.id.root);
-        if (root.findViewWithTag("homeAiFab") != null) return;
-        int side = dp(54);
-        android.widget.FrameLayout fab = new android.widget.FrameLayout(this);
-        fab.setTag("homeAiFab");
-        fab.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
-        fab.setElevation(dp(8));
-        TextView t = new TextView(this);
-        t.setText("AI");
-        t.setTextSize(15f);
-        t.setTextColor(0xFFFFFFFF);
-        t.setGravity(Gravity.CENTER);
-        t.getPaint().setFakeBoldText(true);
-        fab.addView(t, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        android.widget.FrameLayout.LayoutParams lp =
-                new android.widget.FrameLayout.LayoutParams(side, side);
-        lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.rightMargin = dp(16);
-        // 搜索圆钮在 bottomMargin = navbar+16 的位置；AI 钮站它上面，留 12dp 间隙
-        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2) + dp(58) + dp(12);
-        root.addView(fab, lp);
-        fab.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Anim.press(fab, 0.94f);
-                Track.click("MainActivity", "悬浮 AI");
-                try {
-                    AiSheet.open(MainActivity.this);
-                } catch (Throwable e) {
-                    toast("AI 面板打不开：" + e);
-                }
-            }
-        });
-        if (Prefs.purify(this)) fab.setVisibility(View.GONE);
-    }
-
     /** 右侧独立 54dp 圆形搜索按钮（悬浮在导航胶囊右边）。 */
-    private void attachSearchFab() {
-        // 液态玻璃：底部只有居中 tab 胶囊，首页顶部已经有搜索框，这个圆钮不再叠上去
-        if (Ui.isLiquid(this)) return;
-        if (!(findViewById(R.id.root) instanceof android.view.ViewGroup)) return;
-        final android.view.ViewGroup decor = (android.view.ViewGroup) findViewById(R.id.root);
-        if (decor.findViewWithTag("homeSearchFab") != null) return;
-        int side = dp(58);
-        android.widget.FrameLayout fab = new android.widget.FrameLayout(this);
-        fab.setTag("homeSearchFab");
-        fab.setBackgroundResource(R.drawable.bg_nav_circle);
-        fab.setElevation(dp(6));
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(R.drawable.ic_search);
-        ic.setColorFilter(Ui.col(this, R.color.ink_brand));
-        android.widget.FrameLayout.LayoutParams ilp = new android.widget.FrameLayout.LayoutParams(
-                dp(23), dp(23));
-        ilp.gravity = Gravity.CENTER;
-        fab.addView(ic, ilp);
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(side, side);
-        lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.rightMargin = dp(16);
-        // 与导航胶囊同一基线：并排站在右边，不再叠在胶囊上方
-        lp.bottomMargin = navigationBarHeight() + dp(14) + dp(2);
-        decor.addView(fab, lp);
-        fab.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                SearchSheet.open(MainActivity.this, "", null);
-            }
-        });
-    }
-
     /** 首屏进场：插画 / 标题 / 胶囊 / 入口卡依次浮上来，比「啪一下全出来」精致很多。 */
     private void enterAnimation() {
         View[] seq = new View[]{
@@ -2454,101 +2374,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
 
-    /** 主题选择：每套给一条真实渐变预览，选完立刻重建界面。 */
-    /**
-     * 界面风格二选一。照「主题配色」的做法：自己弹一层 dialog 列表，
-     * 不依赖已经被 dismiss 的锚点（那是上一个版本点不开的原因）。
-     */
-    private void showStylePicker() {
-        final Dialog d = new Dialog(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(this, 24f));
-        int p = dp(18);
-        box.setPadding(p, dp(16), p, dp(12));
-
-        TextView title = new TextView(this);
-        title.setText("界面风格");
-        title.setTextSize(16f);
-        title.setTextColor(Ui.textPrimary(this));
-        title.getPaint().setFakeBoldText(true);
-        box.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("只换绘制层，布局与功能不变；切换后页面会重建一次");
-        sub.setTextSize(10.5f);
-        sub.setTextColor(Ui.textTertiary(this));
-        sub.setPadding(0, dp(3), 0, dp(10));
-        box.addView(sub);
-
-        String now = Prefs.style(this);
-        String[] ids = {"aurora", "liquid"};
-        String[] names = {"极光玻璃", "液态玻璃"};
-        String[] descs = {"蓝绿极光流动底 + 半透明玻璃卡（原来的样子）",
-                "浅灰底 + 纯白大圆角卡 + 浅蓝选中的底部胶囊"};
-        int[][] swatch = {{0xFF7BE0C8, 0xFF4C8DF6}, {0xFFF2F4F7, 0xFFDDE2EA}};
-
-        for (int i = 0; i < ids.length; i++) {
-            final int index = i;
-            final String id = ids[i];
-            boolean on = id.equals(now);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(10), dp(10), dp(10));
-            row.setBackground(Ui.subtle(this, 16f));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = dp(7);
-            row.setLayoutParams(lp);
-            Anim.press(row, 0.98f);
-
-            View sw = new View(this);
-            sw.setBackground(Ui.gradient(this, 999f, swatch[i][0], swatch[i][1]));
-            row.addView(sw, new LinearLayout.LayoutParams(dp(40), dp(24)));
-
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
-            clp.leftMargin = dp(11);
-            row.addView(col, clp);
-
-            TextView nm = new TextView(this);
-            nm.setText(names[i] + (on ? " · 当前" : ""));
-            nm.setTextSize(12.5f);
-            nm.setTextColor(on ? Ui.col(this, R.color.accent) : Ui.textPrimary(this));
-            nm.getPaint().setFakeBoldText(true);
-            col.addView(nm);
-
-            TextView ds = new TextView(this);
-            ds.setText(descs[i]);
-            ds.setTextSize(9.5f);
-            ds.setTextColor(Ui.textTertiary(this));
-            ds.setPadding(0, dp(2), 0, 0);
-            col.addView(ds);
-
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    d.dismiss();
-                    if (id.equals(Prefs.style(MainActivity.this))) return;
-                    Prefs.setStyle(MainActivity.this, id);
-                    Ui.clearShapes();
-                    Tip.show(MainActivity.this, "已切到「" + names[index] + "」", true);
-                    recreate();
-                }
-            });
-            box.addView(row);
-        }
-
-        d.setContentView(box);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(40)), -2);
-        }
-        Ui.showSafe(d);
-        Anim.popIn(box);
-    }
-
     private void showThemePicker() {
         final Dialog d = new Dialog(this);
         LinearLayout box = new LinearLayout(this);
@@ -3370,10 +3195,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     /** 设置页里显示当前风格名。 */
-    private String styleName() {
-        return "liquid".equals(Prefs.style(this)) ? "液态玻璃" : "极光玻璃";
-    }
-
     private void setupNav() {
         // 导航条原本是半透明玻璃，下面的列表文字会透上来糊成一团，改成近乎不透明的卡
         // HyperGO：悬浮胶囊 #E8FFFFFF / 32dp 圆角 / 62dp 高，右侧另有独立 54dp 圆形搜索按钮
@@ -4433,17 +4254,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
 
         LinearLayout g1 = settingsGroup(body, "外观与交互");
-        // 界面风格：极光玻璃 / 液态玻璃，切换即重建页面（只换绘制层，不动布局与逻辑）
-        // 2.24.4：原来这里先 d.dismiss() 再拿 dialog 里的 body 当锚点弹 SortPop，
-        // anchor 已经脱离窗口 → 浮层跑到屏幕顶上、只剩一项能点（用户截图就是那个状态）。
-        // 改成和「主题配色」同一套：在 dialog 里直接弹一层列表再选。
-        settingsValueRow(g1, "界面风格", "极光玻璃（蓝绿流动底）/ 液态玻璃（近白灰底 + 纯白卡 + 居中胶囊导航）",
-                styleName(), "⇅", new Runnable() {
-                    @Override
-                    public void run() {
-                        showStylePicker();
-                    }
-                });
+        // 2.30.71：极光玻璃下线，风格选项随之删除，只剩液态玻璃一套底
         settingsValueRow(g1, "主题配色", null, Theme.name(this), "⇅", new Runnable() {
             @Override
             public void run() {

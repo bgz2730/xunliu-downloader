@@ -110,22 +110,19 @@ public final class Prefs {
     }
 
     /**
-     * 界面风格：aurora = 极光玻璃（默认，蓝绿流动底 + 玻璃卡）；
-     * liquid = 液态玻璃（浅灰底 + 纯白大圆角卡 + 蓝胶囊）。
-     * 只影响绘制层（背景 / 卡片 / 弹层），不动任何业务逻辑与布局层级。
+     * 界面风格：2.30.71 起只剩「液态玻璃」一档，极光玻璃下线。
+     * 老数据里存的 aurora 一次性改写成 liquid，用户升级上来就是新底，不会停在旧风格。
+     * 方法留着是因为备份恢复（ConfigIO）还在往里写，写进来也只会落成 liquid。
      */
     public static String style(Context c) {
-        // 2.30.53：默认就是液态玻璃。老数据一次性迁过来，保证装完就是这个风格，
-        // 之后用户在设置里手选哪个就记哪个，不再强制。
-        if (!sp(c).getBoolean("ui_style_53", false)) {
-            sp(c).edit().putString("ui_style", "liquid").putBoolean("ui_style_53", true).apply();
+        if (!sp(c).getBoolean("ui_style_71", false)) {
+            sp(c).edit().putString("ui_style", "liquid").putBoolean("ui_style_71", true).apply();
         }
-        String s = sp(c).getString("ui_style", "liquid");
-        return "aurora".equals(s) ? "aurora" : "liquid";
+        return "liquid";
     }
 
     public static void setStyle(Context c, String style) {
-        sp(c).edit().putString("ui_style", "liquid".equals(style) ? "liquid" : "aurora").apply();
+        sp(c).edit().putString("ui_style", "liquid").apply();
     }
 
     /**

@@ -35,13 +35,9 @@ public final class Ui {
         android.graphics.drawable.Drawable build();
     }
 
-    /** 当前是不是「液态玻璃」风格（浅灰底 + 纯白卡）。 */
+    /** 当前是不是「液态玻璃」风格（浅灰底 + 纯白卡）。2.30.71 起极光玻璃下线，恒为 true。 */
     public static boolean isLiquid(Context c) {
-        try {
-            return "liquid".equals(Prefs.style(c));
-        } catch (Throwable t) {
-            return false;
-        }
+        return true;
     }
 
     private static android.graphics.drawable.Drawable cached(Context c, String key, Builder b) {

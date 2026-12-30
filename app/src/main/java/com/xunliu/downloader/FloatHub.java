@@ -77,32 +77,7 @@ public final class FloatHub {
             });
         }
 
-        // 下载球：白玻璃 + 下载图标，角标显示正在下载的条数
-        if (decor.findViewWithTag("floatDl") == null) {
-            final FrameLayout box = new FrameLayout(act);
-            box.setTag("floatDl");
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(Ui.dp(act, 999));
-            bg.setColor(Ui.glassFill(act));
-            bg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.glassLine(act));
-            box.setBackground(bg);
-            box.setElevation(Ui.dp(act, 6));
-            ImageView ic = new ImageView(act);
-            ic.setImageResource(R.drawable.ic_download);
-            ic.setColorFilter(Ui.isDark(act) ? 0xFF8FC0FF : Ui.col(act, R.color.ink_brand));
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
-                    Ui.dp(act, 22), Ui.dp(act, 22));
-            ilp.gravity = Gravity.CENTER;
-            box.addView(ic, ilp);
-            decor.addView(box, ballLp(act, decor, "dl", 0.90f, 220f, side));
-            drag(act, decor, box, "dl", side, new Runnable() {
-                @Override
-                public void run() {
-                    // 点一次就直接进下载任务页，不用再走快捷入口
-                    act.startActivity(new Intent(act, DownloadsActivity.class));
-                }
-            });
-        }
+        // 2.30.71：右下角那颗下载圆钮下线，只留一颗 AI 球
     }
 
     /**

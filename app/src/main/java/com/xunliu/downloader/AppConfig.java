@@ -20,8 +20,8 @@ public final class AppConfig {
     public static final String BUILD_DATE = "2026-12-30";
 
     /** 版本信息写在这里，不依赖 AGP 生成的 BuildConfig（CodeAssist 等非 Gradle 环境也能编）。 */
-    public static final String VERSION_NAME = "2.30.67";
-    public static final int VERSION_CODE = 275;
+    public static final String VERSION_NAME = "2.30.68";
+    public static final int VERSION_CODE = 276;
 
     private AppConfig() {
     }

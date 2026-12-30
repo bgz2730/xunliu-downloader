@@ -285,12 +285,18 @@ public final class Ui {
      */
     // 2.28.0：页面背景按「风格 + 明暗」缓存一份。以前每次 getBackground 都 new 一个 GradientDrawable，
     // 一启动就要建七八个（窗口底、rootView、设置页、关注页…），纯浪费。
-    private static android.graphics.drawable.Drawable BG_LIQ_LIGHT, BG_LIQ_DARK, BG_AURORA;
+    private static android.graphics.drawable.Drawable BG_LIQ_LIGHT, BG_LIQ_DARK, BG_AURORA, BG_AURORA_DARK;
 
     public static android.graphics.drawable.Drawable pageBg(Context c) {
         try {
             boolean dark = isDark(c);
             if (!isLiquid(c)) {
+                // 2.30.68：分黑白两份缓存。原来只有一枚 static，切到夜间后还拿白天那张浅色图，
+                // 于是深色下白卡片浮在浅色背景上（用户说的"半黑半白"）。
+                if (dark) {
+                    if (BG_AURORA_DARK == null) BG_AURORA_DARK = c.getResources().getDrawable(R.drawable.bg_aurora_glass);
+                    return BG_AURORA_DARK;
+                }
                 if (BG_AURORA == null) BG_AURORA = c.getResources().getDrawable(R.drawable.bg_aurora_glass);
                 return BG_AURORA;
             }

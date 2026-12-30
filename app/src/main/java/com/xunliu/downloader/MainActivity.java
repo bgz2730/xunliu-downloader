@@ -599,7 +599,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (sig.equals(noticeSig) && noticeBar != null && noticeBar.getParent() == hero) return;
         if (list.isEmpty() && noticeBar == null) return;
 
-        if (noticeBar != null && noticeBar.getParent() == hero) hero.removeView(noticeBar);
+        // 2.30.68：不信单实例引用。重画前把 heroCol 里所有旧轮播卡逐个子 View 摘掉，
+        // 之前只 remove 一个引用，出错时就会并排挂两条一模一样的公告卡。
+        for (int i = hero.getChildCount() - 1; i >= 0; i--) {
+            if (hero.getChildAt(i) instanceof NoticeCarousel) hero.removeViewAt(i);
+        }
         noticeBar = null;
         noticeSig = sig;
 

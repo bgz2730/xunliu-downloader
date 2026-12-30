@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色未选标签：白 10% 底（原来 #A8FFFFFF 在深色下 = 白底白字，整排看不见） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#1AFFFFFF" />
+    <corners android:radius="999dp" />
+</shape>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.30.68 深色极光底：深底 + 两枚低透冷光斑，替代白天那套浅蓝浅绿，
+     否则夜间模式下白卡片会浮在浅色背景上（就是用户说的"半黑半白"）。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#FF121A26"
+                android:centerColor="#FF0D121A"
+                android:endColor="#FF090C12" />
+        </shape>
+    </item>
+    <item
+        android:width="320dp"
+        android:height="230dp"
+        android:gravity="top|end">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="160dp"
+                android:startColor="#3864A8FF"
+                android:endColor="#0064A8FF" />
+        </shape>
+    </item>
+    <item
+        android:width="260dp"
+        android:height="200dp"
+        android:gravity="bottom|start">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="130dp"
+                android:startColor="#2A3FD8C8"
+                android:endColor="#003FD8C8" />
+        </shape>
+    </item>
+</layer-list>

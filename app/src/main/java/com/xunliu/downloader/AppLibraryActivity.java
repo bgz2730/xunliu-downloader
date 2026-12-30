@@ -203,6 +203,15 @@ public class AppLibraryActivity extends AppCompatActivity {
             }
         });
 
+        // 2.30.64：识别库还没加载完时，列表最上面给一个转圈，别让用户以为「未识别」是最终结果
+        if (!Recognition.ready()) {
+            LoadingView lv = new LoadingView(this);
+            lv.setText("正在匹配识别库…");
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+            llp.bottomMargin = Ui.dp(this, 6);
+            list.addView(lv, llp);
+        }
+
         if (rec.isEmpty() && pend.isEmpty() && none.isEmpty()) {
             addEmpty("没有可显示的应用");
         } else {

@@ -728,19 +728,11 @@ public final class ForumSheet {
                 "知道了", null);
     }
 
+    /** 2.30.64：骨架灰块换成转圈——一块浅色块容易被当成「内容已经来了」。 */
     private static View skeleton(Activity a, int n) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < n; i++) {
-            View v = new View(a);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 64));
-            lp.bottomMargin = Ui.dp(a, 9);
-            v.setLayoutParams(lp);
-            v.setBackground(Ui.subtle(a, 16f));
-            box.addView(v);
-            if (Anim.ON) Anim.shimmer(v);
-        }
-        return box;
+        LoadingView lv = new LoadingView(a);
+        lv.setText(n > 1 ? "正在加载列表…" : "正在加载…");
+        return lv;
     }
 
     private static View note(Activity a, String text) {

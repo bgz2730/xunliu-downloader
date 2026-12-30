@@ -25,6 +25,14 @@ import java.util.Map;
  * <p>定位走 IP（ipwho.is，失败退 ipapi.co），不申请定位权限；城市名做了一张中英映射表，
  * 「Nanning」→「南宁」，不认识的保持原样（宁可见到原名，也不瞎猜）。
  *
+ * <p>2.30.64 修温度不准：根子是挂 VPN 时 IP 落在国外（休斯敦 7°C，南宁实际 20°C）。
+ * 现在的口径是「先信人、再信网络」：
+ *   1) 用户手动选过城市 → 直接用它，永不看 IP；
+ *   2) 自动模式：手机时区在中国、但 IP 国家不是 CN → 判为代理出口，丢掉这枚坐标，
+ *      退回上次记下的中国坐标；连这个都没有就用时区锚点城市（Asia/Shanghai → 上海）；
+ *   3) 其余情况照旧用 IP。
+ * 长按首页天气行即可换城市，选完永久生效。
+ *
  * <p>天气走 open-meteo：current 拿当前温度与 WMO 码，daily 拿今日最高/最低。
  * 整包结果落 SharedPreferences，30 分钟内直接读缓存，网络全挂只显示时间。
  */
@@ -32,6 +40,52 @@ public final class Sky {
 
     private static final String PREF = "sky";
     private static final long TTL = 30 * 60 * 1000L;
+
+    private static final String K_MANUAL = "manual";      // 手动选的城市（中文名），空 = 自动
+    private static final String K_CN_LAT = "cn_lat";      // 上次在境内拿到的坐标，给 VPN 兜底
+    private static final String K_CN_LON = "cn_lon";
+    private static final String K_CN_CITY = "cn_city";
+
+    /** 一个可选城市：中文名 + 坐标（open-meteo 只要经纬度，名字只用来显示）。 */
+    public static final class Spot {
+        public final String name;
+        public final double lat, lon;
+
+        Spot(String n, double la, double lo) {
+            name = n;
+            lat = la;
+            lon = lo;
+        }
+    }
+
+    /** 首页长按天气行能选的城市。顺序按常用度排，第一个给「自动」。 */
+    private static final Spot[] SPOTS = new Spot[]{
+            new Spot("南宁", 22.817, 108.366), new Spot("柳州", 24.326, 109.428),
+            new Spot("桂林", 25.274, 110.290), new Spot("北海", 21.473, 109.119),
+            new Spot("北京", 39.904, 116.407), new Spot("上海", 31.230, 121.474),
+            new Spot("广州", 23.129, 113.264), new Spot("深圳", 22.543, 114.058),
+            new Spot("杭州", 30.274, 120.155), new Spot("南京", 32.060, 118.796),
+            new Spot("成都", 30.573, 104.067), new Spot("重庆", 29.563, 106.551),
+            new Spot("武汉", 30.593, 114.306), new Spot("西安", 34.341, 108.940),
+            new Spot("天津", 39.125, 117.199), new Spot("苏州", 31.299, 120.585),
+            new Spot("长沙", 28.228, 112.939), new Spot("郑州", 34.747, 113.625),
+            new Spot("青岛", 36.067, 120.383), new Spot("大连", 38.914, 121.615),
+            new Spot("厦门", 24.480, 118.089), new Spot("福州", 26.075, 119.297),
+            new Spot("合肥", 31.820, 117.229), new Spot("济南", 36.651, 117.120),
+            new Spot("沈阳", 41.805, 123.431), new Spot("哈尔滨", 45.803, 126.535),
+            new Spot("长春", 43.817, 125.324), new Spot("昆明", 25.039, 102.712),
+            new Spot("贵阳", 26.578, 106.713), new Spot("南昌", 28.682, 115.858),
+            new Spot("石家庄", 38.042, 114.515), new Spot("太原", 37.870, 112.549),
+            new Spot("兰州", 36.061, 103.834), new Spot("西宁", 36.617, 101.778),
+            new Spot("银川", 38.487, 106.231), new Spot("乌鲁木齐", 43.826, 87.617),
+            new Spot("拉萨", 29.652, 91.172), new Spot("海口", 20.044, 110.199),
+            new Spot("三亚", 18.253, 109.512), new Spot("宁波", 29.868, 121.544),
+            new Spot("无锡", 31.491, 120.312), new Spot("佛山", 23.022, 113.122),
+            new Spot("东莞", 23.021, 113.752), new Spot("珠海", 22.271, 113.577),
+            new Spot("温州", 27.994, 120.699), new Spot("泉州", 24.874, 118.676),
+            new Spot("扬州", 32.394, 119.413), new Spot("香港", 22.319, 114.169),
+            new Spot("澳门", 22.199, 113.544), new Spot("台北", 25.033, 121.565),
+    };
 
     private static String sBig = "", sTip = "", sRange = "", sCity = "";
     private static int sCode = -1;
@@ -93,6 +147,60 @@ public final class Sky {
         return sCode;
     }
 
+    /** 可选城市名（不含「自动」）。给首页长按弹窗用。 */
+    public static String[] spotNames() {
+        String[] out = new String[SPOTS.length];
+        for (int i = 0; i < SPOTS.length; i++) out[i] = SPOTS[i].name;
+        return out;
+    }
+
+    /** 当前手动城市，空串 = 自动。 */
+    public static String manualName(Context c) {
+        String s = sp(c).getString(K_MANUAL, "");
+        return s == null ? "" : s;
+    }
+
+    /** 设/清手动城市（null 或空 = 回到自动）。顺手把缓存清掉，下一次 warm 立刻重算。 */
+    public static void setManual(Context c, String name) {
+        SharedPreferences.Editor e = sp(c).edit();
+        if (name == null || name.trim().isEmpty()) e.remove(K_MANUAL);
+        else e.putString(K_MANUAL, name.trim());
+        e.remove("at").apply();
+        sBig = "";
+        sRange = "";
+        sTip = "";
+        sCity = "";
+        sCode = -1;
+        sTemp = Integer.MIN_VALUE;
+        lastTry = 0;
+        loading = false;
+    }
+
+    private static Spot spotOf(String name) {
+        if (name == null || name.isEmpty()) return null;
+        for (Spot s : SPOTS) if (s.name.equals(name)) return s;
+        return null;
+    }
+
+    /** 手机时区在中国？挂 VPN 时 IP 会跳到国外，靠它判断「坐标可不可信」。 */
+    private static boolean cnZone() {
+        try {
+            String id = java.util.TimeZone.getDefault().getID();
+            if (id == null) return false;
+            return id.startsWith("Asia/Shanghai") || id.startsWith("Asia/Chongqing")
+                    || id.startsWith("Asia/Harbin") || id.startsWith("Asia/Urumqi")
+                    || id.startsWith("Asia/Kashgar") || id.startsWith("Asia/Hong_Kong")
+                    || id.startsWith("Asia/Macau");
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** 中国时区的锚点城市：拿不到任何境内坐标时的最后退路。 */
+    private static Spot anchor() {
+        return spotOf("上海");
+    }
+
     private static boolean fresh(Context c) {
         return System.currentTimeMillis() - sp(c).getLong("at", 0L) < TTL;
     }
@@ -115,24 +223,61 @@ public final class Sky {
             @Override
             public void run() {
                 try {
+                    Spot manual = spotOf(manualName(app));
                     double lat = Double.NaN, lon = Double.NaN;
                     String city = "";
-                    String geo = get("https://ipwho.is/?fields=success,city,latitude,longitude");
-                    if (geo != null) {
-                        JSONObject o = new JSONObject(geo);
-                        if (o.optBoolean("success", false)) {
-                            city = o.optString("city", "");
-                            lat = o.optDouble("latitude", Double.NaN);
-                            lon = o.optDouble("longitude", Double.NaN);
+
+                    if (manual != null) {
+                        // 手动选过城市：永不看 IP，这是最可靠的一条路
+                        lat = manual.lat;
+                        lon = manual.lon;
+                        city = manual.name;
+                    } else {
+                        String cc = "";
+                        String geo = get("https://ipwho.is/?fields=success,city,country_code,latitude,longitude");
+                        if (geo != null) {
+                            JSONObject o = new JSONObject(geo);
+                            if (o.optBoolean("success", false)) {
+                                city = o.optString("city", "");
+                                cc = o.optString("country_code", "");
+                                lat = o.optDouble("latitude", Double.NaN);
+                                lon = o.optDouble("longitude", Double.NaN);
+                            }
                         }
-                    }
-                    if (Double.isNaN(lat)) {
-                        String alt = get("https://ipapi.co/json/");
-                        if (alt != null) {
-                            JSONObject o = new JSONObject(alt);
-                            city = o.optString("city", city);
-                            lat = o.optDouble("latitude", Double.NaN);
-                            lon = o.optDouble("longitude", Double.NaN);
+                        if (Double.isNaN(lat)) {
+                            String alt = get("https://ipapi.co/json/");
+                            if (alt != null) {
+                                JSONObject o = new JSONObject(alt);
+                                city = o.optString("city", city);
+                                String cc2 = o.optString("country_code", "");
+                                if (!cc2.isEmpty()) cc = cc2;
+                                lat = o.optDouble("latitude", Double.NaN);
+                                lon = o.optDouble("longitude", Double.NaN);
+                            }
+                        }
+
+                        // 时区在中国、IP 却在国外 = 挂了 VPN / 代理，这枚坐标是出口 IP 的，不能拿来当本地天气
+                        boolean suspect = cnZone() && !cc.isEmpty() && !"CN".equalsIgnoreCase(cc);
+                        if (suspect) {
+                            float clat = sp(app).getFloat(K_CN_LAT, Float.NaN);
+                            float clon = sp(app).getFloat(K_CN_LON, Float.NaN);
+                            if (!Float.isNaN(clat) && !Float.isNaN(clon)) {
+                                lat = clat;
+                                lon = clon;
+                                city = sp(app).getString(K_CN_CITY, "");
+                            } else {
+                                Spot a = anchor();
+                                if (a != null) {
+                                    lat = a.lat;
+                                    lon = a.lon;
+                                    city = a.name;
+                                }
+                            }
+                        } else if ("CN".equalsIgnoreCase(cc) && !Double.isNaN(lat) && !Double.isNaN(lon)) {
+                            // 境内拿到就记下来，下次 VPN 兜底用
+                            sp(app).edit().putFloat(K_CN_LAT, (float) lat)
+                                    .putFloat(K_CN_LON, (float) lon)
+                                    .putString(K_CN_CITY, city).apply();
                         }
                     }
                     if (Double.isNaN(lat) || Double.isNaN(lon)) return;
@@ -159,7 +304,9 @@ public final class Sky {
                     }
 
                     String zh = zh(city);
-                    String big = t > -100 ? word(code) + " " + t + "°C" : "";
+                    // 温度后面带城市：挂 VPN 配错地点时一眼能看出来
+                    String big = t > -100 ? word(code) + " " + t + "°C"
+                            + (TextUtils.isEmpty(zh) ? "" : " · " + zh) : "";
                     StringBuilder r = new StringBuilder();
                     if (!TextUtils.isEmpty(zh)) r.append(zh);
                     if (tmin > -100 && tmax > -100 && tmax > tmin) {

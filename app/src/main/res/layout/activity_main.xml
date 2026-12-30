@@ -71,15 +71,6 @@
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
-                        <ImageView
-                            android:id="@+id/topRefresh"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_nav_circle"
-                            android:contentDescription="刷新"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_refresh"
-                            android:tint="@color/ink_brand" />
                     </LinearLayout>
 
                     <TextView
@@ -453,8 +444,9 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <com.xunliu.downloader.SkeletonView
+            <com.xunliu.downloader.LoadingView
                 android:id="@+id/repoSkeleton"
+                android:text="正在拉取推荐…"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:visibility="gone" />

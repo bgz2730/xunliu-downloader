@@ -239,17 +239,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ver.setVisibility(View.GONE);   // 2.18.3：目标稿把版本号放进副标题，首页不再顶一个 chip
         }
         refreshHomeSub();
-        View topRefresh = findViewById(R.id.topRefresh);
-        if (topRefresh != null) {
-            topRefresh.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Track.click("MainActivity", "顶栏刷新");
-                    refreshHomeSub();
-                    loadRecommend(true);
-                }
-            });
-        }
+        // 2.30.64：右上角那枚圆形刷新按钮按用户要求移除，刷新入口收在「检查更新」胶囊里
         View checkPill = findViewById(R.id.checkPill);
         if (checkPill != null) {
             checkPill.setOnClickListener(new View.OnClickListener() {
@@ -520,6 +510,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 word.setVisibility(TextUtils.isEmpty(big) ? View.GONE : View.VISIBLE);
             }
             row.setVisibility(TextUtils.isEmpty(big) ? View.GONE : View.VISIBLE);
+            // 2.30.64：长按天气行换城市。挂 VPN 自动定位会跑到国外，手动选一次最省事
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    pickSkyCity();
+                    return true;
+                }
+            });
         }
         // 右上角那枚 190dp 的大动画撤掉（用户在 34dp 天气行里要的就是它，屏幕上留两处会打架）
         View hero = findViewById(R.id.heroBox);
@@ -538,6 +536,36 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 refreshHomeSub();
             }
         });
+    }
+
+    /** 天气城市选择器：自动 / 手动列。选完立刻重算，并提示当前是哪种。 */
+    private void pickSkyCity() {
+        String[] names = Sky.spotNames();
+        final String cur = Sky.manualName(this);
+        String[] items = new String[names.length + 1];
+        items[0] = "自动（按网络判断）" + (cur.isEmpty() ? "（当前）" : "");
+        for (int i = 0; i < names.length; i++) {
+            items[i + 1] = names[i] + (names[i].equals(cur) ? "（当前）" : "");
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("天气城市")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            Sky.setManual(MainActivity.this, "");
+                            toast("已改回自动定位");
+                        } else {
+                            String n = Sky.spotNames()[which - 1];
+                            Sky.setManual(MainActivity.this, n);
+                            toast("天气城市改成 " + n);
+                        }
+                        refreshSky();
+                    }
+                })
+                .setMessage("挂 VPN 时自动定位会跑到国外（温度差十几度），手动选一次永久生效。")
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // ==================== 公告（2.30.60）====================

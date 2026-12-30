@@ -67,6 +67,11 @@ public final class GithubApi {
         // 用户看到的就是「登录了我的 GitHub，限流提示还在、额度还是不生效」。
         if (token != null && !token.equals(old)) {
             ApiCache.clearLimit();
+            // 2.30.83：换新令牌也把 GithubClient 里「令牌失效」的冷却清掉，否则 10 分钟内还在按匿名跑
+            try {
+                GithubClient.clearTokenDead();
+            } catch (Throwable ignored) {
+            }
         }
     }
 

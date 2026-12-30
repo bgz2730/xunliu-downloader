@@ -701,6 +701,21 @@ public final class GithubClient {
      */
     private static volatile long OFFICIAL_PAUSED_UNTIL = 0;
 
+    private static volatile long TOKEN_DEAD_AT = 0;
+
+    /** 重绑令牌后调用：把「令牌失效」的 10 分钟冷却立刻清掉。 */
+    public static void clearTokenDead() {
+        TOKEN_DEAD_AT = 0;
+    }
+
+    private static void markTokenDead() {
+        TOKEN_DEAD_AT = System.currentTimeMillis();
+    }
+
+    private static boolean tokenDead() {
+        return System.currentTimeMillis() - TOKEN_DEAD_AT < 10 * 60 * 1000L;
+    }
+
     private static void pauseOfficial(long ms) {
         long until = System.currentTimeMillis() + Math.max(60 * 1000L, ms);
         if (until > OFFICIAL_PAUSED_UNTIL) OFFICIAL_PAUSED_UNTIL = until;
@@ -773,6 +788,8 @@ public final class GithubClient {
             if (c != null && GithubApi.hasToken(c)) tk = GithubApi.token(c);
         } catch (Throwable ignored) {
         }
+        // 令牌刚被判失效：这 10 分钟里先按匿名走，别每次请求都白撞一次 401
+        if (tokenDead()) tk = "";
 
         // ② 还处在限流期：能拿旧缓存就先顶住，别继续把额度打空
         //    2.30.52：绑了令牌就不吃匿名这道闸 —— 以前匿名叫限流之后，用户填好令牌照样一路被拦，
@@ -938,7 +955,19 @@ public final class GithubClient {
     private static String fetch(String url, String token) throws Exception {
         long t0 = System.currentTimeMillis();
         try {
-            String body = fetchRaw(url, token);
+            String body;
+            try {
+                body = fetchRaw(url, token);
+            } catch (com.xunliu.downloader.log.HttpError he) {
+                // 2.30.83：令牌失效不该让搜索直接死。先匿名重发一次，成功就照常返回，
+                // 界面看不到「请重新登录」；官方匿名也打光了才交给竞速里的镜像线路。
+                if (he.httpCode == 401 && token != null && !token.trim().isEmpty()) {
+                    com.xunliu.downloader.log.Logx.net(url, 0, 401, "令牌 401，改匿名重发", 401);
+                    body = fetchRaw(url, "");
+                } else {
+                    throw he;
+                }
+            }
             com.xunliu.downloader.log.Logx.net(url, System.currentTimeMillis() - t0, 200, null);
             return body;
         } catch (Exception e) {
@@ -965,8 +994,12 @@ public final class GithubClient {
         c.setUseCaches(false);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setRequestProperty("User-Agent", "XunLiu-Android/" + AppConfig.VERSION_NAME);
-        // token 只发给官方 api.github.com，绝不发给第三方镜像
-        if (token != null && !token.trim().isEmpty() && url.contains("api.github.com/")) {
+        // token 只发给官方 api.github.com，绝不发给第三方镜像。
+        // 2.30.83 修：反代的 URL 是「前缀 + https://api.github.com/...」，原来用 contains 判断也会命中，
+        // 令牌就这么被发给了 gh-proxy —— 既是泄露，也会让反代拿着失效令牌回 401，全线一起 401，
+        // 面板就显示成「Token 失效了，请重新登录」。现在按 host 严格比对。
+        boolean officialHost = "api.github.com".equals(hostOf(url));
+        if (token != null && !token.trim().isEmpty() && officialHost) {
             c.setRequestProperty("Authorization", "Bearer " + token.trim());
         }
         int code = c.getResponseCode();
@@ -1004,7 +1037,10 @@ public final class GithubClient {
             throw new com.xunliu.downloader.log.HttpError(code,
                     "线路 " + (code == 429 ? "429" : "403") + "：" + hostOf(url));
         }
-        if (code == 401) throw new com.xunliu.downloader.log.HttpError(401, "Token 失效了，请在设置里重新登录");
+        if (code == 401) {
+            if (officialHost) markTokenDead();
+            throw new com.xunliu.downloader.log.HttpError(401, "令牌失效（官方 401）");
+        }
         if (code == 404) throw new com.xunliu.downloader.log.HttpError(404, "没找到仓库或发布");
         if (code >= 400) {
             String m = "";

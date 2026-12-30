@@ -114,6 +114,9 @@ public final class HomePanel {
         FrameLayout wrap = new FrameLayout(act);
         wrap.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // 2.30.89：关注页正常是因为它根布局自带不透明底铺到屏幕最底。
+        // 消息 / GitHub 这两页以前是透明壳，底部露出下一层，就成了那条残留黑边。
+        wrap.setBackground(Ui.pageBg(act));
 
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
@@ -470,6 +473,7 @@ public final class HomePanel {
 
         FrameLayout wrap = new FrameLayout(act);
         wrap.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        wrap.setBackground(Ui.pageBg(act));   // 2.30.89：同消息页，底部不留透明
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
         sc.setClipToPadding(false);

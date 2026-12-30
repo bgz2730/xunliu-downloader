@@ -283,7 +283,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             View fill = new View(this);
             navFill = fill;
             android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(26));
+                    -1, navigationBarHeight() + dp(40));
             flp.gravity = Gravity.BOTTOM;
             fill.setBackgroundColor(Theme.bgTop(this));
             int idx = 0;
@@ -294,6 +294,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         } catch (Throwable ignored) {
         }
 
+        // 2.30.89：root 自己铺一遍主题背景。整页以前依赖窗口那层，底部/切换瞬间露出的就是窗口层，
+        // 系统那条东西透上来就是黑边；现在 app 第一层就有底。
+        try {
+            View rootBg = findViewById(R.id.root);
+            if (rootBg != null) rootBg.setBackground(Ui.pageBg(this));
+        } catch (Throwable ignored) {
+        }
         navBar = findViewById(R.id.navBar);
 
         // 全局悬浮机器人：不在某个 tab 里，挂在最外层，切页面也不消失

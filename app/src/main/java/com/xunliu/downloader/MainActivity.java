@@ -3401,7 +3401,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.VERTICAL);
-            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), dp(2));
+            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), 0);   // 2.30.96 底部不留 padding
             head.setBackground(Ui.headBackdrop(this));
 
             int[] ids = {R.id.heroBox, R.id.searchRow, R.id.historyScroll};
@@ -3427,13 +3427,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void run() {
                         int h = head.getHeight();
-                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(8), sv.getPaddingRight(), sv.getPaddingBottom());
                     }
                 });
                 head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                     @Override
                     public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
-                        int h = v.getHeight();
+                        int h = v.getHeight() - dp(8);
                         if (h > 0 && sv.getPaddingTop() != h) {
                             sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
                         }

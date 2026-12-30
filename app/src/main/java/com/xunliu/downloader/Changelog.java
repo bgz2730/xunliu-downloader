@@ -8,7 +8,9 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                    "v2.30.95（本版）\n"
+                    "v2.30.96（本版）\n"
+                    + "· 首页整体上提贴合：吸顶带底部不占 padding，历史行下面直接压上快捷入口卡，卡片内外边距一起收紧。\n",
+                    "v2.30.95\n"
                     + "· 首页再删一排标签（Magisk / LSPosed / KernelSU / APatch / Zygisk Next…），历史搜索下面直接接快捷入口卡，整段往上收。\n",
                     "v2.30.94\n"
                     + "· 首页去掉两个小标题：历史记录行前的「历史」、快捷入口卡上面的「快捷入口」，卡片直接接在标签行下面。\n",

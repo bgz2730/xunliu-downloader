@@ -115,17 +115,19 @@
                         android:textSize="10sp"
                         android:textStyle="bold" />
 
+                    <!-- 2.30.74：照 2 号「快捷入口」卡统一 —— 满宽、glass_card 底(24dp 圆角)、蓝字，
+                         不再是贴在左边的一颗实心蓝胶囊 -->
                     <TextView
                         android:id="@+id/checkPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="46dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
                         android:layout_marginTop="20dp"
-                        android:background="@drawable/bg_btn_pill"
+                        android:background="@drawable/bg_glass_card"
                         android:gravity="center"
-                        android:paddingStart="30dp"
-                        android:paddingEnd="30dp"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
                         android:text="检查更新"
-                        android:textColor="#FFFFFFFF"
+                        android:textColor="@color/accent"
                         android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>

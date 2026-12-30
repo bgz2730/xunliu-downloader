@@ -276,14 +276,14 @@ public final class Ui {
 
     /** 悬浮导航胶囊底（#E8FFFFFF，32dp 圆角）。 */
     public static Drawable navCapsule(final Context c) {
-        return cached(c, "navcap" + (isDark(c) ? "d" : "l"), new Builder() {
+        return cached(c, "navcap24" + (isDark(c) ? "d" : "l"), new Builder() {   // 2.30.74 半径变了，key 跟着换，否则内存缓存还是 30dp 那张
             @Override
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 if (isLiquid(c)) {
-                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边
-                    g.setCornerRadius(dp(c, 30f));
+                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边（2.30.74 圆角收到卡片档 R_CARD，与快捷入口卡同一套）
+                    g.setCornerRadius(dp(c, R_CARD));
                     g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
                     g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);
                     return g;

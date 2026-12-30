@@ -3278,6 +3278,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         findViewById(R.id.navSettings).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                closeSettingsIfOpen();
                 Anim.bounce(findViewById(R.id.navSettingsIcon));
                 showSettings();
             }
@@ -3286,8 +3287,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private HomePanel panel;
 
-    /** 设置整页（Dialog 窗口），开着的时候底栏点击要先把这一页收掉。 */
-    private Dialog settingsDialog;
 
     /**
      * 净化模式落地（2.30.26）。
@@ -3529,13 +3528,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /** 设置页开着时点底栏，先把那一页收掉，再走正常的切换。 */
-    private void closeSettingsIfOpen() {
-        if (settingsDialog != null && settingsDialog.isShowing()) {
-            settingsDialog.dismiss();
-        }
-    }
-
     private void openPanel(int which) {
         closeSettingsIfOpen();
         if (panel == null) {
@@ -3662,6 +3654,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     @Override
     public void onBackPressed() {
+        if (settingsOpen()) {
+            closeSettings();
+            setNavTab(HomePanel.TAB_STORE);
+            return;
+        }
         if (panel != null && (panel.isOpen() || panel.isShowing())) {
             panel.forceClose();
             setNavTab(HomePanel.TAB_STORE);
@@ -4373,107 +4370,95 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    private void showSettings() {
-        final Dialog d = sheet(R.layout.dialog_settings);
-        settingsDialog = d;
-        // 目标稿的「设置」是一整页（大标题 + 分组卡 + 极光底），不是从底部升起的抽屉：
-        // 窗口直接铺满、去掉 dim 和圆角，内容还是同一份 buildSettings，开关逻辑一行没动。
-        d.setCanceledOnTouchOutside(false);
-        final View card = d.findViewById(R.id.card);
-        final View settingsScroll = d.findViewById(R.id.settingsScroll);
-        if (settingsScroll != null) {
-            settingsScroll.setBackground(Ui.pageBg(this));
-            Ui.clipRound(settingsScroll, 0f);
+    /** 设置页当前是 Activity 内的整页 View（不再是 Dialog）—— 这样下方悬浮切换栏照样可点。 */
+    private View settingsPage;
+
+    private boolean settingsOpen() {
+        return settingsPage != null && settingsPage.getVisibility() == View.VISIBLE;
+    }
+
+    private void closeSettingsIfOpen() {
+        if (settingsOpen()) closeSettings();
+    }
+
+    private void closeSettings() {
+        final View page = settingsPage;
+        if (page == null) return;
+        settingsPage = null;
+        paintSettingsTab(false);
+        navSel = -1;
+        page.animate().cancel();
+        page.animate().translationY(page.getHeight() > 0 ? page.getHeight() : dp(760))
+                .setDuration(Motion.D_EXIT)
+                .setInterpolator(Motion.EASE_STANDARD)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (page.getParent() instanceof ViewGroup) ((ViewGroup) page.getParent()).removeView(page);
+                    }
+                }).start();
+        if (stickyHead != null && !(panel != null && panel.isOpen())) stickyHead.setVisibility(View.VISIBLE);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            content.setVisibility(View.VISIBLE);
         }
+    }
+
+    /**
+     * 设置整页（2.30.108）。
+     *
+     * 以前是铺满的 Dialog：窗口外的触摸被 Dialog 吞掉，下方那条切换胶囊看得见点不动；
+     * 而且内容被窗口边缘裁住，最后一项半截。
+     * 现在挂到 root 里当普通一页，从底下上来，navBar 压到最上层，底下照样能换页；
+     * 内容铺满全屏，底部留出胶囊高度，最后一项能完整滚出来。
+     */
+    private void showSettings() {
+        if (settingsOpen()) return;
+        final android.widget.FrameLayout rootView = (android.widget.FrameLayout) findViewById(R.id.root);
+        if (rootView == null) return;
+        if (panel != null && panel.isOpen()) panel.close();
+        final View page = getLayoutInflater().inflate(R.layout.dialog_settings, rootView, false);
+        settingsPage = page;
+        page.setBackground(Ui.pageBg(this));
+        if (page instanceof android.widget.ScrollView) {
+            ((android.widget.ScrollView) page).setClipToPadding(false);
+        }
+        View card = page.findViewById(R.id.card);
         if (card != null) {
             card.setBackground(null);
-            card.setClipToOutline(false);
-            // 2.30.107：设置页下方和别的页一样留着切换栏，内容不再需要 130dp 余量，
-            // 只补一点收尾间距。
+            // 底部 130dp + 导航栏：和别的页一样给悬浮胶囊让位，最后一项滚得出来
             card.setPadding(dp(20), statusBarHeight() + dp(14), dp(20),
-                    dp(24) + navigationBarHeight());
+                    dp(130) + navigationBarHeight());
         }
-        try {
-            Window w = d.getWindow();
-            if (w != null) {
-                w.setDimAmount(0f);
-                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-                WindowManager.LayoutParams p = w.getAttributes();
-                p.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                // 2.30.107：整页但不到底 —— 高度扣掉底栏那一截，设置页下方照样是
-                // 一样的那条悬浮切换胶囊，跟关注/消息/GitHub 一个观感，也能直接点着换页。
-                p.height = Math.max(dp(360), screenHeight() - navReserve());
-                p.dimAmount = 0f;
-                p.gravity = Gravity.TOP;
-                p.y = 0;
-                w.setAttributes(p);
-            }
-        } catch (Throwable ignored) {
-        }
-
-        // 切页表现：首页 + 吸顶带先退场，设置从右侧推进来
-        if (panel != null && panel.isOpen()) panel.close();
-        if (content != null) Motion.hideQuiet(content, Motion.D_TAB);
-        if (stickyHead != null) stickyHead.setVisibility(View.GONE);
-        paintSettingsTab(true);
-        try {
-            Window w = d.getWindow();
-            if (w != null) w.setWindowAnimations(R.style.PageSlide);
-        } catch (Throwable ignored) {
-        }
-        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+        rootView.addView(page, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (navBar != null) rootView.bringChildToFront(navBar);
+        final TextView sub = (TextView) page.findViewById(R.id.settingsSub);
+        if (sub != null) sub.setText("开关都即时生效，清不掉的都收在子页里");
+        LinearLayout body = (LinearLayout) page.findViewById(R.id.settingsBody);
+        buildSettings(body, new Runnable() {
             @Override
-            public void onDismiss(android.content.DialogInterface di) {
-                if (settingsDialog == d) settingsDialog = null;
-                paintSettingsTab(false);
-                navSel = -1;
-                if (panel != null && panel.isOpen()) return;
-                if (content != null) {
-                    // 2.30.104：设置页收回不再淡入。淡入必然经过 alpha 中间值，
-                    // 那一两帧透出的是窗口底色，看着就是「流白」。
-                    content.animate().cancel();
-                    content.setAlpha(1f);
-                    content.setScaleX(1f);
-                    content.setScaleY(1f);
-                    content.setVisibility(View.VISIBLE);
-                }
-                setNavTab(HomePanel.TAB_STORE);   // 顺手把吸顶带恢复出来
+            public void run() {
+                closeSettingsIfOpen();
             }
         });
-
-        final TextView sub = d.findViewById(R.id.settingsSub);
-        if (sub != null) {
-            sub.setText("开关都即时生效，清不掉的都收在子页里");
-        }
-        LinearLayout body = d.findViewById(R.id.settingsBody);
-        buildSettings(body, d);
-        Ui.showSafe(d);
-
-        // Sheet.style 会把内部 ScrollView 限高到屏幕 84%（抽屉模式的封顶）；
-        // 这里是整页，限高会留下一条空白，所以显示后重新拉满，并摘掉抽屉的拖拽小把手。
-        if (card instanceof LinearLayout) {
-            View grab = ((LinearLayout) card).getChildAt(0);
-            if (grab != null && "grabber".equals(grab.getTag())) ((LinearLayout) card).removeView(grab);
-        }
-        if (settingsScroll != null) {
-            settingsScroll.post(new Runnable() {
-                @Override
-                public void run() {
-                    ViewGroup.LayoutParams lp = settingsScroll.getLayoutParams();
-                    if (lp != null) {
-                        lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                        settingsScroll.setLayoutParams(lp);
-                    }
-                }
-            });
-        }
+        paintSettingsTab(true);
+        // 从底下上来：整页位移进场，不用 alpha（pageBg 是三层叠加，淡入中间帧会偏暗）
+        page.setTranslationY(rootView.getHeight() > 0 ? rootView.getHeight() : dp(760));
+        page.animate().translationY(0f)
+                .setDuration(Motion.D_TAB)
+                .setInterpolator(Motion.EASE_STANDARD)
+                .start();
     }
 
     /**
      * 组装 6 组。d 用来关弹窗（跳子页前先关），body 是唯一的插入点。
      * 高级模式开关就在「日志与诊断」组里，切换后原地重建（不关弹窗）。
      */
-    private void buildSettings(final LinearLayout body, final Dialog d) {
+    private void buildSettings(final LinearLayout body, final Runnable close) {
         body.removeAllViews();
 
         // ---------------------------------------------------------- 1 外观与交互
@@ -4490,7 +4475,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         body.post(new Runnable() {
                             @Override
                             public void run() {
-                                buildSettings(body, d);
+                                buildSettings(body, close);
                             }
                         });
                     }
@@ -4502,7 +4487,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         settingsValueRow(g1, "主题配色", null, Theme.name(this), "⇅", new Runnable() {
             @Override
             public void run() {
-                d.dismiss();
+                close.run();
                 showThemePicker();
             }
         });
@@ -4517,7 +4502,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         boolean dark = "深色".equals(value);
                         Prefs.setDark(MainActivity.this, dark);
                         Ui.bars(MainActivity.this, dark);
-                        d.dismiss();
+                        close.run();
                         recreate();
                     }
                 });
@@ -4668,7 +4653,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new Runnable() {
                     @Override
                     public void run() {
-                        d.dismiss();
+                        close.run();
                         showDownloadsPage();
                     }
                 });
@@ -4760,7 +4745,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         settingsLink(g4, "保存目录", null, "Download", new Runnable() {
             @Override
             public void run() {
-                d.dismiss();
+                close.run();
                 showStoragePage();
             }
         });
@@ -4769,7 +4754,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new Runnable() {
                     @Override
                     public void run() {
-                        d.dismiss();
+                        close.run();
                         confirmWipeDownload();
                     }
                 });
@@ -4779,7 +4764,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         settingsLink(g5, "系统日志", null, null, new Runnable() {
             @Override
             public void run() {
-                d.dismiss();
+                close.run();
                 startActivity(new Intent(MainActivity.this, LogActivity.class));
             }
         });
@@ -4802,7 +4787,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             settingsLink(g6, "关于软件", "介绍 · 本版更新 · 开源许可 · 签名与通道", null, new Runnable() {
                 @Override
                 public void run() {
-                    d.dismiss();
+                    close.run();
                     startActivity(new Intent(MainActivity.this, AboutActivity.class));
                 }
             });
@@ -4826,7 +4811,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     body.post(new Runnable() {
                         @Override
                         public void run() {
-                            buildSettings(body, d);
+                            buildSettings(body, close);
                         }
                     });
                     toast(on ? "高级模式已开启" : "高级模式已关闭");
@@ -4842,7 +4827,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         settingsLink(g6, "关于软件", "介绍 · 本版更新 · 开源许可 · 签名与通道", null, new Runnable() {
             @Override
             public void run() {
-                d.dismiss();
+                close.run();
                 startActivity(new Intent(MainActivity.this, AboutActivity.class));
             }
         });

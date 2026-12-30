@@ -345,7 +345,10 @@ public final class RepoSheet {
         final LayoutInflater inf = LayoutInflater.from(act);
         // 每行都 new 一个 GradientDrawable 也是一笔开销：外观完全一样，做一个共享给所有行
         final android.graphics.drawable.Drawable linkBg = Ui.chip(act, Ui.R_BTN);   // 版本行右侧「链接」胶囊底
-        final android.graphics.drawable.Drawable assetBg = Ui.subtle(act, Ui.R_BTN); // 资产行圆角底
+        // 2.30.114：资产行底不再全局共享同一个 Drawable 实例。
+        // 共享的 Drawable 只有一个 mBounds 和一个 Callback，几十行叠着用会互相踩，
+        // 视觉上就是那一大片连在一起、边缘发糊的圆斑。这里每行自己 new 一个。
+        final float assetRadius = Ui.R_CARD - 8f;   // 16dp：小卡片，不再是一排胖胶囊
 
         // ---------- 头部：图标 + 名称
         View iconBox = d.findViewById(R.id.iconBox);
@@ -930,7 +933,7 @@ public final class RepoSheet {
                     body.addView(groupTitle);
                 }
                 View row = assetRow(act);
-                row.setBackground(assetBg);
+                row.setBackground(Ui.subtle(act, assetRadius));
                 TextView name = row.findViewById(R.id.assetName);
                 TextView am = row.findViewById(R.id.assetMeta);
                 TextView go = row.findViewById(R.id.assetGo);
@@ -1205,7 +1208,7 @@ public final class RepoSheet {
         row.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 10), Ui.dp(act, 10));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = Ui.dp(act, 7);
+        rlp.bottomMargin = Ui.dp(act, 5);
         row.setLayoutParams(rlp);
 
         LinearLayout left = new LinearLayout(act);

@@ -162,6 +162,15 @@ public final class Ui {
                 w.setNavigationBarContrastEnforced(false);
                 w.setStatusBarContrastEnforced(false);
             }
+            // 2.30.87：导航栏涂成页面底部色。MIUI/HyperOS 会忽略 contrastEnforced=false，
+            // 仍然在透明导航栏后面压一层黑；直接把窗口导航栏色设成 Theme.bgBottom，
+            // 系统再怎么叠也是同一色系，那条黑边就没了（Android 15 上这个调用本身就是 no-op）。
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                w.setNavigationBarColor(Theme.bgBottom(a));
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                w.setNavigationBarDividerColor(0x00000000);
+            }
         } catch (Throwable ignored) {
         }
         try {

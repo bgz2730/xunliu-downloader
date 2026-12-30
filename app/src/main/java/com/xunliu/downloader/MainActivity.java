@@ -275,6 +275,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setPadding(dp(padH), 0, dp(padH), dp(150));
         }
         setupStickyHead(padH);
+        // 2.30.87：屏幕最底部垫一层「页面底部色」。手势条那块系统会压半透明 scrim，
+        // 垫一层同色底之后即使被压暗也是一个色系，不再是一条纯黑的边。
+        try {
+            android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
+            View navFill = new View(this);
+            android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
+                    -1, navigationBarHeight() + dp(14));
+            flp.gravity = Gravity.BOTTOM;
+            navFill.setBackgroundColor(Theme.bgBottom(this));
+            rootF.addView(navFill, 0, flp);
+        } catch (Throwable ignored) {
+        }
 
         navBar = findViewById(R.id.navBar);
 
@@ -3198,12 +3210,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // HyperGO：悬浮胶囊 #E8FFFFFF / 32dp 圆角 / 62dp 高，右侧另有独立 54dp 圆形搜索按钮
         navBar.setBackground(Ui.navCapsule(this));
         navBar.setElevation(dp(10));
+        // 2.30.87：底栏不再往下投黑影 —— 深色主题下那圈阴影落在屏幕最底下，看着就是一条黑边
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            navBar.setOutlineSpotShadowColor(0x00000000);
+            navBar.setOutlineAmbientShadowColor(0x00000000);
+        }
         // 2.30.81 融合边角：裁到背景轮廓，选中块的直角会被胶囊圆角切掉，边角跟胶囊长成一片
         navBar.setClipToOutline(true);
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
         boolean liq = Ui.isLiquid(this);
-        lp.bottomMargin = navigationBarHeight() + dp(liq ? 12 : 14);
+        lp.bottomMargin = navigationBarHeight() + dp(liq ? 8 : 14);
         if (liq) {
             // 2.30.78 照参考稿的长度：不铺满整屏，居中悬浮，胶囊宽度约 2/3 屏宽。
             // 参考稿 4 格 / 411dp 屏 / 占 67% → 每格 69dp；这里 5 格取 56dp，总宽 296dp ≈ 72%，长度观感一致。

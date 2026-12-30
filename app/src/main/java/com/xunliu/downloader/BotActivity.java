@@ -43,6 +43,7 @@ public class BotActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.activity_bot);
+        Ui.bars(this, Prefs.dark(this));   // 2.30.87：系统栏同色，底部不再有黑条
         Backdrop.install(this);
         msgList = findViewById(R.id.msgList);
         scroll = findViewById(R.id.scroll);

@@ -138,9 +138,14 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- 2.30.115：整块「全部版本 / 全部展开 / 概览 + 版本列表」按用户要求移除。
+         结构先留着（id 还在），只是 gone，不占高度、不渲染；真删 xml 节点要连带
+         拆掉 RepoSheet 里几十处 findViewById 与逐帧补行逻辑，风险没必要。 -->
     <LinearLayout
+        android:id="@+id/verZone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:visibility="gone"
         android:layout_marginTop="14dp"
         android:layout_marginBottom="8dp"
         android:gravity="center_vertical"
@@ -175,6 +180,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:maxHeight="430dp"
+        android:visibility="gone"
         android:scrollbars="none">
 
         <LinearLayout

@@ -717,12 +717,14 @@ public final class RepoSheet {
             }
         });
         // ---------- 版本列表
+        // 2.30.115：用户要求把版本卡片整块移除，这里一个总闸。false = 不建行、不挂「概览」、不撑高度。
+        final boolean VER_ZONE = false;
         final TextView verLabel = d.findViewById(R.id.verLabel);
         verLabel.setText("全部版本（" + rels.size() + "）");
         // 标题行右侧挂一个「概览」：站内直接看这个仓库的项目主页（不用跳外部浏览器）。
         // 两个平台都有：Gitee 用电脑版 UA（手机 UA 下仓库页会被折叠成一条，文件/下载ZIP 都看不到），
         // GitHub 用普通 UA（它的移动版页面本来就是完整的）。
-        if (verLabel.getParent() instanceof LinearLayout) {
+        if (VER_ZONE && verLabel.getParent() instanceof LinearLayout) {
             LinearLayout vbar = (LinearLayout) verLabel.getParent();
             TextView gv = new TextView(act);
             gv.setText("概览");
@@ -750,10 +752,12 @@ public final class RepoSheet {
 
         // 版本列表给足高度，展开历史版本时不用在很窄的框里挤
         final ScrollView scroll = d.findViewById(R.id.scroll);
-        int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        ViewGroup.LayoutParams slp = scroll.getLayoutParams();
-        slp.height = Math.round(screenH * 0.52f);
-        scroll.setLayoutParams(slp);
+        if (VER_ZONE) {
+            int screenH = act.getResources().getDisplayMetrics().heightPixels;
+            ViewGroup.LayoutParams slp = scroll.getLayoutParams();
+            slp.height = Math.round(screenH * 0.52f);
+            scroll.setLayoutParams(slp);
+        }
 
         final TextView expandAll = d.findViewById(R.id.expandAll);
         final LinearLayout list = d.findViewById(R.id.list);
@@ -802,6 +806,7 @@ public final class RepoSheet {
         fill[0] = new Runnable() {
             @Override
             public void run() {
+                if (!VER_ZONE) { finish.run(); return; }   // 版本区已移除：一行都不建，直接收尾
                 int builtThisFrame = 0;
                 while (cursor[0] < rels.size() && builtThisFrame < perFrame[0]) {
             final int i = cursor[0]++;

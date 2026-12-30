@@ -282,10 +282,15 @@ public final class Ui {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 if (isLiquid(c)) {
-                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边（2.30.74 圆角收到卡片档 R_CARD，与快捷入口卡同一套）
-                    g.setCornerRadius(dp(c, 28f));   // 2.30.80 全圆胶囊（高 56 → 半径 28），尺寸照 GitApps
-                    g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
-                    g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);
+                    // 2.30.81 玻璃：改成上下渐变 + 半透明，底下的列表内容能隐约透上来（原来纯 opaque 白没有玻璃感）
+                    g.setCornerRadius(dp(c, 28f));   // 高 56 → 半径 28，全圆
+                    g.setColors(isDark(c)
+                            ? new int[]{0xF21F242C, 0xDF161A21}
+                            : new int[]{0xF7FFFFFF, 0xE3FFFFFF});
+                    g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+                    g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                    // 顶边一条更亮的线 = 玻璃的高光，底边收暗一点，像一块有厚度的玻璃
+                    g.setStroke(dp(c, 1f), isDark(c) ? 0x3DFFFFFF : 0x8AFFFFFF);
                     return g;
                 }
                 g.setColor(isDark(c) ? 0xE81B2027 : 0xE8FFFFFF);
@@ -562,9 +567,9 @@ public final class Ui {
         // 2.30.79 从 GitApps 1.6.3.0 抄回来：选中块就是整格，高度=胶囊高，圆角=半高，
         // 所以两端自然是半圆，中间直边 —— 不再往外缩一圈。
         GradientDrawable body = new GradientDrawable();
-        body.setCornerRadius(dp(c, 28));   // = navBar 56dp 的半高（2.30.80 栏加高）
-        body.setColor(isDark(c) ? withAlpha(accent, 0x33)
-                : 0xFFDCEBFF);            // 参考稿中实测的浅蓝，比 E9F1FF 更饱和一点
+        body.setCornerRadius(dp(c, 28));   // 与胶囊同半径 = 高的一半，两端半圆正好贴住外轮廓
+        // 2.30.81 融合：选中块也用半透明，透出玻璃底与后面的内容，跟胶囊融成一体
+        body.setColor(isDark(c) ? withAlpha(accent, 0x3D) : withAlpha(accent, 0x26));
         return body;
     }
 

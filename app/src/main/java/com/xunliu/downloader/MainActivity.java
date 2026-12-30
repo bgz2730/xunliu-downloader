@@ -3206,7 +3206,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 导航条原本是半透明玻璃，下面的列表文字会透上来糊成一团，改成近乎不透明的卡
         // HyperGO：悬浮胶囊 #E8FFFFFF / 32dp 圆角 / 62dp 高，右侧另有独立 54dp 圆形搜索按钮
         navBar.setBackground(Ui.navCapsule(this));
-        navBar.setElevation(dp(6));
+        navBar.setElevation(dp(10));
+        // 2.30.81 融合边角：裁到背景轮廓，选中块的直角会被胶囊圆角切掉，边角跟胶囊长成一片
+        navBar.setClipToOutline(true);
         // navBar 的父容器是 FrameLayout，必须用通用的 MarginLayoutParams，强转 LinearLayout.LayoutParams 会崩
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
         boolean liq = Ui.isLiquid(this);

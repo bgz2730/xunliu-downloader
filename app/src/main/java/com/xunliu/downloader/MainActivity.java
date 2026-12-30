@@ -3423,13 +3423,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void run() {
                         int h = head.getHeight();
-                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(16), sv.getPaddingRight(), sv.getPaddingBottom());
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(24), sv.getPaddingRight(), sv.getPaddingBottom());
                     }
                 });
                 head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                     @Override
                     public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
-                        int h = v.getHeight() - dp(16);
+                        int h = v.getHeight() - dp(24);
                         if (h > 0 && sv.getPaddingTop() != h) {
                             sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
                         }

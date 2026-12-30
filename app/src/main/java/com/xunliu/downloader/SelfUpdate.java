@@ -105,6 +105,11 @@ public final class SelfUpdate {
 
     /** 自动检查开关（默认开）。关掉只在用户点「检查更新」时联网。 */
     public static boolean autoOn(Context c) {
+        // 2.30.53：设置里不再有这个开关，自动检查恒开。老版本关过的一次性迁回来，
+        // 否则删了开关用户就永远等不到自动提醒。
+        if (!sp(c).getBoolean("auto_forced", false)) {
+            sp(c).edit().putBoolean("auto", true).putBoolean("auto_forced", true).apply();
+        }
         return sp(c).getBoolean("auto", true);
     }
 
@@ -191,8 +196,8 @@ public final class SelfUpdate {
         if (checking || showing) return;            // 正在查 / 正在弹：不叠窗
         // ① 手里已经有「有新版本」的结论：直接重弹，不受网络冷却限制。
         //    这就是「关掉弹窗 → 切后台 → 再回来仍然弹」的那条路（只要用户没勾忽略）。
-        if (pending != null && UpdateChecker.isNewer(pending)
-                && (pending.force || !ignored(act, pending))) {
+        // 2.30.53：强制更新口径 —— 只要有更新就弹，用户以前勾过的「忽略本次更新」不再有效
+        if (pending != null && UpdateChecker.isNewer(pending)) {
             show(act, pending);
             return;
         }
@@ -306,7 +311,9 @@ public final class SelfUpdate {
         }
         if (!resumed(act) || showing) return;
         showing = true;
-        final boolean force = info.force;      // 强制更新：不可关、无稍后、无忽略
+        // 2.30.53：一律强制 —— 用户要求「更新弹窗必须强制更新」，不再有「稍后 / 忽略本次更新」，
+        // 也不看 Release 里有没有 force 标记。弹窗不可关、无忽略框、只有一条更新路。
+        final boolean force = true;
         final Dialog d = new Dialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCancelable(!force);
@@ -336,14 +343,14 @@ public final class SelfUpdate {
         card.setElevation(Ui.dp(act, 8));
 
         TextView title = new TextView(act);
-        title.setText((force ? "必须更新 " : "发现新版本 ") + Ver.pretty(info.versionName));
+        title.setText("必须更新 " + Ver.pretty(info.versionName));
         title.setTextSize(19f);
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
         card.addView(title);
 
         TextView sub = new TextView(act);
-        sub.setTextSize(12.5f);
+        sub.setTextSize(11.5f);
         sub.setTextColor(Ui.textTertiary(act));
         sub.setPadding(0, Ui.dp(act, 8), 0, 0);
         StringBuilder sb = new StringBuilder();
@@ -388,10 +395,10 @@ public final class SelfUpdate {
 
             TextView body = new TextView(act);
             body.setText(note);
-            body.setTextSize(12f);
+            body.setTextSize(11.5f);
             body.setTextColor(Ui.textSecondary(act));
             body.setLineSpacing(Ui.dp(act, 4), 1.06f);
-            body.setMaxLines(12);
+            body.setMaxLines(9);
             body.setEllipsize(TextUtils.TruncateAt.END);
             body.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
             quote.addView(body, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -443,9 +450,8 @@ public final class SelfUpdate {
         }
 
         final TextView go = new TextView(act);
-        go.setText(force ? "立即更新（必须先装这个版本）"
-                : (info.url == null || info.url.isEmpty() ? "去 Release 页下载" : "立即更新"));
-        go.setTextSize(13.5f);
+        go.setText("立即更新");
+        go.setTextSize(13f);
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
         go.getPaint().setFakeBoldText(true);
@@ -511,9 +517,12 @@ public final class SelfUpdate {
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.dimAmount = 0.45f;
-            lp.gravity = Gravity.BOTTOM;
-            int margin = Ui.dp(act, 14);
-            lp.width = act.getResources().getDisplayMetrics().widthPixels - margin * 2;
+            // 2.30.53：从底部浮起改成屏幕正中一张小卡（用户要「卡片形式弹在屏幕中间，小一点」）
+            lp.gravity = Gravity.CENTER;
+            int screen = act.getResources().getDisplayMetrics().widthPixels;
+            int side = Math.min(Ui.dp(act, 340), screen - Ui.dp(act, 72));
+            // 窄屏兜底：260dp 的底线也不能超过屏宽，否则卡片会被裁掉右边
+            lp.width = Math.min(screen - Ui.dp(act, 24), Math.max(Ui.dp(act, 260), side));
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             w.setAttributes(lp);
         }

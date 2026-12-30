@@ -144,32 +144,10 @@ public class AboutActivity extends AppCompatActivity {
         return v == null || v.trim().isEmpty() ? fallback : v.trim();
     }
 
-    /** 链接卡：仓库 / 反馈 / 建议 / 设备信息全量。行高与设置页一致。 */
+    /** 链接卡：设备信息全量。行高与设置页一致。 */
     private void buildLinksCard() {
         LinearLayout card = findViewById(R.id.linksCard);
         if (card == null) return;
-        final String repo = AppConfig.SELF_REPO;
-        aboutRow(card, "GitHub 仓库", "查看源码、版本和进展，欢迎点个 Star", null, true,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        openUrl("https://github.com/" + repo);
-                    }
-                });
-        aboutRow(card, "反馈问题", "把遇到的情况、系统日志贴到 issue 里", null, true,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        openUrl("https://github.com/" + repo + "/issues/new");
-                    }
-                });
-        aboutRow(card, "提建议", "想要的功能，先记下来，作者排期时能看到", null, true,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        openUrl("https://github.com/" + repo + "/issues/new?labels=enhancement");
-                    }
-                });
         aboutRow(card, "设备信息 · 全量", "内核、分区、SELinux 等本机参数", null, true,
                 new Runnable() {
                     @Override

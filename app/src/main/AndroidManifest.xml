@@ -146,14 +146,6 @@
             android:theme="@style/AppTheme.Page" />
 
         <activity
-            android:name=".UploadActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:exported="false"
-            android:parentActivityName=".MainActivity"
-            android:windowSoftInputMode="adjustResize" 
-            android:theme="@style/AppTheme.Page" />
-
-        <activity
             android:name=".DownloadsActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"

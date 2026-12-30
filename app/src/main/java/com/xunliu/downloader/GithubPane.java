@@ -135,23 +135,13 @@ final class GithubPane {
         swlp.leftMargin = Ui.dp(act, 8);
         row.addView(sw, swlp);
 
-        // 已登录：上传源码（主）+ 刷新（次），等宽两枚 40dp 胶囊
+        // 2.30.52：上传源码入口下线，这行只剩「刷新」一枚，占满整行
         LinearLayout mainRow = new LinearLayout(act);
         this.mainRow = mainRow;
         mainRow.setOrientation(LinearLayout.HORIZONTAL);
         mainRow.setPadding(0, Ui.dp(act, 12), 0, 0);
         acc.addView(mainRow);
-        TextView up = pill("上传源码", true, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                act.startActivity(new Intent(act, UploadActivity.class));
-            }
-        });
-        mainRow.addView(up, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
-        View mgap = new View(act);
-        mgap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 10), 1));
-        mainRow.addView(mgap);
-        TextView re = pill("刷新", false, new View.OnClickListener() {
+        TextView re = pill("刷新", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 refreshNow();

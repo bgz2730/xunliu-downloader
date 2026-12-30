@@ -611,30 +611,47 @@ public final class FollowPage {
             if (autoAsked.contains(la.full) || autoLatest.containsKey(la.full)) continue;
             todo.add(la.full);
             autoAsked.add(la.full);
-            if (todo.size() >= 12) break;
+            if (todo.size() >= 30) break;      // 并发 3 之后一次能推更多，30 条也就 3-4 轮
         }
         if (todo.isEmpty()) return;
         autoPolling = true;
-        stepAuto(todo, 0);
+        // 3 条并发：串行 12 条要 4 秒以上，用户就是在这段里看不到「可更新」
+        final int[] cursor = {0};
+        final int[] inflight = {0};
+        for (int k = 0; k < 3 && !todo.isEmpty(); k++) {
+            inflight[0]++;
+            stepAuto(todo, cursor, inflight);
+        }
     }
 
-    private void stepAuto(final List<String> todo, final int i) {
-        if (i >= todo.size()) {
-            autoPolling = false;
-            rebuild();
-            return;
+    /** 并发泵：发一条、回一条、补一条，全部发完并且都回来才重建一次。 */
+    private void stepAuto(final List<String> todo, final int[] cursor, final int[] inflight) {
+        final String full;
+        synchronized (cursor) {
+            if (cursor[0] >= todo.size()) {
+                inflight[0]--;
+                if (inflight[0] <= 0) {
+                    autoPolling = false;
+                    rebuild();
+                }
+                return;
+            }
+            full = todo.get(cursor[0]++);
         }
-        final String full = todo.get(i);
         GithubClient.release(Repo.of(full, ""), new GithubClient.Callback<Release>() {
             @Override
             public void onResult(Release data, String error) {
-                if (data != null && !TextUtils.isEmpty(data.tag)) autoLatest.put(full, data.tag);
+                if (data != null && !TextUtils.isEmpty(data.tag)) {
+                    synchronized (autoLatest) {
+                        autoLatest.put(full, data.tag);
+                    }
+                }
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        stepAuto(todo, i + 1);
+                        stepAuto(todo, cursor, inflight);
                     }
-                }, 320);
+                }, 120);
             }
         });
     }
@@ -816,7 +833,10 @@ public final class FollowPage {
             if (it == null || TextUtils.isEmpty(it.full)) continue;
             if (covered.contains(it.full.toLowerCase(java.util.Locale.US))) continue;
             Detect.Result dr = Detect.of(act, it.repo(), it, it.remote());
-            boolean installed = dr.exists() && dr.evidence;
+            // 2.30.51：只要包解析得出来就算「本机已装」——以前要求 evidence（识别库给出版本证据），
+            // 识别库没就绪或版本读不到时，明明装着的应用会被归到「未安装 / 可下载」，
+            // 用户看到的就是「我装了他还说没装」。版本拿不到就按「已是最新」放着，至少不错位。
+            boolean installed = dr.exists();
             LocalPacks.Pack lp = LocalPacks.find(act, it.name, it.full);
             boolean hasLocalCopy = installed || (lp != null && !TextUtils.isEmpty(lp.ver));
             if (!hasLocalCopy) {

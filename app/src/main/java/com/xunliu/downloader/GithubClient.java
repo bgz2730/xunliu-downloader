@@ -556,6 +556,20 @@ public final class GithubClient {
         }
     }
 
+    /** "2024-05-01T10:00:00Z" → epoch 秒；解析不了给 0，不猜。 */
+    static long epochSec(String iso) {
+        if (iso == null || iso.isEmpty()) return 0;
+        try {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    java.util.Locale.US);
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date d = f.parse(iso.length() > 20 ? iso.substring(0, 20) : iso);
+            return d == null ? 0 : d.getTime() / 1000L;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
     private static List<Repo> parseRepoList(String body) throws Exception {
         JSONObject root = new JSONObject(body);
         JSONArray arr = root.optJSONArray("items");
@@ -574,6 +588,9 @@ public final class GithubClient {
             r.desc = Js.str(it, "description");
             r.stars = it.optInt("stargazers_count");
             r.forks = it.optInt("forks_count");
+            // 2.30.49：排序要能真按「最近更新 / 最新创建」排，就必须把时间戳带回来
+            r.pushedAt = epochSec(Js.str(it, "pushed_at"));
+            r.createdAt = epochSec(Js.str(it, "created_at"));
             JSONArray tp = it.optJSONArray("topics");
             StringBuilder sb = new StringBuilder();
             if (tp != null) {
@@ -734,19 +751,20 @@ public final class GithubClient {
         String cached = ApiCache.get(url);
         if (cached != null) return cached;
 
-        // ② 还处在限流期：能拿旧缓存就先顶住，别继续把额度打空
-        if (ApiCache.limited()) {
-            String stale = ApiCache.getStale(url);
-            if (stale != null) return stale;
-            int min = Math.max(1, ApiCache.leftSeconds() / 60);
-            throw new Exception("接口限流中，" + min + " 分钟后自动恢复（设置里填 GitHub Token 可提到 5000 次/小时）");
-        }
-
         String tk = "";
         try {
             android.content.Context c = GithubApi.AppHolder.ctx();
             if (c != null && GithubApi.hasToken(c)) tk = GithubApi.token(c);
         } catch (Throwable ignored) {
+        }
+
+        // ② 还处在限流期：能拿旧缓存就先顶住，别继续把额度打空
+        //    2.30.52：绑了令牌就不吃匿名这道闸 —— 以前匿名叫限流之后，用户填好令牌照样一路被拦，
+        //    表现就是「登录了我的 GitHub，额度还是不生效、还是提示限流」。带令牌直接放行去问官方。
+        if (ApiCache.limited() && tk.isEmpty()) {
+            String stale = ApiCache.getStale(url);
+            if (stale != null) return stale;
+            throw new Exception(ApiCache.hint());
         }
 
         List<String> lines = new ArrayList<>();
@@ -879,8 +897,7 @@ public final class GithubClient {
             ApiCache.limit("GitHub 接口限流", 5 * 60 * 1000L);
             String stale = ApiCache.getStale(url);
             if (stale != null) return stale;
-            throw new Exception("接口限流中，" + Math.max(1, ApiCache.leftSeconds() / 60)
-                    + " 分钟后自动恢复（设置里填 GitHub Token 可提到 5000 次/小时）");
+            throw new Exception(ApiCache.hint());
         }
         String stale = ApiCache.getStale(url);
         if (stale != null) return stale;
@@ -930,12 +947,20 @@ public final class GithubClient {
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String body = read(in);
         long resetAt = 0;
+        int qLimit = 0;
+        int qLeft = -1;
         try {
             String reset = c.getHeaderField("X-RateLimit-Reset");
             if (reset != null && !reset.trim().isEmpty()) resetAt = Long.parseLong(reset.trim()) * 1000L;
+            // 2.30.52：额度快照（匿名 60 / 令牌 5000），提示里要报真实用量
+            String lim = c.getHeaderField("X-RateLimit-Limit");
+            String rem = c.getHeaderField("X-RateLimit-Remaining");
+            if (lim != null && !lim.trim().isEmpty()) qLimit = Integer.parseInt(lim.trim());
+            if (rem != null && !rem.trim().isEmpty()) qLeft = Integer.parseInt(rem.trim());
         } catch (Throwable ignored) {
         }
         c.disconnect();
+        if (qLimit > 0) ApiCache.quota(qLimit, qLeft < 0 ? 0 : qLeft);
         boolean official = url.contains("api.github.com/");
         String lowBody = body == null ? "" : body.toLowerCase(Locale.US);
         boolean rateLimited = code == 403 || code == 429;
@@ -946,7 +971,7 @@ public final class GithubClient {
                 if (wait > 0) ms = Math.min(60 * 60 * 1000L, wait);
             }
             ApiCache.limit("GitHub 接口限流", ms);
-            throw new com.xunliu.downloader.log.HttpError(403, "GitHub 接口限流了");
+            throw new com.xunliu.downloader.log.HttpError(403, ApiCache.hint());
         }
         if (rateLimited) {
             // 镜像站自己的 403（它也被限流了 / 拒绝这个路径）：只算这条线路失败，换个线路继续

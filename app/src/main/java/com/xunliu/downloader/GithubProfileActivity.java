@@ -317,12 +317,6 @@ public class GithubProfileActivity extends AppCompatActivity {
         LinearLayout row = findViewById(R.id.quickRow);
         if (row == null) return;
         row.removeAllViews();
-        quickChip(row, "新建仓库", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(GithubProfileActivity.this, UploadActivity.class));
-            }
-        });
         quickChip(row, "通知", new View.OnClickListener() {
             @Override
             public void onClick(View v) {

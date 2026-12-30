@@ -62,7 +62,12 @@ public final class Tr {
 
     // 引擎冷却：id → 冷却到期的 uptime 毫秒
     private static final Map<String, Long> COOL = new ConcurrentHashMap<>();
-    private static final String[] CHAIN = {"bing", "youdao", "google", "mymemory"};
+    /**
+     * 2.30.51：把微软 Edge 的免费翻译端点插到链首。
+     * 它不需要 key、不需要先抓页面开会话（必应要 POST 主页拿 IG/IID/key），
+     * 单次往返就出译文，实测比必应那套少两跳 —— 这就是「快一点的接口」。
+     */
+    private static final String[] CHAIN = {"edge", "bing", "youdao", "google", "mymemory"};
 
     private Tr() {
     }
@@ -219,6 +224,7 @@ public final class Tr {
     }
 
     private static String engineLabel(String id) {
+        if ("edge".equals(id)) return "微软";
         if ("bing".equals(id)) return "必应";
         if ("youdao".equals(id)) return "有道";
         if ("google".equals(id)) return "Google";
@@ -226,16 +232,128 @@ public final class Tr {
     }
 
     private static long coolMs(String id) {
+        if ("edge".equals(id)) return 5 * 60 * 1000L;
         if ("google".equals(id)) return 20 * 60 * 1000L;  // 国内基本不通，别每次都等超时
         if ("mymemory".equals(id)) return 2 * 60 * 1000L;
         return 3 * 60 * 1000L;
     }
 
     private static String via(String id, String text) {
+        if ("edge".equals(id)) return viaEdge(text);
         if ("bing".equals(id)) return viaBing(text);
         if ("youdao".equals(id)) return viaYoudao(text);
         if ("google".equals(id)) return viaGoogle(text);
         return viaMyMemory(text);
+    }
+
+    // ------------------------------------------------------------ 微软 Edge（链首，最快）
+
+    private static volatile String edgeTok = "";
+    private static volatile long edgeTokAt = 0;
+
+    /** 取 Edge 的临时 JWT：GET edge.microsoft.com/translate/auth，纯文本返回，8 分钟内复用。 */
+    private static String edgeToken(boolean force) {
+        if (!force && !edgeTok.isEmpty()
+                && System.currentTimeMillis() - edgeTokAt < 8 * 60 * 1000L) return edgeTok;
+        String t = httpGetFast("https://edge.microsoft.com/translate/auth", 4096);
+        if (t == null) return null;
+        t = t.trim();
+        // 正常是一段 eyJ... 的 JWT；返回 HTML 说明被拦了
+        if (t.isEmpty() || t.startsWith("<") || !t.contains(".")) return null;
+        edgeTok = t;
+        edgeTokAt = System.currentTimeMillis();
+        return t;
+    }
+
+    private static String viaEdge(String text) {
+        String tok = edgeToken(false);
+        if (tok == null) return null;
+        String out = edgeOnce(tok, text);
+        if (out != null) return out;
+        // token 过期会 401：换一次新 token 再试，别整段放弃
+        String tok2 = edgeToken(true);
+        return tok2 == null ? null : edgeOnce(tok2, text);
+    }
+
+    private static String edgeOnce(String tok, String text) {
+        try {
+            StringBuilder all = new StringBuilder();
+            for (String chunk : split(text, 1500)) {
+                String one = edgeChunk(tok, chunk);
+                if (one == null) return null;
+                all.append(one);
+            }
+            String out = all.toString().trim();
+            return out.isEmpty() || out.equalsIgnoreCase(text.trim()) ? null : out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String edgeChunk(String tok, String chunk) {
+        try {
+            String url = "https://api-edge.cognitive.microsofttranslator.com/translate"
+                    + "?api-version=3.0&to=zh-Hans";
+            String body = "[{\"Text\":" + JSONObject.quote(chunk) + "}]";
+            String raw = httpPostJson(url, body, tok);
+            if (raw == null) return null;
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() == 0) return null;
+            JSONObject first = arr.optJSONObject(0);
+            if (first == null) return null;
+            JSONArray tr = first.optJSONArray("translations");
+            if (tr == null || tr.length() == 0) return null;
+            String t = tr.optJSONObject(0) == null ? null : tr.optJSONObject(0).optString("text");
+            return t == null || t.trim().isEmpty() ? null : t;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 短超时 GET：auth 这类小请求卡 8 秒没意义。 */
+    private static String httpGetFast(String url, int cap) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(5000);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", UA);
+            int code = c.getResponseCode();
+            if (code >= 400) return null;
+            return readCapped(c.getInputStream(), cap);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static String httpPostJson(String url, String body, String bearer) {
+        HttpURLConnection c = null;
+        try {
+            byte[] bytes = body.getBytes("UTF-8");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(7000);
+            c.setDoOutput(true);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            c.setRequestProperty("Authorization", "Bearer " + bearer);
+            c.setFixedLengthStreamingMode(bytes.length);
+            OutputStream os = c.getOutputStream();
+            os.write(bytes);
+            os.flush();
+            os.close();
+            int code = c.getResponseCode();
+            if (code >= 400) return null;
+            return readCapped(c.getInputStream(), 512 * 1024);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     // ------------------------------------------------------------ 必应（国内直连）

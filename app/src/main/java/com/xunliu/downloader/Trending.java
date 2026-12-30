@@ -34,7 +34,36 @@ public final class Trending {
         return sb.toString();
     }
 
+    /** 2.30.49：热门榜内存缓存（8 分钟）。进页面先把缓存秒上屏，再静默联网同步，避免每次干等 12 秒。 */
+    private static final java.util.Map<String, Object[]> CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long CACHE_TTL = 8 * 60 * 1000L;
+    /** 最近一次真正取到官方榜的时间（毫秒），给界面显示「更新时间」。 */
+    public static long lastSync = 0;
+
     private Trending() {
+    }
+
+    /** 空结果的黑名单：某个筛选组合刚查空，5 分钟内不再重复打接口。 */
+    private static final java.util.Map<String, Long> EMPTY = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long EMPTY_TTL = 5 * 60 * 1000L;
+
+    /** 有新鲜缓存就返回（调用方负责上屏），过期返回 null。 */
+    public static List<Repo> peek(String since, String language, String spoken) {
+        String k = url(since, language, spoken);
+        Object[] v = CACHE.get(k);
+        if (v == null) return null;
+        long t = (Long) v[0];
+        if (System.currentTimeMillis() - t > CACHE_TTL) return null;
+        @SuppressWarnings("unchecked")
+        List<Repo> list = (List<Repo>) v[1];
+        return list;
+    }
+
+    private static void remember(String page, List<Repo> list) {
+        if (list == null || list.isEmpty()) return;
+        CACHE.put(page, new Object[]{System.currentTimeMillis(), new ArrayList<>(list)});
+        lastSync = System.currentTimeMillis();
     }
 
     public static void hot(final GithubClient.Callback<List<Repo>> cb) {
@@ -55,6 +84,15 @@ public final class Trending {
                 List<Repo> list = null;
                 String err = null;
                 final String page = url(since, language, spoken);
+                // 刚查空过的组合直接返回，别把同一个空查询连打十几次（日志里就是这样刷屏的）
+                Long bad = EMPTY.get(page);
+                if (bad != null) {
+                    if (System.currentTimeMillis() - bad < EMPTY_TTL) {
+                        ok(cb, null, "这组筛选暂时没有新仓库，换一组试试");
+                        return;
+                    }
+                    EMPTY.remove(page);
+                }
                 try {
                     list = parse(fetch(page, ctx));
                 } catch (Exception e) {
@@ -64,8 +102,11 @@ public final class Trending {
                     final String e2 = err;
                     // 兜底：官方搜索接口（手机版同样走 api.github.com），按语言 + 近期活跃筛
                     java.util.Calendar cal = java.util.Calendar.getInstance();
+                    // 2.30.57：daily 从「后退 1 天」改成 3 天。只留昨天的话，
+                    // 「pushed:>昨天 stars:>20」经常是 0 条（日志里连发 10 多次全是 0 条），
+                    // 榜单就永远空着，用户看到的就是「加载不出来」。
                     cal.add(java.util.Calendar.DAY_OF_YEAR,
-                            "weekly".equals(since) ? -7 : ("monthly".equals(since) ? -30 : -1));
+                            "weekly".equals(since) ? -7 : ("monthly".equals(since) ? -30 : -3));
                     String day = String.format(java.util.Locale.US, "%04d-%02d-%02d",
                             cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1,
                             cal.get(java.util.Calendar.DAY_OF_MONTH));
@@ -75,14 +116,17 @@ public final class Trending {
                         @Override
                         public void onResult(List<Repo> data, String error) {
                             if (data != null && !data.isEmpty()) {
+                                remember(page, data);
                                 ok(cb, data, null);
                             } else {
+                                EMPTY.put(page, System.currentTimeMillis());
                                 ok(cb, null, e2 == null ? error : e2);
                             }
                         }
                     });
                     return;
                 }
+                remember(page, list);
                 ok(cb, list, null);
             }
         });

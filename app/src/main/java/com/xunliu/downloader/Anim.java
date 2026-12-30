@@ -35,7 +35,10 @@ public final class Anim {
     public static final int SLOW = 420;
 
     private static final Interpolator DECEL = new DecelerateInterpolator(1.6f);
-    private static final Interpolator SPRING = new OvershootInterpolator(2.4f);
+    /** 2.30.54：过冲从 2.4 降到 1.5 —— 原来按钮回弹会越过原位再回来，看着像抖了一下。 */
+    private static final Interpolator SPRING = new OvershootInterpolator(1.5f);
+    /** 松手回弹统一 200ms：以前的 260/280 拖得偏慢，快速连点会叠出「黏手感」。 */
+    private static final long BACK = 200;
 
     private Anim() {
     }
@@ -206,7 +209,7 @@ public final class Anim {
                     case MotionEvent.ACTION_CANCEL:
                         view.animate().cancel();
                         view.animate().scaleX(1f).scaleY(1f)
-                                .setDuration(260).setInterpolator(SPRING).start();
+                                .setDuration(BACK).setInterpolator(SPRING).start();
                         break;
                     default:
                         break;
@@ -216,6 +219,17 @@ public final class Anim {
         });
     }
 
+    /** 2.30.54：悬浮球拖完松手贴边时的一下轻弹，落在边上不显得生硬。 */
+    public static void snap(final View v) {
+        if (off()) return;
+        if (v == null) return;
+        v.animate().cancel();
+        v.setScaleX(1.06f);
+        v.setScaleY(1.06f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(160)
+                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+    }
+
     /** 导航图标点一下弹一下，给「切换了」的反馈。 */
     public static void bounce(final View v) {
         if (off()) return;
@@ -223,11 +237,11 @@ public final class Anim {
         v.animate().cancel();
         v.setScaleX(1f);
         v.setScaleY(1f);
-        v.animate().scaleX(1.22f).scaleY(1.22f).setDuration(110)
+        v.animate().scaleX(1.16f).scaleY(1.16f).setDuration(100)
                 .withEndAction(new Runnable() {
                     @Override
                     public void run() {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(280)
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(BACK)
                                 .setInterpolator(SPRING).start();
                     }
                 }).start();

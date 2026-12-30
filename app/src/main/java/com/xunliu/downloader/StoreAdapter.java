@@ -368,7 +368,8 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             if (h.desc.getVisibility() != View.GONE) h.desc.setVisibility(View.GONE);
         } else {
             if (h.desc.getVisibility() != View.VISIBLE) h.desc.setVisibility(View.VISIBLE);
-            set(h.desc, desc);
+            // 2.30.51：英文简介走全局自动翻译（先原文上屏，译文回来原地替换；开关关掉就是原文）
+            AutoTr.into(h.desc.getContext(), h.desc, desc);
         }
 
         boolean flagged = flags != null && r.fullName != null && flags.contains(r.fullName);

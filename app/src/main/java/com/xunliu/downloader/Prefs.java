@@ -111,12 +111,17 @@ public final class Prefs {
 
     /**
      * 界面风格：aurora = 极光玻璃（默认，蓝绿流动底 + 玻璃卡）；
-     * liquid = 液态玻璃（照 GitApps 的观感：浅灰底 + 纯白大圆角卡 + 蓝胶囊）。
+     * liquid = 液态玻璃（浅灰底 + 纯白大圆角卡 + 蓝胶囊）。
      * 只影响绘制层（背景 / 卡片 / 弹层），不动任何业务逻辑与布局层级。
      */
     public static String style(Context c) {
-        String s = sp(c).getString("ui_style", "aurora");
-        return "liquid".equals(s) ? "liquid" : "aurora";
+        // 2.30.53：默认就是液态玻璃。老数据一次性迁过来，保证装完就是这个风格，
+        // 之后用户在设置里手选哪个就记哪个，不再强制。
+        if (!sp(c).getBoolean("ui_style_53", false)) {
+            sp(c).edit().putString("ui_style", "liquid").putBoolean("ui_style_53", true).apply();
+        }
+        String s = sp(c).getString("ui_style", "liquid");
+        return "aurora".equals(s) ? "aurora" : "liquid";
     }
 
     public static void setStyle(Context c, String style) {
@@ -133,6 +138,18 @@ public final class Prefs {
 
     public static void setRecSort(Context c, String mode) {
         sp(c).edit().putString("rec_sort", mode == null ? "mix" : mode).apply();
+    }
+
+    /**
+     * 全局自动翻译（默认开）：卡片描述、更新说明、README 摘要里只要是英文，自动转中文。
+     * 关掉就全部显示原文。
+     */
+    public static boolean autoTr(Context c) {
+        return sp(c).getBoolean("auto_tr", true);
+    }
+
+    public static void setAutoTr(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_tr", on).apply();
     }
 
     /** 下完安装包是否自动弹系统安装器（默认开；后台时不弹，交给完成通知）。 */
@@ -198,16 +215,6 @@ public final class Prefs {
         sp(c).edit().remove("search_history").apply();
     }
 
-    // ------------------------------------------------------------ 源码自动解包
-
-    /** 上传源码后是否自动解包 + 云端编译 APK（默认关，在设置里开）。 */
-    public static boolean autoUnpack(Context c) {
-        return sp(c).getBoolean("auto_unpack", false);
-    }
-
-    public static void setAutoUnpack(Context c, boolean on) {
-        sp(c).edit().putBoolean("auto_unpack", on).apply();
-    }
 
     // ------------------------------------------------------------ 首页时间 / 天气
 
@@ -322,7 +329,7 @@ public final class Prefs {
 
     /** 下载线程数：1~16，默认 4。大文件分段并发，代理站不稳时也更容易跑满。 */
     public static int threads(Context c) {
-        // 2.30.16：默认直接对齐参考软件 GitApps 1.6.3.0 的 defaultConnections = 16
+        // 2.30.16：默认对齐参考实现的 defaultConnections = 16
         // （downloader.dart:687）。上限放到 32（它 128，手机没必要且必被反代限流），
         // 设置里 1~32 手调，蜂窝网络由引擎封到 16。
         return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 16)));
@@ -373,6 +380,11 @@ public final class Prefs {
      * 用来区分「403 是并发分片特有」还是「链接/网络本身就不让下」。
      */
     public static boolean dlSingle(Context c) {
+        // 2.30.53：一次性迁移 —— 以前开过排障单线程的，统一还回关，别让用户背着一个「下载慢」的旧设置
+        if (!sp(c).getBoolean("dl_single_migrated", false)) {
+            sp(c).edit().putBoolean("dl_single", false)
+                    .putBoolean("dl_single_migrated", true).apply();
+        }
         return sp(c).getBoolean("dl_single", false);
     }
 

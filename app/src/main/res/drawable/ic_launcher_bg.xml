@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标背景（2.27.0）：跟图标本身同一套青绿→靛蓝渐变，纯矢量、几十字节，
-     比铺一张 432px 的模糊底图省 120KB 包体。 -->
+<!-- 自适应图标背景（2.30.59）：跟新图标同一色系（紫灰），前景铺 80%，
+     四周露出来的一圈也是同色，不会出现青绿边。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:angle="315"
-        android:startColor="#4FF0C8"
-        android:centerColor="#3FA9F5"
-        android:endColor="#5B39D8"
+        android:startColor="#6E5E78"
+        android:centerColor="#4E4459"
+        android:endColor="#382F42"
         android:type="linear" />
 </shape>

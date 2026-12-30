@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitHub 标签：分支线（两点一线一弧），和商店/关注/消息/设置同一套 1.8dp 描边，不掺彩色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M7,4.5 L7,16"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+    <path android:pathData="M18,7.5 C18,12.2 14.6,15.6 9.6,15.8"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+    <path android:pathData="M7,4.5 m-2.2,0 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+    <path android:pathData="M7,19 m-2.2,0 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+    <path android:pathData="M18,7.5 m-2.2,0 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8" />
+</vector>

@@ -66,7 +66,7 @@
                             android:layout_weight="1"
                             android:letterSpacing="0.01"
                             android:id="@+id/brandName"
-                            android:text="迅流下载"
+                            android:text="Git.App"
                             android:textColor="@color/ink_brand"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -139,62 +139,6 @@
                 </LinearLayout>
             </FrameLayout>
 
-            <LinearLayout
-                android:id="@+id/uploadEntry"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:visibility="gone"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="14dp"
-                android:paddingTop="11dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="11dp">
-
-                <FrameLayout
-                    android:id="@+id/uploadIconBox"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp">
-
-                    <ImageView
-                        android:layout_width="17dp"
-                        android:layout_height="16dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/ic_add"
-                        android:tint="#FFFFFF" />
-                </FrameLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="GitHub 上传"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="建仓库 · 传源码 · 在线写内容"
-                        android:textColor="@color/text_soft"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:src="@drawable/ic_chevron"
-                    android:tint="@color/text_hint" />
-            </LinearLayout>
 
             <!-- 搜索行（2 号图）：白玻璃输入框 + 右侧蓝色「搜索」胶囊 -->
             <LinearLayout
@@ -294,21 +238,6 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- 分类 chips（2 号图：紧跟搜索行） -->
-            <HorizontalScrollView
-                android:id="@+id/catScroll"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clipToPadding="false"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/catRow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/quickLabel"
@@ -356,17 +285,16 @@
                 <TextView
                     android:id="@+id/btnRefresh"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_chip_fill"
                     android:gravity="center"
+                    android:minWidth="72dp"
                     android:paddingStart="14dp"
-                    android:paddingTop="7dp"
                     android:paddingEnd="14dp"
-                    android:paddingBottom="7dp"
                     android:text="换一批"
                     android:textColor="@color/chip_text"
-                    android:textSize="12sp"
-                    />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- 「已固定」段：2 号图首页没有这一段，节点保留（数据逻辑还在），页面不显示 -->
@@ -439,11 +367,35 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/sortRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <HorizontalScrollView
+                    android:id="@+id/catScroll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:clipToPadding="false"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/catRow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <!-- 撑杆：分类在左、排序在右，两端对齐，中间留白不挤 -->
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <TextView
                     android:id="@+id/storeLabel"
@@ -459,15 +411,15 @@
                 <TextView
                     android:id="@+id/sortEntry"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:paddingStart="10dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="4dp"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_chip_fill"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:text="排序：综合"
                     android:textColor="@color/accent"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -594,7 +546,7 @@
                 android:id="@+id/navStoreText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:letterSpacing="0.04"
                 android:text="商店"
                 android:textSize="10sp" />
@@ -621,8 +573,8 @@
 
                 <ImageView
                     android:id="@+id/navFollowIcon"
-                    android:layout_width="21dp"
-                    android:layout_height="21dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:src="@drawable/ic_heart"
                     android:tint="@color/text_primary" />
 
@@ -649,7 +601,7 @@
                 android:id="@+id/navFollowText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:letterSpacing="0.04"
                 android:text="关注"
                 android:textSize="10sp" />
@@ -676,8 +628,8 @@
 
                 <ImageView
                     android:id="@+id/navMsgIcon"
-                    android:layout_width="21dp"
-                    android:layout_height="21dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:src="@drawable/ic_bell"
                     android:tint="@color/text_primary" />
                 <View
@@ -713,7 +665,7 @@
                 android:id="@+id/navMsgText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:letterSpacing="0.04"
                 android:text="消息"
                 android:textSize="10sp" />
@@ -741,7 +693,7 @@
                 android:id="@+id/navMeText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:letterSpacing="0.04"
                 android:text="GitHub"
                 android:textSize="10sp" />
@@ -769,7 +721,7 @@
                 android:id="@+id/navSettingsText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:letterSpacing="0.04"
                 android:text="设置"
                 android:textSize="10sp" />

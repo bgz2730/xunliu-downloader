@@ -61,7 +61,13 @@ public final class GithubApi {
     }
 
     public static void saveToken(Context c, String token, String user) {
+        String old = token(c);
         sp(c).edit().putString(KEY_TOKEN, token).putString(KEY_USER, user).apply();
+        // 2.30.52：换了令牌就把匿名那轮留下的限流闸解开 —— 不解的话额度根本没机会生效，
+        // 用户看到的就是「登录了我的 GitHub，限流提示还在、额度还是不生效」。
+        if (token != null && !token.equals(old)) {
+            ApiCache.clearLimit();
+        }
     }
 
     public static void logout(Context c) {

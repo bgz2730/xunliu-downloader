@@ -190,6 +190,11 @@ public class App extends Application {
                 // page.enter（INFO）：进了哪个页面、从点开（或从 onStart）到可见花了多久
                 // kind：open = 新建页面（onCreate → onResume）；resume = 从别的页面返回（onStart → onResume）
                 Track.pageEnter(name, costMs, kind);
+                // 2.30.54：全局悬浮球（AI + 下载）挂在每个页面的窗口外层，可拖动
+                try {
+                    FloatHub.attach(a);
+                } catch (Throwable ignored) {
+                }
                 PAGE_NOW = name;
                 PAGE_NOW_AT = android.os.SystemClock.uptimeMillis();
             }

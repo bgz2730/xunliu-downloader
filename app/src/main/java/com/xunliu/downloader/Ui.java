@@ -28,7 +28,7 @@ public final class Ui {
         android.graphics.drawable.Drawable build();
     }
 
-    /** 当前是不是「液态玻璃」风格（GitApps 那种浅灰底 + 纯白卡）。 */
+    /** 当前是不是「液态玻璃」风格（浅灰底 + 纯白卡）。 */
     public static boolean isLiquid(Context c) {
         try {
             return "liquid".equals(Prefs.style(c));
@@ -266,7 +266,7 @@ public final class Ui {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, 32f));
                 if (isLiquid(c)) {
-                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边（GitApps 底部标签栏就是这个观感）
+                    // 液态玻璃：纯白悬浮胶囊 + 极浅描边
                     g.setCornerRadius(dp(c, 30f));
                     g.setColor(isDark(c) ? 0xF515181D : 0xFFFFFFFF);
                     g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE9ECF1);

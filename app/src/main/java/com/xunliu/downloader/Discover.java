@@ -90,6 +90,17 @@ public final class Discover {
      */
     public static void board(final String mode, final int round, final Callback cb) {
         final Board b = new Board();
+        // 2.30.50：限流期直接空榜回调，别再开三路竞速白等 12 秒（上游会让调用方保住已有内容）
+        if (ApiCache.limited()) {
+            b.label = "接口限流中";
+            MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    cb.onBoard(b);
+                }
+            });
+            return;
+        }
         final String m = mode == null || mode.isEmpty() ? SORT_MIX : mode;
         // 页码往后推，但不过 10 页（GitHub 搜索单查询最多给到 1000 条，再往后就是空）
         final int page = 1 + (Math.max(0, round) % 10);
@@ -103,7 +114,7 @@ public final class Discover {
             @Override
             public void run() {
                 if (alive.getAndSet(0) == 0) return;
-                build(b, pool, score, termScore);
+                build(m, b, pool, score, termScore);
                 b.ok = !b.repos.isEmpty();
                 cb.onBoard(b);
             }
@@ -226,18 +237,60 @@ public final class Discover {
             "android", "app", "apps", "application", "mobile", "java", "kotlin", "hacktoberfest",
             "library", "opensource", "open-source", "kotlin-android", "android-app", "android-library"));
 
-    private static void build(Board b, Map<String, Repo> pool, Map<String, Integer> score,
+    /**
+     * 2.30.49：排序口径统一在这里。
+     * 「推荐」按合并得分；其余三个口径必须真按自己的字段排，否则下拉里选什么都一样。
+     */
+    public static java.util.Comparator<Repo> comparator(final String mode) {
+        final String m = mode == null || mode.isEmpty() ? SORT_MIX : mode;
+        return new java.util.Comparator<Repo>() {
+            @Override
+            public int compare(Repo x, Repo y) {
+                if (SORT_STARS.equals(m)) {
+                    if (x.stars != y.stars) return y.stars - x.stars;
+                    if (x.todayStars != y.todayStars) return y.todayStars - x.todayStars;
+                } else if (SORT_UPDATED.equals(m)) {
+                    long px = x.pushedAt, py = y.pushedAt;
+                    if (px != py) return px > py ? -1 : 1;
+                    if (x.stars != y.stars) return y.stars - x.stars;
+                } else if (SORT_NEW.equals(m)) {
+                    long cx = x.createdAt, cy = y.createdAt;
+                    if (cx != cy) return cx > cy ? -1 : 1;
+                    if (x.stars != y.stars) return y.stars - x.stars;
+                }
+                return String.valueOf(x.fullName).compareToIgnoreCase(String.valueOf(y.fullName));
+            }
+        };
+    }
+
+    /** 本地重排（0 网络）：切换排序方式时先把手里这批按新口径排一遍，立刻上屏，再去后台拉新的。 */
+    public static void reorder(List<Repo> list, final String mode) {
+        if (list == null || list.size() < 2) return;
+        final String m = mode == null || mode.isEmpty() ? SORT_MIX : mode;
+        if (SORT_MIX.equals(m)) return;   // 推荐的口径是合并得分，手里这批没带分数，别乱动
+        try {
+            java.util.Collections.sort(list, comparator(m));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void build(final String mode, Board b, Map<String, Repo> pool, Map<String, Integer> score,
                               Map<String, Integer> termScore) {
         List<Repo> all = new ArrayList<>(pool.values());
+        final String m = mode == null || mode.isEmpty() ? SORT_MIX : mode;
         java.util.Collections.sort(all, new java.util.Comparator<Repo>() {
             @Override
             public int compare(Repo x, Repo y) {
+                // 选了口径就按口径排，得分只在「推荐」里当主序
+                if (!SORT_MIX.equals(m)) {
+                    int byMode = comparator(m).compare(x, y);
+                    if (byMode != 0) return byMode;
+                }
                 Integer sx = score.get(x.fullName);
                 Integer sy = score.get(y.fullName);
                 int a = sx == null ? 0 : sx;
                 int c = sy == null ? 0 : sy;
-                if (a != c) return c - a;             // 分高的在前
-                if (x.stars != y.stars) return y.stars - x.stars;
+                if (a != c) return c - a;
                 return String.valueOf(x.fullName).compareToIgnoreCase(String.valueOf(y.fullName));
             }
         });

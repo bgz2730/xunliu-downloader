@@ -114,6 +114,31 @@ public final class WebSearch {
                     }
                 }
 
+                // 6) 必应 RSS：纯 XML，不会被验证码拦（2.30.43）
+                if (best.size() < 3) {
+                    try {
+                        List<Item> l = bingRss(kw);
+                        if (l.size() > best.size()) {
+                            best = l;
+                            bestFrom = "必应RSS";
+                        }
+                    } catch (Exception e) {
+                        lastErr = msg(e);
+                    }
+                }
+                // 7) 百科直搜：中文条目大多是百科，RSS 常只给词条页（2.30.43）
+                if (best.size() < 3) {
+                    try {
+                        List<Item> l = bingRss(kw + " 维基百科 OR 百度百科");
+                        if (l.size() > best.size()) {
+                            best = l;
+                            bestFrom = "必应RSS-百科";
+                        }
+                    } catch (Exception e) {
+                        lastErr = msg(e);
+                    }
+                }
+
                 final List<Item> fi = best;
                 final String ff = bestFrom;
                 final String fe = best.isEmpty()
@@ -180,6 +205,40 @@ public final class WebSearch {
     }
 
     // ---------------------------------------------------------------- 通用解析
+
+    /**
+     * 必应 RSS（2.30.43）：{@code cn.bing.com/search?format=rss} 返回标准 RSS 2.0，
+     * 只有标题/链接/描述三类文本，没有验证码、没有前端脚本，是百度被拦时最稳的一条路。
+     */
+    private static List<Item> bingRss(String kw) throws Exception {
+        String xml = get("https://cn.bing.com/search?format=rss&q="
+                + URLEncoder.encode(kw, "UTF-8"), "https://cn.bing.com/");
+        List<Item> out = new ArrayList<>();
+        if (xml == null || xml.isEmpty()) return out;
+        Matcher im = Pattern.compile("<item>(.*?)</item>", Pattern.DOTALL).matcher(xml);
+        while (im.find() && out.size() < 8) {
+            String blk = im.group(1);
+            Item it = new Item();
+            it.title = tag(blk, "title");
+            it.url = tag(blk, "link");
+            it.snippet = tag(blk, "description");
+            if (it.title.isEmpty() && it.url.isEmpty()) continue;
+            out.add(it);
+        }
+        return out;
+    }
+
+    /** 抠一个 RSS 标签里的文字，顺手去 CDATA 与常见实体。 */
+    private static String tag(String block, String name) {
+        Matcher m = Pattern.compile("<" + name + ">(.*?)</" + name + ">", Pattern.DOTALL).matcher(block);
+        if (!m.find()) return "";
+        String v = m.group(1).trim();
+        v = v.replace("<![CDATA[", "").replace("]]>", "");
+        v = v.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&amp;", "&");
+        v = v.replaceAll("<[^>]+>", "").trim();
+        return v;
+    }
 
     private static List<Item> generic(String url, String[] patterns) throws Exception {
         return genericHtml(get(url, url), patterns);

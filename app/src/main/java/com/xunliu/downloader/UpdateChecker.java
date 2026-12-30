@@ -243,7 +243,9 @@ public final class UpdateChecker {
         info.apkName = apkName;
         if (apkSize > 0) info.size = apkSize;
         if (info.url == null || info.url.trim().isEmpty()) info.url = apkUrl;
-        if (info.note == null || info.note.trim().isEmpty()) info.note = body;
+        // 2.30.59：正文里的元信息行（versionCode 行、force 标记、单独一行「强制更新」）
+        // 不进更新说明——弹窗里只显示人话那一句。
+        if (info.note == null || info.note.trim().isEmpty()) info.note = noteOf(body);
         if (info.versionName == null || info.versionName.isEmpty()) info.versionName = tag;
         if (info.versionCode <= 0) info.versionCode = codeOf(info.versionName);
         info.channel = "GitHub 官方 Releases · " + repo;
@@ -268,6 +270,34 @@ public final class UpdateChecker {
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("(?i)\\bforce\\s*[:=：]\\s*(1|true|yes|on)").matcher(body);
         return m.find();
+    }
+
+    /**
+     * 2.30.59：把正文里的「给程序看的」几行剔掉，只留人话。
+     * 剔：{@code versionCode: 267} / {@code force=1} / 单独一行的「强制更新」。
+     * 留：其余全部，段落之间保留空行。
+     */
+    private static String noteOf(String body) {
+        if (body == null) return "";
+        StringBuilder sb = new StringBuilder();
+        boolean pendingBlank = false;
+        for (String raw : body.split("\n")) {
+            String t = raw.trim();
+            if (t.isEmpty()) {
+                if (sb.length() > 0) pendingBlank = true;
+                continue;
+            }
+            String low = t.toLowerCase(java.util.Locale.US);
+            if (low.startsWith("versioncode") || low.startsWith("version_code")
+                    || low.startsWith("version code") || low.startsWith("vc:")) continue;
+            if (low.matches("force\\s*[:=：].*")) continue;
+            if (low.matches(".*force\\s*[:=：]\\s*(1|true|yes|on)")) continue;
+            if (t.equals("强制更新") || t.equals("强制更新：是") || t.equals("强制更新: 是")) continue;
+            if (pendingBlank && sb.length() > 0) sb.append('\n');
+            pendingBlank = false;
+            sb.append(t).append('\n');
+        }
+        return sb.toString().trim();
     }
 
     /** 从 Release 正文里找 "versionCode: 123"（也认 version_code / VC / 全角冒号）。找不到返回 0。 */

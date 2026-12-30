@@ -53,7 +53,6 @@ final class ConfigIO {
             st.put("wifiOnly", Prefs.wifiOnly(c));
             st.put("autoCache", Prefs.autoCache(c));
             st.put("autoInstall", Prefs.autoInstall(c));
-            st.put("autoUnpack", Prefs.autoUnpack(c));
             st.put("threads", Prefs.threads(c));
             st.put("dlMax", Prefs.dlMax(c));
             st.put("recSort", Prefs.recSort(c));
@@ -148,7 +147,6 @@ final class ConfigIO {
             if (st.has("wifiOnly")) { Prefs.setWifiOnly(c, st.optBoolean("wifiOnly")); n++; }
             if (st.has("autoCache")) { Prefs.setAutoCache(c, st.optBoolean("autoCache")); n++; }
             if (st.has("autoInstall")) { Prefs.setAutoInstall(c, st.optBoolean("autoInstall")); n++; }
-            if (st.has("autoUnpack")) { Prefs.setAutoUnpack(c, st.optBoolean("autoUnpack")); n++; }
             if (st.has("threads")) {
                 int t = st.optInt("threads", 0);
                 if (t >= 1 && t <= 32) { Prefs.setThreads(c, t); n++; }

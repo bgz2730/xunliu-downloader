@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 底部面板退出（Material 3）：translationY 0→100%，220ms，Emphasized Accelerate。
-     比进入快，退出手感才利落。 -->
+<!-- 底部面板退出（2.30.59）：translationY 0→100% + 纵向 1→0.97，220ms，Emphasized Accelerate。
+     退得比进快，手感才利落。 -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@interpolator/m3_emph_accel">
     <translate
         android:duration="220"
         android:fromYDelta="0"
         android:toYDelta="100%" />
+    <scale
+        android:duration="220"
+        android:fromXScale="1"
+        android:fromYScale="1"
+        android:pivotX="50%"
+        android:pivotY="100%"
+        android:toXScale="1"
+        android:toYScale="0.97" />
     <alpha
         android:duration="220"
         android:fromAlpha="1"

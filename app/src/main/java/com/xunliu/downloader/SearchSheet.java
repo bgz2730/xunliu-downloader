@@ -361,9 +361,11 @@ public final class SearchSheet {
                             } catch (Throwable ignored) {
                                 flow.end(com.xunliu.downloader.log.LogEvents.FLOW_SEARCH_END, false, null, error);
                             }
-                            sub.setText(ge ? error
-                                    : (error.contains("403") || error.contains("rate")
-                                    ? "GitHub 限流了，等 1 分钟再搜" : "搜索失败：" + error));
+                            // 2.30.50：限流就只说限流（还剩多久 + 怎么解），别把 403 原文甩给用户
+                            boolean limited = ApiCache.limited()
+                                    || error.contains("限流") || error.contains("rate limit")
+                                    || error.contains("403");
+                            sub.setText(limited ? ApiCache.hint() : "搜索失败：" + error);
                             return;
                         }
                         // ↓↓↓ 主线程处理这一段：分类、打标、排序、喂列表，全在这里，单独计时

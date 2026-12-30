@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 底部面板进入（Material 3）：translationY 100%→0，300ms，Emphasized Decelerate
-     PathInterpolator(0.2, 0, 0, 1)。只动 transform，不动尺寸。 -->
+<!-- 底部面板进入（2.30.59）：translationY 100%→0 + 纵向 0.94→1（pivot 底边），
+     300ms，Emphasized Decelerate PathInterpolator(0.2, 0, 0, 1)。只动 transform，不动尺寸。 -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@interpolator/m3_emph_decel">
     <translate
         android:duration="300"
         android:fromYDelta="100%"
         android:toYDelta="0" />
+    <scale
+        android:duration="300"
+        android:fromXScale="1"
+        android:fromYScale="0.94"
+        android:pivotX="50%"
+        android:pivotY="100%"
+        android:toXScale="1"
+        android:toYScale="1" />
     <alpha
         android:duration="180"
         android:fromAlpha="0"

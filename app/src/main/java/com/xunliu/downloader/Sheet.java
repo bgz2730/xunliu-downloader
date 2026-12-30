@@ -31,7 +31,11 @@ public final class Sheet {
         p.dimAmount = 0.42f;
         p.gravity = Gravity.BOTTOM;
         int margin = Ui.dp(a, 14);
-        p.width = a.getResources().getDisplayMetrics().widthPixels - margin * 2;
+        int scrW = a.getResources().getDisplayMetrics().widthPixels;
+        // 2.30.59 适配：窄屏照旧贴边（屏宽 - 2×14dp）；宽屏/平板封顶 560dp 并居中，
+        // 否则底部面板会被拉成一条横贯全屏的长条，正文行宽也变得没法读。
+        int maxW = Ui.dp(a, 560);
+        p.width = Math.min(scrW - margin * 2, maxW);
         // 高度封顶：屏幕 84%，内容多的时候靠内部 ScrollView 滚，不会顶出屏幕外
         int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.84f);
         p.height = WindowManager.LayoutParams.WRAP_CONTENT;

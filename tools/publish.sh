@@ -41,8 +41,9 @@ grep -q "VERSION_NAME = \"$VN\"" app/src/main/java/com/xunliu/downloader/AppConf
   || { echo "AppConfig.VERSION_NAME 与 build.gradle 不一致" >&2; exit 1; }
 grep -q "VERSION_CODE = $VC" app/src/main/java/com/xunliu/downloader/AppConfig.java \
   || { echo "AppConfig.VERSION_CODE 与 build.gradle 不一致" >&2; exit 1; }
-grep -q "迅流下载$VN" app/src/main/res/values/strings.xml \
-  || { echo "strings.xml 的 app_name 没改成 迅流下载$VN" >&2; exit 1; }
+# 2.30.54 起对外品牌名改成 Git.App；这里两种都认，别因为改名把发版卡住
+grep -qE ">(Git\.App|迅流下载$VN)<" app/src/main/res/values/strings.xml \
+  || { echo "strings.xml 的 app_name 既不是 Git.App 也不是 迅流下载$VN" >&2; exit 1; }
 
 # ---------- 2. 提交 + 打 tag + 推送 ----------
 git add -A

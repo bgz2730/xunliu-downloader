@@ -44,6 +44,11 @@ public class Repo {
      */
     public String lang = "";
 
+    /** 最近一次 push 的时间（epoch 秒），排序「热门趋势」用；0 = 接口没给。 */
+    public long pushedAt = 0;
+    /** 仓库创建时间（epoch 秒），排序「最新发布」用；0 = 接口没给。 */
+    public long createdAt = 0;
+
     public static Repo of(String fullName, String desc) {
         Repo r = new Repo();
         r.fullName = fullName;

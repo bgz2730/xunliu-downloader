@@ -46,6 +46,30 @@ public final class AiSheet {
     /** 系统文件选择器的请求码：由 MainActivity 转发回来。 */
     public static final int REQ_FILE = 0x91A1;
 
+    /** 「能做什么」的清单（2.30.34）。纯本地文本，不走模型、不耗额度。 */
+    private static final String CAP_HELP =
+            "我能干这些事（点上面那排小钮直接试）\n\n"
+                    + "【会真的去查 · 工具调用】\n"
+                    + "· 联网搜索：问天气、新闻、票价、场次、最新版本，模型自己调 web_search，觉得摘要不够再 web_fetch 抓网页原文，然后才答。\n"
+                    + "· 站内搜仓库：模型调 search_repo，出候选（头像 + 星数 + 描述），点一行进仓库主页，点「下载」取包。\n"
+                    + "· 直接取包：调 download_release 传 owner/repo，挑最新 Release 的 APK 送进下载。\n"
+                    + "· 跳页面：调 open_page 跳 store / follow / msg / gh / download / settings。\n"
+                    + "· 单轮最多来回 3 次工具，够了就强制收成一段答案，不会无限转。\n\n"
+                    + "【聊天 · 官方思考通道】\n"
+                    + "· 什么都问：解释、写东西、翻译、出主意、看你传的附件和图。每条消息不传思考档位，让模型自己走满深度……\n"
+                    + "· 会显示它查到什么：每个工具调用先出一行灰字「→ web_search 关键词」，再出正文。\n\n"
+                    + "【命令 · 模型自己也能下】\n"
+                    + "模型也可以在回答最后单独一行写命令，App 执行后把标记从文字里剥掉（和工具二选一，效果一样）：\n"
+                    + "· [[ACT:open|settings]] 跳页\n"
+                    + "· [[ACT:search|magisk]] 站内搜仓库\n"
+                    + "· [[ACT:dl|topjohnwu/Magisk]] 取该仓库最新 Release\n\n"
+                    + "【思考 · 不可改】\n"
+                    + "不向服务商要档位参数（传了反而把深度压住），模型自己决定想多深。"
+                    + "上游回了推理过程，回答下面挂一条灰色「思考 · 深度档 · 点开」，点一下看全文。";
+
+    /** 候选卡一页 10 条（2.30.46）。 */
+    private static final int PAGE = 10;
+
     private static final Pattern URL_RE = Pattern.compile("https?://[^\\s，。；;、]+");
 
     private static Pending pending;
@@ -281,7 +305,7 @@ public final class AiSheet {
         }
         if (his.length() == 0) {
             TextView hi = new TextView(act);
-            hi.setText("问一句就行。也能：传任意文件（APK / 压缩包 / 文本）、粘个链接、或者直接说「找 xx 软件」。");
+            hi.setText("问一句就行。找软件说「找 xx」，要实时信息它自己联网查，想聊天直接问，也能传图 / 传文件。\n上面那排小钮就是全部能干的，点「能做什么」看清单。");
             hi.setTextSize(11.5f);
             hi.setTextColor(Ui.textSoft(act));
             hi.setPadding(0, dp(act, 8), 0, 0);
@@ -362,6 +386,43 @@ public final class AiSheet {
             }
         });
 
+        // 2.30.34：快捷指令行 —— 横向可滑，点一下把模板塞进输入框，或者直接干活。
+        // 「能做什么」把站内 / 站外的手艺清单贴进聊天，不走模型、不耗额度。
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(act);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(act);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, dp(act, 2), dp(act, 2), dp(act, 2));
+        hsv.addView(chips, new android.widget.FrameLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.topMargin = dp(act, 7);
+        card.addView(hsv, hlp);
+
+        String[][] quick = {
+                {"能做什么", "cap"},
+                {"找软件", "fill:找 "},
+                {"搜关键词", "fill:搜:"},
+                {"传图", "pick"},
+                {"打开页面", "fill:打开 "},
+                {"下载这个", "fill:下 "}
+        };
+        for (int i = 0; i < quick.length; i++) {
+            TextView qc = new TextView(act);
+            qc.setText(quick[i][0]);
+            qc.setTextSize(11.5f);
+            qc.setTextColor(Ui.textPrimary(act));
+            qc.setPadding(dp(act, 11), dp(act, 5), dp(act, 11), dp(act, 5));
+            GradientDrawable qbg = new GradientDrawable();
+            qbg.setCornerRadius(dp(act, 999));
+            qbg.setColor(0xCCFFFFFF);
+            qbg.setStroke(Math.max(1, dp(act, 1)), 0x2E7AA7F0);
+            qc.setBackground(qbg);
+            qc.setTag(quick[i][1]);
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-2, -2);
+            qlp.rightMargin = dp(act, 6);
+            chips.addView(qc, qlp);
+        }
+
         LinearLayout inRow = new LinearLayout(act);
         inRow.setOrientation(LinearLayout.HORIZONTAL);
         inRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -401,6 +462,33 @@ public final class AiSheet {
         slp2.leftMargin = dp(act, 8);
         inRow.addView(send, slp2);
 
+        // 2.30.54：以前只有正中间那条 EditText 的可点区域能进输入，点行内空白、点行上下边缘都没反应，
+        // 看起来就是「要点两三次才打得进字」。整行可点 + 点完直接弹键盘。
+        input.setFocusableInTouchMode(true);
+        input.setClickable(true);
+        final Runnable grabFocus = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    input.requestFocus();
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager)
+                                    act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+        inRow.setClickable(true);
+        inRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                grabFocus.run();
+            }
+        });
+
         clip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -419,6 +507,34 @@ public final class AiSheet {
                 }
             }
         });
+
+        // 快捷指令点按：cap = 贴手艺清单，pick = 调文件选择器，fill:xxx = 塞模板并聚焦
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            final TextView qc = (TextView) chips.getChildAt(i);
+            final String tag = String.valueOf(qc.getTag());
+            qc.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if ("cap".equals(tag)) {
+                        addBubble(act, list, CAP_HELP, false, System.currentTimeMillis(), null);
+                        if (curScroll != null) curScroll.run();
+                        return;
+                    }
+                    if ("pick".equals(tag)) {
+                        clip.performClick();
+                        return;
+                    }
+                    if (tag.startsWith("fill:")) {
+                        input.setText(tag.substring(5));
+                        try {
+                            input.setSelection(input.getText().length());
+                        } catch (Throwable ignored) {
+                        }
+                        input.requestFocus();
+                    }
+                }
+            });
+        }
 
         clear.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -465,42 +581,7 @@ public final class AiSheet {
                 }
                 chip.setVisibility(View.GONE);
 
-                Matcher um = URL_RE.matcher(q);
-                if (!hasFile && um.find()) {
-                    final String url = um.group();
-                    final String qq = q;
-                    addBubble(act, list, qq, true, System.currentTimeMillis(), null);
-                    AiStore.append(act, "user", qq, null);
-                    final TextView wait = addBubble(act, list, "正在读这个链接…", false,
-                            System.currentTimeMillis(), null);
-                    scrollBottom.run();
-                    final TextView w2 = wait;
-                    AiFiles.fetchLink(url, ATTACH_MAX, new AiFiles.Cb() {
-                        @Override
-                        public void ok(String text) {
-                            w2.setText("读到了 " + text.length() + " 字，正在回答…");
-                            ask(act, list, send, meta, scrollBottom, qq, text, shortUrl(url), null, w2);
-                        }
-
-                        @Override
-                        public void fail(String why) {
-                            w2.setText("链接没读成：" + why);
-                        }
-                    });
-                    return;
-                }
-
-                // 2.30.33：站外搜歌 / 搜视频 —— 带「歌 / 听 / 音乐 / 视频 / 电影 / B站」这类字样才走这里
-                if (!hasFile && tryMedia(act, list, scrollBottom, q, d)) {
-                    return;
-                }
-
-                String kw = searchQuery(q);
-                if (!hasFile && kw != null) {
-                    runSearch(act, list, send, meta, scrollBottom, q, kw);
-                    return;
-                }
-
+                // 2.30.37：站外搜索整层移除 —— 纯文字消息不再本地分流，直接交给模型（官方思考通道）
                 addBubble(act, list, q.isEmpty() ? "（看看这个附件）" : q, true,
                         System.currentTimeMillis(), fName);
                 AiStore.append(act, "user", q.isEmpty() ? "（看看这个附件）" : q, fName);
@@ -556,6 +637,9 @@ public final class AiSheet {
         Matcher m = Pattern.compile("^(?:搜|搜索|找|查|search)\\s*[:：]\\s*(.+)$",
                 Pattern.CASE_INSENSITIVE).matcher(t);
         if (m.find()) return clean(m.group(1));
+        // 2.30.34：「下载 xxx」也当站内找 xxx —— 带「下载」就说明要的是软件本体
+        Matcher d = Pattern.compile("^下载\\s*[:：]?\\s*(.+)$").matcher(t);
+        if (d.find()) return clean(d.group(1));
 
         boolean want = t.contains("找") || t.contains("搜") || t.contains("有没有")
                 || t.contains("推荐") || t.contains("什么软件") || t.contains("哪个软件");
@@ -568,7 +652,7 @@ public final class AiSheet {
         String s = raw;
         String[] junk = {"站内", "站里", "帮我", "给我", "麻烦", "请", "一下", "一个", "个", "款", "好用的",
                 "软件", "应用", "app", "App", "APP", "安卓", "android", "Android",
-                "搜索", "搜", "找", "查", "有没有", "推荐", "什么", "哪个", "的", "吧", "吗", "？", "?", "。", "，",
+                "搜索", "搜", "找", "查", "下载", "有没有", "推荐", "什么", "哪个", "的", "吧", "吗", "？", "?", "。", "，",
                 "里", "中", "里面"};
         for (String j : junk) s = s.replace(j, " ");
         s = s.replaceAll("\\s+", " ").trim();
@@ -662,23 +746,93 @@ public final class AiSheet {
                     ctx.append('\n');
                 }
                 final TextView tip = addBubble(act, list, "…", false, System.currentTimeMillis(), null);
-                scroll.run();
+                if (scroll != null) scroll.run();
                 AiClient.chat(act, "从上面这些候选里挑一个最合适的，一句话说理由，别复述列表。",
                         ctx.toString(), "站内搜索结果", new AiClient.Callback() {
                             @Override
                             public void onOk(String reply) {
                                 tip.setText(reply);
                                 AiStore.append(act, "ai", reply, null);
-                                scroll.run();
+                                if (scroll != null) scroll.run();
                             }
 
                             @Override
                             public void onErr(String message) {
                                 tip.setText("（点评没出来：" + message + "，上面的结果照常能下）");
-                                scroll.run();
+                                if (scroll != null) scroll.run();
                             }
                         });
-                meta.setText(metaText(act));
+                // 2.30.34：AI 换词这条路径传进来的 meta / send 是 null（只重搜，不再画一条「用户说」）。这里统一判空 ——
+                // 之前直接 meta.setText 就是「搜完点 AI 换词闪退」的真凶。
+                if (meta != null) meta.setText(metaText(act));
+            }
+        });
+    }
+
+    /**
+     * 命令 {@code [[ACT:dl|owner/repo]]}：不弹候选，直接把该仓库最新 Release 送进下载（2.30.37 保留）。
+     *
+     * <p>挑包顺序和候选卡「下载」钮一致：arm64/universal 的 APK → 任意 APK → 非源码归档。
+     */
+    private static void downloadByRepo(final Activity act, final LinearLayout list,
+                                       final Runnable scroll, final String full) {
+        final String fullName = full == null ? "" : full.trim();
+        if (fullName.isEmpty() || !fullName.contains("/")) {
+            addBubble(act, list, "这个仓库名看着不像 owner/repo：" + fullName, false,
+                    System.currentTimeMillis(), null);
+            return;
+        }
+        final TextView wait = addBubble(act, list, "取 " + fullName + " 的最新发布…", false,
+                System.currentTimeMillis(), null);
+        if (scroll != null) scroll.run();
+        Repo r = Repo.of(fullName, "");
+        GithubClient.release(r, new GithubClient.Callback<Release>() {
+            @Override
+            public void onResult(Release rel, String error) {
+                if (error != null || rel == null || rel.assets == null || rel.assets.isEmpty()) {
+                    String s2 = "这个仓库没有可下文件：" + (error == null ? "无资产" : error);
+                    wait.setText(s2);
+                    AiStore.append(act, "ai", s2, null);
+                    if (scroll != null) scroll.run();
+                    return;
+                }
+                Asset pick = null;
+                for (Asset a : rel.assets) {
+                    if (a.isApk && (a.name.contains("arm64") || a.name.contains("universal"))) {
+                        pick = a;
+                        break;
+                    }
+                }
+                if (pick == null) {
+                    for (Asset a : rel.assets) {
+                        if (a.isApk) {
+                            pick = a;
+                            break;
+                        }
+                    }
+                }
+                if (pick == null) {
+                    for (Asset a : rel.assets) {
+                        if (!a.generatedSource) {
+                            pick = a;
+                            break;
+                        }
+                    }
+                }
+                if (pick == null) {
+                    wait.setText("这个发布里只有源码归档");
+                    return;
+                }
+                final Asset a2 = pick;
+                wait.setText("已挑 " + a2.name + "（" + AiFiles.kb(a2.size) + "），选择下载方式");
+                AiStore.append(act, "ai", "命令取包：" + fullName + " → " + a2.name, null);
+                if (scroll != null) scroll.run();
+                DownloadChoice.ask(act, a2.name, a2.url, a2.size, new DownloadChoice.Pick() {
+                    @Override
+                    public void inApp() {
+                        Tip.show(act, "已进下载任务：" + a2.name);
+                    }
+                });
             }
         });
     }
@@ -689,264 +843,79 @@ public final class AiSheet {
      * <p>一页 5 条，底下一行操作：「换一批」翻下一批（同一批搜索结果里翻，不重新打接口）、
      * 「让 AI 换词」把原句再提炼一次重搜。整行点进去是仓库主页，右边蓝钮还是直接取包。
      */
-    // ------------------------------------------------------------------ 站外媒体（2.30.33）
+    // ---- 站内搜索候选卡 -----------------------------------------------------
 
-    /** 媒体词表：长的在前，剥的时候不会把「视频电影」拆成两半。 */
-    private static final String[] MEDIA_NOISE = {
-            "帮我找一下", "帮我搜一下", "帮我找", "帮我搜", "给我找", "给我搜",
-            "播放一下", "来一首", "来首", "放一首", "放首", "听一下", "看一下", "听首歌",
-            "站外的", "站外", "站内", "bilibili", "哔哩哔哩", "b站",
-            "电视剧", "番剧", "短片", "视频", "电影", "音乐", "歌单", "专辑",
-            "播放", "搜一下", "找一下", "搜索", "听听", "听歌", "搜", "找",
-            "听", "看", "放", "歌", "mv", "music", "song", "video"
-    };
-
-    /** 这句话是想听歌还是想看视频；都不是返回 0。 */
-    private static int mediaKind(String q) {
-        String low = q.toLowerCase(Locale.ROOT);
-        if (low.contains("视频") || low.contains("电影") || low.contains("电视剧")
-                || low.contains("番剧") || low.contains("短片") || low.contains("看片")
-                || low.contains("b站") || low.contains("bilibili") || low.contains("  mv")
-                || low.endsWith("mv") || low.contains("video")) {
-            return MediaClient.VIDEO;
-        }
-        if (low.contains("音乐") || low.contains("歌") || low.contains("听")
-                || low.contains("专辑") || low.contains("music") || low.contains("song")) {
-            return MediaClient.MUSIC;
-        }
-        return 0;
+    /** 音乐卡：10 首一页，行内「播放」走 MediaBar，底部「下一页」。 */
+    /**
+     * 2.30.47：资源卡只留一张。
+     * 卡是一个可复用的壳（标题 / 行区 / 操作区），翻页和换关键词都在同一个壳里重画，
+     * 不再往聊天流里叠第二张卡。
+     */
+    private static final class RepoCard {
+        Activity act;
+        LinearLayout list;
+        LinearLayout box;
+        LinearLayout rows;
+        LinearLayout ops;
+        TextView head;
+        java.util.List<Repo> all = new java.util.ArrayList<>();
+        String question;
+        String keyword = "";
+        int offset = 0;
+        boolean aiSwitched = false;
+        Runnable scroll;
     }
 
-    /** 从「帮我搜一下周杰伦的歌」里剥出「周杰伦」。剥空了就退到兜底词。 */
-    private static String mediaKeyword(String q, int kind) {
-        String t = q.toLowerCase(Locale.ROOT);
-        for (String w : MEDIA_NOISE) {
-            if (t.length() <= w.length()) continue;
-            t = t.replace(w, "");
-        }
-        t = t.replaceAll("[\\s，,。.!！?？:：\"'“”]", "").trim();
-        if (t.isEmpty()) {
-            return kind == MediaClient.MUSIC ? "热歌榜" : "热门";
-        }
-        return t;
+    /** 音乐卡壳，跟资源卡同一套逻辑。 */
+    private static final class MusicCard {
+        Activity act;
+        LinearLayout list;
+        LinearLayout box;
+        LinearLayout rows;
+        LinearLayout ops;
+        TextView head;
+        java.util.List<MediaClient.Item> all = new java.util.ArrayList<>();
+        String keyword = "";
+        int offset = 0;
+        Runnable scroll;
     }
 
     /**
-     * 站外媒体入口。命中返回 true，这条就由这里处理完（不走站内仓库搜索、也不问模型）。
+     * 2.30.48：流程容器。
+     * 一整轮的所有中间过程（思考 / 工具行 / 转圈 / 资源卡）都塞进这一个竖排容器里，
+     * 容器插在正文气泡前面、只插一次，之后全在容器里 append —— 顺序天然是对的就往上堆，
+     * 不再靠数字游标算下标（上一版游标算错就让内容跑到列表顶上去，看着像没反应）。
      */
-    private static boolean tryMedia(final Activity act, final LinearLayout list,
-                                    final Runnable scroll, final String q, final Dialog panel) {
-        final int kind = mediaKind(q);
-        if (kind == 0) return false;
-        final String kw = mediaKeyword(q, kind);
-
-        addBubble(act, list, q, true, System.currentTimeMillis(), null);
-        AiStore.append(act, "user", q, null);
-        final TextView wait = addBubble(act, list,
-                kind == MediaClient.MUSIC ? "正在站外搜歌…" : "正在站外搜视频…",
-                false, System.currentTimeMillis(), null);
-        scroll.run();
-
-        MediaClient.Cb cb = new MediaClient.Cb() {
-            @Override
-            public void onResult(List<MediaClient.Item> data, String err) {
-                if (data == null || data.isEmpty()) {
-                    String why = err == null ? "没搜到" : err;
-                    wait.setText(why);
-                    AiStore.append(act, "ai", why, null);
-                    scroll.run();
-                    return;
-                }
-                wait.setText((kind == MediaClient.MUSIC ? "搜到 " : "搜到 ") + data.size()
-                        + " 条「" + kw + "」，点一行就播：");
-                addMediaCard(act, list, data, panel);
-                AiStore.append(act, "ai", "站外搜到 " + data.size() + " 条「" + kw + "」", null);
-                scroll.run();
-            }
-        };
-        if (kind == MediaClient.MUSIC) {
-            MediaClient.searchMusic(kw, cb);
-        } else {
-            MediaClient.searchVideo(kw, cb);
+    /**
+     * 2.30.54：正文气泡常常不是 list 的直接子 View（它被包在「头像 + 气泡」的一行容器里），
+     * indexOfChild(bubble) 于是返回 -1，insertBefore 退化成 append —— 流程容器就落到消息行后面，
+     * 思考/工具/卡片全部显示在正文下面。先把这个气泡所在的那一层容器找出来，插在它前面。
+     */
+    private static View anchorOf(final LinearLayout list, final View ref) {
+        View v = ref;
+        while (v != null && v.getParent() instanceof View && v.getParent() != list) {
+            v = (View) v.getParent();
         }
-        return true;
+        return (v != null && v.getParent() == list) ? v : null;
     }
 
-    /** 媒体结果卡：封面 + 标题 + 副标题 + 播放钮。点行 = 播。 */
-    private static void addMediaCard(final Activity act, final LinearLayout list,
-                                     final List<MediaClient.Item> items, final Dialog panel) {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(act, 14));
-        bg.setColor(0xF2FFFFFF);
-        bg.setStroke(Math.max(1, dp(act, 1)), 0x33B4C6D7);
-        box.setBackground(bg);
-
-        int show = Math.min(items.size(), 6);
-        for (int i = 0; i < show; i++) {
-            final MediaClient.Item it = items.get(i);
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-            rlp.topMargin = dp(act, 8);
-
-            android.widget.ImageView cover = new android.widget.ImageView(act);
-            cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            GradientDrawable cbg = new GradientDrawable();
-            cbg.setCornerRadius(dp(act, 8));
-            cbg.setColor(it.kind == MediaClient.MUSIC ? 0x223B7BF6 : 0x22FF6A88);
-            cover.setBackground(cbg);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 40), dp(act, 28));
-            clp.rightMargin = dp(act, 9);
-            row.addView(cover, clp);
-            if (it.cover != null && !it.cover.isEmpty()) {
-                bindCover(cover, it.cover);
-            }
-
-            LinearLayout txt = new LinearLayout(act);
-            txt.setOrientation(LinearLayout.VERTICAL);
-            TextView n = new TextView(act);
-            n.setText(it.title);
-            n.setTextSize(12.5f);
-            n.setTextColor(Ui.textPrimary(act));
-            n.setMaxLines(2);
-            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            n.getPaint().setFakeBoldText(true);
-            txt.addView(n);
-            TextView sub = new TextView(act);
-            String line = it.sub == null ? "" : it.sub;
-            if (it.extra != null && !it.extra.isEmpty()) {
-                line = line.isEmpty() ? it.extra : line + "   " + it.extra;
-            }
-            sub.setText(line);
-            sub.setTextSize(10.5f);
-            sub.setTextColor(Ui.textSoft(act));
-            sub.setMaxLines(1);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            txt.addView(sub);
-            row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
-
-            final TextView act2 = new TextView(act);
-            act2.setText(it.kind == MediaClient.MUSIC ? "播放" : "看");
-            act2.setTextSize(11f);
-            act2.setTextColor(0xFFFFFFFF);
-            act2.setGravity(Gravity.CENTER);
-            act2.setPadding(dp(act, 14), dp(act, 6), dp(act, 14), dp(act, 6));
-            GradientDrawable pbg = new GradientDrawable();
-            pbg.setCornerRadius(dp(act, 14));
-            pbg.setColor(0xFF3B7BF6);
-            act2.setBackground(pbg);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
-            plp.leftMargin = dp(act, 8);
-            row.addView(act2, plp);
-
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    playItem(act, it, act2, panel);
-                }
-            });
-            act2.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    playItem(act, it, act2, panel);
-                }
-            });
-            box.addView(row, rlp);
-        }
-
-        if (items.size() > show) {
-            TextView more = new TextView(act);
-            more.setText("还有 " + (items.size() - show) + " 条没列，换个更具体的关键词更准");
-            more.setTextSize(10.5f);
-            more.setTextColor(Ui.textSoft(act));
-            more.setPadding(0, dp(act, 8), 0, 0);
-            box.addView(more);
-        }
-        list.addView(box, new LinearLayout.LayoutParams(-1, -2));
+    private static LinearLayout newFlow(final Activity act, final LinearLayout list, final View bubble) {
+        LinearLayout flow = new LinearLayout(act);
+        flow.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        insertBefore(list, flow, lp, anchorOf(list, bubble));
+        return flow;
     }
 
-    /** 点一行：音乐取直链播，视频跳官方播放页。 */
-    private static void playItem(final Activity act, final MediaClient.Item it,
-                                 final TextView btn, final Dialog panel) {
-        if (it.kind == MediaClient.VIDEO) {
-            String url = MediaClient.videoPage(it.id);
-            try {
-                if (panel != null) panel.dismiss();
-            } catch (Throwable ignored) {
-            }
-            if (act instanceof androidx.appcompat.app.AppCompatActivity) {
-                WebActivity.open((androidx.appcompat.app.AppCompatActivity) act, url, it.title);
-            } else {
-                try {
-                    act.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse(url)));
-                } catch (Throwable t) {
-                    Toast.makeText(act, "打不开播放页", Toast.LENGTH_SHORT).show();
-                }
-            }
-            return;
-        }
-        btn.setText("取链…");
-        MediaClient.songUrl(it.id, new MediaClient.UrlCb() {
-            @Override
-            public void onUrl(String url, String error) {
-                if (url == null) {
-                    btn.setText("没版权");
-                    Toast.makeText(act, error == null ? "这首播不了" : error, Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                btn.setText("播放");
-                MediaBar.play(act, it.title, url);
-                AiStore.append(act, "ai", "在放：「" + it.title + "」", null);
-            }
-        });
-    }
-
-    /** 封面：圆角矩形裁切，失败留底色。 */
-    private static void bindCover(final android.widget.ImageView iv, final String url) {
+    private static void flowAdd(final LinearLayout flow, final View v, final LinearLayout.LayoutParams lp) {
+        if (flow == null) return;
         try {
-            ImageLoader.load(url, new ImageLoader.Callback() {
-                @Override
-                public void onLoaded(android.graphics.Bitmap bmp) {
-                    if (bmp == null) return;
-                    try {
-                        iv.setImageBitmap(roundRect(bmp, 8));
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
+            flow.addView(v, lp);
         } catch (Throwable ignored) {
         }
     }
 
-    private static android.graphics.Bitmap roundRect(android.graphics.Bitmap src, float rDp) {
-        int w = src.getWidth();
-        int h = src.getHeight();
-        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(
-                w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas cv = new android.graphics.Canvas(out);
-        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        android.graphics.RectF rf = new android.graphics.RectF(0, 0, w, h);
-        p.setShader(new android.graphics.BitmapShader(src,
-                android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP));
-        android.graphics.Path path = new android.graphics.Path();
-        path.addRoundRect(rf, rDp * 3f, rDp * 3f, android.graphics.Path.Direction.CW);
-        cv.drawPath(path, p);
-        return out;
-    }
-
-    private static void addCandidateCard(final Activity act, final LinearLayout list,
-                                         final TextView head, final Runnable scroll,
-                                         final String question, final String keyword,
-                                         final List<Repo> all, final int offset,
-                                         final boolean aiSwitched) {
-        int from = Math.min(offset, all.size());
-        int to = Math.min(from + 5, all.size());
-
+    private static LinearLayout cardShell(final Activity act, final String tagText) {
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 8));
@@ -955,16 +924,80 @@ public final class AiSheet {
         bg.setColor(0xF2FFFFFF);
         bg.setStroke(Math.max(1, dp(act, 1)), 0x33B4C6D7);
         box.setBackground(bg);
+        box.setContentDescription(tagText);
+        return box;
+    }
+
+    private static void addCardHead(final Activity act, final LinearLayout box, final TextView head) {
+        head.setTextSize(11f);
+        head.setTextColor(Ui.textSoft(act));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.bottomMargin = dp(act, 2);
+        box.addView(head, hlp);
+    }
+
+    private static LinearLayout addCardRows(final Activity act, final LinearLayout box) {
+        LinearLayout rows = new LinearLayout(act);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        box.addView(rows, new LinearLayout.LayoutParams(-1, -2));
+        return rows;
+    }
+
+    private static LinearLayout addCardOps(final Activity act, final LinearLayout box) {
+        LinearLayout ops = new LinearLayout(act);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+        olp.topMargin = dp(act, 8);
+        box.addView(ops, olp);
+        return ops;
+    }
+
+    private static TextView cardButton(final Activity act, final String text, final boolean solid) {
+        TextView b = new TextView(act);
+        b.setText(text);
+        b.setTextSize(solid ? 11.5f : 11f);
+        b.setGravity(Gravity.CENTER);
+        b.setTextColor(solid ? 0xFFFFFFFF : Ui.textPrimary(act));
+        b.getPaint().setFakeBoldText(true);
+        b.setBackground(solid ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6)
+                : Ui.gradient(act, 999f, 0xFFEAF1FF, 0xFFDCE8FF));
+        return b;
+    }
+
+    private static void buildRepoCard(final Activity act, final LinearLayout container,
+                                      final Runnable scroll, final RepoCard c) {
+        LinearLayout box = cardShell(act, "repo-card");
+        c.head = new TextView(act);
+        addCardHead(act, box, c.head);
+        c.rows = addCardRows(act, box);
+        c.ops = addCardOps(act, box);
+        c.box = box;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(act, 6);
+        if (container != null) container.addView(box, lp);
+    }
+
+    /** 重画同一张卡：先清空行区和操作区，再按页填。翻页 = 调这个。 */
+    private static void fillRepoCard(final RepoCard c, final int offset) {
+        final Activity act = c.act;
+        final int total = c.all.size();
+        int from = Math.max(0, Math.min(offset, total));
+        int to = Math.min(from + PAGE, total);
+        c.offset = from;
+
+        c.rows.removeAllViews();
+        c.ops.removeAllViews();
+        c.head.setText("站内搜到 " + total + " 个，第 " + (from + 1) + "–" + to + " 个：");
 
         for (int i = from; i < to; i++) {
-            final Repo r = all.get(i);
+            final Repo r = c.all.get(i);
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
             rlp.topMargin = dp(act, 6);
 
-            // 头像：26dp 圆形，ImageLoader 内存/磁盘缓存，加载不出就留一个淡色圆底
             android.widget.ImageView av = new android.widget.ImageView(act);
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(act, 26), dp(act, 26));
             alp.rightMargin = dp(act, 8);
@@ -988,8 +1021,27 @@ public final class AiSheet {
             txt.addView(dd);
             row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
 
+            // 作者没发过可下载文件时，这一格直接是「主页」：点一下进作者页，
+            // 不用先点「下载」吃一条「无资产」的提示再手动去找入口。
+            final String full = r.fullName == null || r.fullName.isEmpty()
+                    ? r.owner + "/" + r.name : r.fullName;
+            final boolean noRes = RepoVer.noRes(full);
+            final Runnable openAuthor = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(act, AuthorActivity.class);
+                        i.putExtra(AuthorActivity.EXTRA_LOGIN, r.owner);
+                        i.putExtra(AuthorActivity.EXTRA_REPO, full);
+                        i.putExtra(AuthorActivity.EXTRA_SOURCE, r.source);
+                        act.startActivity(i);
+                    } catch (Throwable e) {
+                        Tip.show(act, "打不开主页：" + e);
+                    }
+                }
+            };
             final TextView go = new TextView(act);
-            go.setText("下载");
+            go.setText(noRes ? "主页" : "下载");
             go.setTextSize(11.5f);
             go.setGravity(Gravity.CENTER);
             go.setTextColor(0xFFFFFFFF);
@@ -998,9 +1050,8 @@ public final class AiSheet {
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
             glp.leftMargin = dp(act, 8);
             row.addView(go, glp);
-            box.addView(row, rlp);
+            c.rows.addView(row, rlp);
 
-            // 点整行进仓库主页（版本 / 截图 / 说明都在那儿）
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1015,6 +1066,10 @@ public final class AiSheet {
             go.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    if ("主页".equals(String.valueOf(go.getText()))) {
+                        openAuthor.run();
+                        return;
+                    }
                     go.setText("取包…");
                     go.setEnabled(false);
                     GithubClient.release(r, new GithubClient.Callback<Release>() {
@@ -1023,7 +1078,11 @@ public final class AiSheet {
                             go.setText("下载");
                             go.setEnabled(true);
                             if (error != null || rel == null || rel.assets.isEmpty()) {
-                                Tip.show(act, "这个仓库没有可下文件：" + (error == null ? "无资产" : error));
+                                // 无资产：按钮就地变成「主页」，用户下一步有路可走，不会被卡在提示上
+                                go.setText("主页");
+                                go.setBackground(Ui.subtle(act, 999f));
+                                go.setTextColor(Ui.col(act, R.color.accent_dark));
+                                Tip.show(act, "没有可下文件，已切成「主页」，点它看作者");
                                 return;
                             }
                             Asset pick = null;
@@ -1067,122 +1126,616 @@ public final class AiSheet {
             });
         }
 
-        // 底部操作行：换一批 / 让 AI 换词
-        LinearLayout ops = new LinearLayout(act);
-        ops.setOrientation(LinearLayout.HORIZONTAL);
-        ops.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
-        olp.topMargin = dp(act, 8);
-
         TextView pageInfo = new TextView(act);
-        pageInfo.setText((from + 1) + "–" + to + " / " + all.size());
+        pageInfo.setText((from + 1) + "–" + to + " / " + total);
         pageInfo.setTextSize(10.5f);
         pageInfo.setTextColor(Ui.textSoft(act));
-        ops.addView(pageInfo, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.ops.addView(pageInfo, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        if (to < all.size()) {
-            TextView more = new TextView(act);
-            more.setText("换一批");
-            more.setTextSize(11f);
-            more.setGravity(Gravity.CENTER);
-            more.setTextColor(Ui.textPrimary(act));
-            more.getPaint().setFakeBoldText(true);
-            more.setBackground(Ui.gradient(act, 999f, 0xFFEAF1FF, 0xFFDCE8FF));
+        if (to < total) {
+            TextView more = cardButton(act, "下一页", false);
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(act, 62), dp(act, 28));
             mlp.rightMargin = dp(act, 8);
-            ops.addView(more, mlp);
+            c.ops.addView(more, mlp);
             more.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    addCandidateCard(act, list, head, scroll, question, keyword, all, to, aiSwitched);
+                    fillRepoCard(c, to);
+                    if (c.scroll != null) c.scroll.run();
+                }
+            });
+        } else if (total > PAGE) {
+            TextView first = cardButton(act, "第一页", false);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(act, 62), dp(act, 28));
+            flp.rightMargin = dp(act, 8);
+            c.ops.addView(first, flp);
+            first.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    fillRepoCard(c, 0);
+                    if (c.scroll != null) c.scroll.run();
                 }
             });
         }
 
-        TextView rewrite = new TextView(act);
-        rewrite.setText(aiSwitched ? "AI 再换词" : "AI 换词");
-        rewrite.setTextSize(11f);
-        rewrite.setGravity(Gravity.CENTER);
-        rewrite.setTextColor(0xFFFFFFFF);
-        rewrite.getPaint().setFakeBoldText(true);
-        rewrite.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(dp(act, 74), dp(act, 28));
-        ops.addView(rewrite, wlp);
-        rewrite.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                rewrite.setEnabled(false);
-                rewrite.setText("换词中…");
-                AiClient.keywords(act, question, new AiClient.Callback() {
-                    @Override
-                    public void onOk(String raw) {
-                        String k = tidyKeyword(raw);
-                        if (k.isEmpty() || k.equalsIgnoreCase(keyword)) {
-                            rewrite.setEnabled(true);
-                            rewrite.setText("AI 再换词");
-                            Tip.show(act, "AI 也没想到别的说法，先用手动关键词：搜:xxx");
-                            return;
+        if (c.question != null && from == 0) {
+            TextView rewrite = cardButton(act, c.aiSwitched ? "AI 再换词" : "AI 换词", true);
+            c.ops.addView(rewrite, new LinearLayout.LayoutParams(dp(act, 74), dp(act, 28)));
+            final TextView rw = rewrite;
+            rw.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    rw.setEnabled(false);
+                    rw.setText("换词中…");
+                    final String q = c.question;
+                    final String oldKw = c.keyword;
+                    AiClient.keywords(c.act, q, new AiClient.Callback() {
+                        @Override
+                        public void onOk(String raw) {
+                            try {
+                                String k = tidyKeyword(raw);
+                                if (k.isEmpty() || k.equalsIgnoreCase(oldKw)) {
+                                    rw.setEnabled(true);
+                                    rw.setText(c.aiSwitched ? "AI 再换词" : "AI 换词");
+                                    Tip.show(c.act, "AI 也没想到别的说法，先用手动关键词：搜:xxx");
+                                    return;
+                                }
+                                runSearch(c.act, c.list, null, null, c.scroll, q, k, false, true);
+                            } catch (Throwable e) {
+                                try {
+                                    rw.setEnabled(true);
+                                    rw.setText("AI 换词");
+                                } catch (Throwable ignored) {
+                                }
+                            }
                         }
-                        runSearch(act, list, null, null, scroll, question, k, false, true);
-                    }
 
+                        @Override
+                        public void onErr(String msg) {
+                            try {
+                                rw.setEnabled(true);
+                                rw.setText(c.aiSwitched ? "AI 再换词" : "AI 换词");
+                            } catch (Throwable ignored) {
+                            }
+                            Tip.show(c.act, "换词失败：" + msg);
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    /** 独立卡片（搜索页/命令触发的老路径）。 */
+    private static void addCandidateCard(final Activity act, final LinearLayout list,
+                                         final TextView head, final Runnable scroll,
+                                         final String question, final String keyword,
+                                         final List<Repo> all, final int offset,
+                                         final boolean aiSwitched) {
+        RepoCard c = new RepoCard();
+        c.act = act;
+        c.list = list;
+        c.scroll = scroll;
+        c.question = question;
+        c.keyword = keyword == null ? "" : keyword;
+        c.aiSwitched = aiSwitched;
+        if (all != null) c.all.addAll(all);
+        buildRepoCard(act, list, scroll, c);
+        fillRepoCard(c, offset);
+    }
+
+    private static void buildMusicCard(final Activity act, final LinearLayout container,
+                                       final Runnable scroll, final MusicCard c) {
+        LinearLayout box = cardShell(act, "music-card");
+        c.head = new TextView(act);
+        addCardHead(act, box, c.head);
+        c.rows = addCardRows(act, box);
+        c.ops = addCardOps(act, box);
+        c.box = box;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(act, 6);
+        if (container != null) container.addView(box, lp);
+    }
+
+    /** 重画同一张音乐卡：翻页也在卡内换，不叠新卡。 */
+    private static void fillMusicCard(final MusicCard c, final int offset) {
+        final Activity act = c.act;
+        final int total = c.all.size();
+        int from = Math.max(0, Math.min(offset, total));
+        int to = Math.min(from + PAGE, total);
+        c.offset = from;
+
+        c.rows.removeAllViews();
+        c.ops.removeAllViews();
+        c.head.setText("音乐 · " + c.keyword + "   第 " + (from + 1) + "–" + to + " 首 / 共 " + total + " 首");
+
+        for (int i = from; i < to; i++) {
+            final MediaClient.Item it = c.all.get(i);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.topMargin = dp(act, 6);
+
+            final android.widget.ImageView cov = new android.widget.ImageView(act);
+            cov.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable cbg = new GradientDrawable();
+            cbg.setCornerRadius(dp(act, 8));
+            cbg.setColor(0xFFDCE8FF);
+            cov.setBackground(cbg);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 34), dp(act, 34));
+            clp.rightMargin = dp(act, 8);
+            row.addView(cov, clp);
+            if (it.cover != null && !it.cover.isEmpty()) {
+                ImageLoader.load(it.cover, new ImageLoader.Callback() {
                     @Override
-                    public void onErr(String message) {
-                        rewrite.setEnabled(true);
-                        rewrite.setText("AI 再换词");
-                        Tip.show(act, "换词失败：" + message);
+                    public void onLoaded(final android.graphics.Bitmap b) {
+                        if (b == null) return;
+                        cov.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (b.isRecycled()) return;
+                                cov.setImageBitmap(b);
+                            }
+                        });
                     }
                 });
             }
-        });
 
-        box.addView(ops, olp);
-        if (head != null) {
-            head.setText("站内搜到 " + all.size() + " 个，第 " + (from + 1) + "–" + to + " 个：");
+            LinearLayout txt = new LinearLayout(act);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            TextView n = new TextView(act);
+            n.setText(it.title == null ? "" : it.title);
+            n.setTextSize(12.5f);
+            n.setTextColor(Ui.textPrimary(act));
+            n.setMaxLines(2);
+            n.getPaint().setFakeBoldText(true);
+            txt.addView(n);
+            TextView dd = new TextView(act);
+            dd.setText(oneLine(it.sub));
+            dd.setTextSize(10.5f);
+            dd.setTextColor(Ui.textSoft(act));
+            dd.setMaxLines(1);
+            txt.addView(dd);
+            row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            final TextView play = new TextView(act);
+            play.setText("播放");
+            play.setTextSize(11.5f);
+            play.setGravity(Gravity.CENTER);
+            play.setTextColor(0xFFFFFFFF);
+            play.getPaint().setFakeBoldText(true);
+            play.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
+            plp.leftMargin = dp(act, 8);
+            row.addView(play, plp);
+            c.rows.addView(row, rlp);
+
+            play.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    play.setText("取源…");
+                    play.setEnabled(false);
+                    MediaClient.songUrl(it.id, new MediaClient.UrlCb() {
+                        @Override
+                        public void onUrl(final String url, String error) {
+                            act.runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    play.setText("播放");
+                                    play.setEnabled(true);
+                                    if (url == null || url.isEmpty()) {
+                                        Tip.show(act, "这首取不到直链：" + (error == null ? "版权限制" : error));
+                                        return;
+                                    }
+                                    try {
+                                        MediaBar.play(act, it.title, url);
+                                    } catch (Throwable e) {
+                                        Tip.show(act, "播放失败：" + e);
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
+            });
         }
-        list.addView(box, new LinearLayout.LayoutParams(-1, -2));
-        if (scroll != null) scroll.run();
+
+        TextView info = new TextView(act);
+        info.setText((from + 1) + "–" + to + " / " + total);
+        info.setTextSize(10.5f);
+        info.setTextColor(Ui.textSoft(act));
+        c.ops.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (to < total) {
+            TextView next = cardButton(act, "下一页", false);
+            c.ops.addView(next, new LinearLayout.LayoutParams(dp(act, 62), dp(act, 28)));
+            next.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    fillMusicCard(c, to);
+                    if (c.scroll != null) c.scroll.run();
+                }
+            });
+        } else if (total > PAGE) {
+            TextView first = cardButton(act, "第一页", false);
+            c.ops.addView(first, new LinearLayout.LayoutParams(dp(act, 62), dp(act, 28)));
+            first.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    fillMusicCard(c, 0);
+                    if (c.scroll != null) c.scroll.run();
+                }
+            });
+        }
     }
 
-    // ---- AI 请求 ------------------------------------------------------------
-
-    // ---- AI 请求 ------------------------------------------------------------
-
+    /** 独立音乐卡（老路径兼容）。 */
+    private static void addMusicCard(final Activity act, final LinearLayout list,
+                                     final View bubble, final Runnable scroll, final String kw,
+                                     final List<MediaClient.Item> all, final int offset) {
+        MusicCard c = new MusicCard();
+        c.act = act;
+        c.list = list;
+        c.scroll = scroll;
+        c.keyword = kw == null ? "" : kw;
+        if (all != null) c.all.addAll(all);
+        buildMusicCard(act, list, scroll, c);
+        fillMusicCard(c, offset);
+    }
     private static void ask(final Activity act, final LinearLayout list,
                             final TextView send, final TextView meta, final Runnable scroll,
                             String q, String attach, String attachName, String image,
                             final TextView bubble) {
         stickBottom = true;          // 发出去就是要看回复，先把跟随打开
-        send.setEnabled(false);
-        send.setAlpha(0.7f);
-        meta.setText(metaText(act));
+        if (send != null) {
+            send.setEnabled(false);
+            send.setAlpha(0.7f);
+        }
+        if (meta != null) meta.setText(metaText(act));
         // 2.30.31：带上最近 12 条（不含刚发这条），多轮能接得上
         String hist = AiStore.recentText(act, 12, 1);
-        AiClient.chat(act, q, attach, attachName, image, hist, new AiClient.Callback() {
+        // 2.30.35：档位由 AiClient 按问句难度自动判，界面上只显示「思考中 · 中档」这一行进度
+        final int effort = AiClient.autoEffort(q);
+        if (effort != AiClient.EFFORT_LOW) {
+            bubble.setText("思考中 · " + AiClient.effortCn(effort) + "档…");
+        }
+        final boolean[] silent = {false};
+        // 2.30.47：本轮流程区的插入游标，从正文气泡的位置开始，思考/工具/卡片全往下排，
+        // 正文气泡被一直顶在最底下 —— 新内容是从下往上挤的。
+        // 容器建不出来就整个流程区降级为 null：思考/工具/卡片都不画，但正文和错误照常出，
+        // 绝不允许因为一块中间过程没插进去就把整条回复也吞了（2.30.48 的硬兜底）。
+        LinearLayout tmpFlow;
+        try {
+            tmpFlow = newFlow(act, list, bubble);
+        } catch (Throwable e) {
+            tmpFlow = null;
+        }
+        final LinearLayout flow = tmpFlow;
+        final Object[] cardHolder = {null};   // [0] = RepoCard / MusicCard，一张卡反复用
+        View tmpRun = null;
+        try {
+            tmpRun = addRunRow(act, flow, "运行中 · 深度思考…");
+        } catch (Throwable ignored) {
+        }
+        final View runRow = tmpRun;
+        if (scroll != null) scroll.run();
+        AiClient.chat(act, q, attach, attachName, image, hist, new AiClient.ToolRunner() {
+            @Override
+            public String run(String name, String args) {
+                return toolRun(act, list, scroll, flow, silent, cardHolder, name, args);
+            }
+        }, new AiClient.Sink() {
+            @Override
+            public void onReason(String effortCn, String think) {
+                // 思考挂在气泡上面、正文永远在最下面（2.30.45）
+                addThinkRow(act, flow, think, effortCn);
+                if (scroll != null) scroll.run();
+            }
+
+            @Override
+            public void onTool(String line) {
+                addToolRow(act, flow, line);
+                if (scroll != null) scroll.run();
+            }
+        }, new AiClient.Callback() {
             @Override
             public void onOk(String reply) {
-                String r = (reply == null || reply.trim().isEmpty()) ? "（空回复）" : runMarkup(act, reply);
+                // 2.30.34/35：回答里可能带 [[ACT:xxx|参数]] 命令，由这里接手执行
+                String r = (reply == null || reply.trim().isEmpty()) ? "（空回复）"
+                        : runMarkup(act, reply, new Hook() {
+                    @Override
+                    public void onLocal(String kw) {
+                        runSearch(act, list, send, meta, scroll, null, kw, false, false);
+                    }
+
+                    @Override
+                    public void onDownload(String fullName) {
+                        downloadByRepo(act, list, scroll, fullName);
+                    }
+                });
+                removeRunRow(flow, runRow);
+                if (silent[0] && cardHolder[0] != null) {
+                    // 2.30.46：卡片已经把这批资源列全了，模型那段复述不要了，气泡直接收起
+                    bubble.setVisibility(View.GONE);
+                    AiStore.append(act, "ai", "（已出资源卡片）", null);
+                    if (send != null) {
+                        send.setEnabled(true);
+                        send.setAlpha(1f);
+                    }
+                    if (scroll != null) scroll.run();
+                    if (meta != null) meta.setText(metaText(act));
+                    return;
+                }
                 bubble.setText(r);
                 AiStore.append(act, "ai", r, null);
-                send.setEnabled(true);
-                send.setAlpha(1f);
-                scroll.run();
+                if (meta != null) meta.setText(metaText(act));
+                if (send != null) {
+                    send.setEnabled(true);
+                    send.setAlpha(1f);
+                }
+                if (scroll != null) scroll.run();
             }
 
             @Override
             public void onErr(String message) {
+                removeRunRow(flow, runRow);
                 String r = "请求失败：" + message;
                 bubble.setText(r);
                 AiStore.append(act, "ai", r, null);
-                send.setEnabled(true);
-                send.setAlpha(1f);
-                scroll.run();
+                if (send != null) {
+                    send.setEnabled(true);
+                    send.setAlpha(1f);
+                }
+                if (scroll != null) scroll.run();
             }
         });
     }
 
+    /**
+     * 思考过程行（2.30.35）：灰色小字，默认只显示前两行，点一下展开全文、再点收起。
+     *
+     * <p>为什么单独一条：思考动辄上千字，塞进回答那个气泡会把正文淹掉。
+     */
+    /** 工具调用行（2.30.42）：一行灰字「→ web_search …」，跑完不删，留着给用户看过程。 */
+    private static void addToolRow(final Activity act, final LinearLayout flow, String line) {
+        if (line == null || line.trim().isEmpty()) return;
+        TextView tv = new TextView(act);
+        tv.setText(line.trim());
+        tv.setTextSize(10.5f);
+        tv.setTextColor(Ui.textSoft(act));
+        tv.setPadding(dp(act, 10), dp(act, 3), dp(act, 10), dp(act, 3));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(act, 4);
+        lp.leftMargin = dp(act, 2);
+        flowAdd(flow, tv, lp);
+    }
+
+    /**
+     * 工具分发（2.30.42）：跑在 ai-agent 后台线程；要碰界面的（跳页、取包）切回主线程再执行。
+     * 返回值就是回灌给模型的 tool 消息内容。
+     */
+    private static String toolRun(final Activity act, final LinearLayout list, final Runnable scroll,
+                                  final LinearLayout flow, final boolean[] silent,
+                                  final Object[] cardHolder, final String name, String args) {
+        if (name == null) return "工具名为空";
+        if ("search_repo".equals(name)) {
+            final String kw = quickArg(args, "query");
+            if (kw.isEmpty()) return "关键词为空";
+            final List<Repo> raw = AiTools.repoList(kw);
+            if (raw.isEmpty()) return "站内 0 条结果（关键词：" + kw + "）";
+            final List<Repo> all = rank(raw, kw);
+            final List<Repo> use = all.isEmpty() ? raw : all;
+            final java.util.ArrayList<Repo> list2 = new java.util.ArrayList<>(use);
+            final RepoCard live = (cardHolder != null && cardHolder[0] instanceof RepoCard)
+                    ? (RepoCard) cardHolder[0] : null;
+            if (act != null) {
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            RepoCard c = live;
+                            if (c == null || !(c.box.getParent() instanceof LinearLayout)) {
+                                c = new RepoCard();
+                                c.act = act;
+                                c.list = list;
+                                c.scroll = scroll;
+                                buildRepoCard(act, flow, scroll, c);
+                                if (cardHolder != null) cardHolder[0] = c;
+                            }
+                            c.question = null;
+                            c.keyword = kw;
+                            c.aiSwitched = false;
+                            c.all.clear();
+                            c.all.addAll(list2);
+                            fillRepoCard(c, 0);
+                            AiStore.appendCard(act, kw, reposToJson(list2, 20));
+                            silent[0] = true;
+                            if (scroll != null) scroll.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+            StringBuilder sb = new StringBuilder("已在界面出候选卡（可下一页 / AI 换词 / 点主页 / 点下载），前 10 个：\n");
+            int n = 0;
+            for (Repo r : list2) {
+                if (n++ >= PAGE) break;
+                sb.append(n).append(". ").append(r.fullName)
+                        .append(r.stars > 0 ? " ★" + r.stars : "")
+                        .append(r.desc == null || r.desc.isEmpty() ? "" : " " + oneLine(r.desc))
+                        .append("\n");
+            }
+            return sb.toString();
+        }
+        if ("search_music".equals(name)) {
+            final String kw = quickArg(args, "query");
+            if (kw.isEmpty()) return "关键词为空";
+            final List<MediaClient.Item> items = AiTools.musicList(kw);
+            if (items.isEmpty()) return "没搜到音乐（关键词：" + kw + "）";
+            final MusicCard liveM = (cardHolder != null && cardHolder[0] instanceof MusicCard)
+                    ? (MusicCard) cardHolder[0] : null;
+            if (act != null) {
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            MusicCard c = liveM;
+                            if (c == null || !(c.box.getParent() instanceof LinearLayout)) {
+                                c = new MusicCard();
+                                c.act = act;
+                                c.list = list;
+                                c.scroll = scroll;
+                                buildMusicCard(act, flow, scroll, c);
+                                if (cardHolder != null) cardHolder[0] = c;
+                            }
+                            c.keyword = kw;
+                            c.all.clear();
+                            c.all.addAll(items);
+                            fillMusicCard(c, 0);
+                            silent[0] = true;
+                            if (scroll != null) scroll.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+            return AiTools.describeMusic(items, kw);
+        }
+
+        if ("web_search".equals(name) || "web_fetch".equals(name)
+                || "installed_app".equals(name) || "device_info".equals(name)
+                || "remember".equals(name) || "recall".equals(name)) {
+            return AiTools.run(act, name, args);
+        }
+        if ("open_page".equals(name)) {
+            final String page = quickArg(args, "page");
+            if (act == null) return "没有界面可跳";
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (act instanceof MainActivity) ((MainActivity) act).aiGo(page);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            return "已跳转到「" + page + "」页面";
+        }
+        if ("download_release".equals(name)) {
+            final String repo = quickArg(args, "repo");
+            if (repo.isEmpty()) return "repo 为空，要 owner/repo";
+            if (act == null) return "没有界面可操作";
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    downloadByRepo(act, list, scroll, repo);
+                }
+            });
+            return "已把 " + repo + " 的最新 Release 交给下载流程（弹选择框请用户确认）";
+        }
+        return "没有这个工具：" + name;
+    }
+
+    /** 从工具参数 JSON 里抠一个字符串字段（不依赖 org.json 的异常路径）。 */
+    private static String quickArg(String args, String key) {
+        if (args == null) return "";
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(args);
+            String v = o.optString(key, "");
+            return v == null ? "" : v.trim();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    private static void addThinkRow(final Activity act, final LinearLayout flow,
+                                    final String think, final String effortCn) {
+        if (think == null || think.trim().isEmpty()) return;
+        String full = think.trim();
+        final String brief = brief(full, 120);
+        final TextView tv = new TextView(act);
+        tv.setText("思考 · " + effortCn + "档 · 点开\n" + brief);
+        tv.setTextSize(10.5f);
+        tv.setTextColor(Ui.textSoft(act));
+        tv.setLineSpacing(dp(act, 1), 1f);
+        tv.setPadding(dp(act, 10), dp(act, 7), dp(act, 10), dp(act, 7));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(act, 12));
+        bg.setColor(0x33FFFFFF);
+        bg.setStroke(Math.max(1, dp(act, 1)), 0x1FA0AEC0);
+        tv.setBackground(bg);
+        final boolean[] open = {false};
+        tv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open[0] = !open[0];
+                tv.setText(open[0] ? ("思考 · " + effortCn + "档 · 收起\n" + full)
+                        : ("思考 · " + effortCn + "档 · 点开\n" + brief));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(act, 6);
+        lp.rightMargin = dp(act, 6);
+        flowAdd(flow, tv, lp);
+    }
+
+    /** 把新视图插到参考视图（正文气泡）前面，保证「思考 → 工具 → 正文」这个顺序。 */
+    private static void insertBefore(LinearLayout list, View v, LinearLayout.LayoutParams lp, View ref) {
+        try {
+            int idx = ref == null ? -1 : list.indexOfChild(ref);
+            if (idx >= 0) list.addView(v, idx, lp);
+            else list.addView(v, lp);
+        } catch (Throwable e) {
+            try {
+                list.addView(v, lp);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 运行指示：一个小转圈 + 一行字，请求时挂上、回来就摘掉（2.30.45）。 */
+    private static View addRunRow(Activity act, final LinearLayout flow, String text) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(act, 8), dp(act, 4), dp(act, 10), dp(act, 4));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(act, 12));
+        bg.setColor(0x26FFFFFF);
+        row.setBackground(bg);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(act, null,
+                android.R.attr.progressBarStyleSmall);
+        pb.setIndeterminate(true);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(act, 16), dp(act, 16));
+        plp.rightMargin = dp(act, 6);
+        row.addView(pb, plp);
+        TextView tv = new TextView(act);
+        tv.setText(text);
+        tv.setTextSize(11f);
+        tv.setTextColor(Ui.textSoft(act));
+        row.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.topMargin = dp(act, 5);
+        flowAdd(flow, row, rlp);
+        return row;
+    }
+
+    private static void removeRunRow(final LinearLayout list, View row) {
+        try {
+            if (row != null && row.getParent() == list) list.removeView(row);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 取前 n 个字符，换行压成一个空格，末尾加省略号。 */
+    private static String brief(String s, int n) {
+        String t = s.replace('\n', ' ').replaceAll("\\s+", " ").trim();
+        return t.length() <= n ? t : t.substring(0, n) + "…";
+    }
+
+    /** 副标题只留历史条数（2.30.45：模型 ID 一个都不显示）。 */
     private static String metaText(Activity act) {
-        return AiClient.model(act) + " · 历史 " + AiStore.count(act) + " 条";
+        return "历史 " + AiStore.count(act) + " 条";
     }
 
     /**
@@ -1288,21 +1841,48 @@ public final class AiSheet {
     }
 
     /**
-     * 处理模型回答里的动作标记：{@code [[ACT:open|settings]]}。
+     * 模型的「动作标记」回调（2.30.37 只留站内两件事）。
+     *
+     * <p>站外搜索整层移除：模型不再有 web / music / video / url 这些出网命令，
+     * 只剩 {@code [[ACT:search|词]]} 站内搜仓库 和 {@code [[ACT:dl|owner/repo]]} 站内取包。
+     */
+    private interface Hook {
+        void onLocal(String kw);
+
+        void onDownload(String fullName);
+    }
+
+    private static String runMarkup(Activity act, String reply) {
+        return runMarkup(act, reply, null);
+    }
+
+    /**
+     * 处理模型回答里的动作标记：{@code [[ACT:open|settings]]} / {@code [[ACT:web|词]]} / {@code [[ACT:search|词]]}。
      *
      * <p>标记在执行后从文本里剥掉，用户看到的还是一句人话，不会冒出方括号。
      */
-    private static String runMarkup(Activity act, String reply) {
+    /**
+     * 处理模型回答里的动作标记：{@code [[ACT:open|settings]]} / {@code [[ACT:search|词]]} / {@code [[ACT:dl|owner/repo]]}。
+     *
+     * <p>标记在执行后从文本里剥掉，用户看到的还是一句人话，不会冒出方括号。
+     */
+    private static String runMarkup(Activity act, String reply, final Hook hook) {
         if (reply == null) return "";
         String out = reply;
         try {
-            Matcher m = Pattern.compile("\\[\\[ACT:(open|search)\\|([^\\]]+)\\]\\]").matcher(reply);
+            Matcher m = Pattern.compile("\\[\\[ACT:(open|search|dl)\\|([^\\]]+)\\]\\]").matcher(reply);
             StringBuffer sb = new StringBuffer();
             while (m.find()) {
                 String kind = m.group(1);
                 String arg = m.group(2).trim();
-                if ("open".equals(kind) && act instanceof MainActivity) {
-                    ((MainActivity) act).aiGo(arg);
+                if ("open".equals(kind)) {
+                    if (act instanceof MainActivity) ((MainActivity) act).aiGo(arg);
+                } else if (hook == null || arg.isEmpty()) {
+                    // 没接命令执行就只把标记剥掉
+                } else if ("search".equals(kind)) {
+                    hook.onLocal(arg);
+                } else if ("dl".equals(kind)) {
+                    hook.onDownload(arg);
                 }
                 m.appendReplacement(sb, "");
             }

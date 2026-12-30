@@ -42,6 +42,10 @@ final class ApiCache {
     private static long totalBytes = 0;
     private static long limitedUntil = 0;
     private static String limitedReason = "";
+    // 2.30.52：把 GitHub 回的额度快照存下来，提示里就能报「已用 X/Y」而不是只写死 60/5000
+    private static int quotaLimit = 0;
+    private static int quotaLeft = 0;
+    private static long quotaAt = 0;
 
     private ApiCache() {
     }
@@ -151,6 +155,25 @@ final class ApiCache {
         }
     }
 
+    /** 每次请求回来记一次额度（X-RateLimit-Limit / X-RateLimit-Remaining）。 */
+    static synchronized void quota(int limit, int left) {
+        if (limit <= 0) return;
+        quotaLimit = limit;
+        quotaLeft = Math.max(0, left);
+        quotaAt = System.currentTimeMillis();
+    }
+
+    /** 有没有令牌额度（最近一次请求带令牌时 GitHub 给的上限是 5000，匿名是 60）。 */
+    static synchronized boolean hasTokenQuota() {
+        return quotaLimit >= 1000;
+    }
+
+    /** 「已用 1234/5000」这种一行；没拿到过快照就回空串。 */
+    static synchronized String usage() {
+        if (quotaLimit <= 0 || System.currentTimeMillis() - quotaAt > 30 * 60 * 1000L) return "";
+        return "已用 " + (quotaLimit - quotaLeft) + "/" + quotaLimit;
+    }
+
     static synchronized boolean limited() {
         return System.currentTimeMillis() < limitedUntil;
     }
@@ -163,6 +186,43 @@ final class ApiCache {
 
     static synchronized String reason() {
         return limitedReason == null ? "" : limitedReason;
+    }
+
+    /**
+     * 2.30.50：限流统一文案。以前各页面各写一句（「等 1 分钟再搜」「网络限流，点换一批重试」），
+     * 用户根本不知道还剩多久、也不知道加 Token 就能解决。现在只有这一份口径。
+     */
+    static String hint() {
+        int left = leftSeconds();
+        String used = usage();
+        boolean tk = hasTokenQuota() || tiedToken();
+        if (left <= 0) return "GitHub 接口限流已恢复，可以再试";
+        int min = Math.max(1, (left + 59) / 60);
+        if (tk) {
+            // 已绑定令牌还报限流：那是令牌自己的 5000 次打完了，不能再劝他「去填令牌」
+            return "GitHub 接口限流 · 约 " + min + " 分钟后自动恢复"
+                    + "（令牌额度 " + (used.isEmpty() ? "5000 次/小时" : used) + "，已用尽；换一个令牌可立刻恢复）";
+        }
+        return "GitHub 接口限流 · 约 " + min + " 分钟后自动恢复"
+                + "（匿名每小时 60 次" + (used.isEmpty() ? "" : "，" + used) + "；到「我的 GitHub」绑定令牌可提到 5000 次/小时）";
+    }
+
+    /** 本机有没有绑令牌（给文案判口径用，不引入网络依赖）。 */
+    private static boolean tiedToken() {
+        try {
+            android.content.Context c = GithubApi.AppHolder.ctx();
+            return c != null && GithubApi.hasToken(c);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 一行短版（塞进标题下面那一行 hint 用）。 */
+    static String shortHint() {
+        int left = leftSeconds();
+        if (left <= 0) return "限流已恢复";
+        int min = Math.max(1, (left + 59) / 60);
+        return "接口限流 · 约 " + min + " 分钟后恢复" + (tiedToken() ? " · 换令牌" : " · 绑令牌可解");
     }
 
     static synchronized void clearLimit() {

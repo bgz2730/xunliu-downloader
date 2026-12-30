@@ -717,8 +717,7 @@ public final class RepoSheet {
             }
         });
         // ---------- 版本列表
-        // 2.30.115：用户要求把版本卡片整块移除，这里一个总闸。false = 不建行、不挂「概览」、不撑高度。
-        final boolean VER_ZONE = false;
+        final boolean VER_ZONE = true;   // 2.30.116：版本列表回来了
         final TextView verLabel = d.findViewById(R.id.verLabel);
         verLabel.setText("全部版本（" + rels.size() + "）");
         // 标题行右侧挂一个「概览」：站内直接看这个仓库的项目主页（不用跳外部浏览器）。
@@ -1355,7 +1354,10 @@ public final class RepoSheet {
         r.body.setVisibility(r.open ? View.VISIBLE : View.GONE);
         r.note.setVisibility(r.open && !TextUtils.isEmpty(r.brief) ? View.VISIBLE : View.GONE);
         r.arrow.animate().rotation(r.open ? 180f : 0f).setDuration(160).start();
-        r.item.setBackground(r.open ? Ui.subtle(act, Ui.R_BTN) : null);
+        // 2.30.116：展开的版本原本整块挂一个 R_BTN（999 圆角）浅底，把标题 + 一长串资产
+        // 包成一只巨大胶囊，屏幕上看就是那一圈跨半个面板的弧。这里不再挂整块底：
+        // 标题直接平铺，资产各自一张小卡（16dp），弧线消失。
+        r.item.setBackground(null);
     }
 
     private static void bindCircle(final Activity act, String url, final ImageView iv,

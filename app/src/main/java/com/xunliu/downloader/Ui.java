@@ -155,6 +155,16 @@ public final class Ui {
         } catch (Throwable ignored) {
         }
         try {
+            // 2.30.86：系统栏「对比度 scrim」关掉。Android 10+ 默认给透明导航栏压一层半透明黑，
+            // 在深色主题下就是页面底部那条 20dp 左右的纯黑条（换页后看着像上页残留的印）。
+            android.view.Window w = a.getWindow();
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                w.setNavigationBarContrastEnforced(false);
+                w.setStatusBarContrastEnforced(false);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
             androidx.core.view.WindowInsetsControllerCompat ic =
                     androidx.core.view.WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView());
             if (ic == null) return;

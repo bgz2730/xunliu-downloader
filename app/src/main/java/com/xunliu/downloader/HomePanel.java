@@ -129,10 +129,18 @@ public final class HomePanel {
                 Ui.dp(act, 140) + navInset(act));
         sc.addView(col, new android.widget.ScrollView.LayoutParams(-1, -2));
 
+        // 2.30.86：标题行 / 统计行 / 分类 chips 收进固定带，消息列表从带子下面穿过去
+        LinearLayout band = new LinearLayout(act);
+        band.setOrientation(LinearLayout.VERTICAL);
+        band.setPadding(Ui.dp(act, 20), 0, Ui.dp(act, 20), Ui.dp(act, 4));
+        band.setBackground(Ui.headBackdrop(act));
+        band.setElevation(Ui.dp(act, 3));
+        wrap.addView(band, new FrameLayout.LayoutParams(-1, -2));   // 后加 → 盖在 ScrollView 上面
+
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        col.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        band.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         TextView title = new TextView(act);
         title.setText("消息");
@@ -216,14 +224,14 @@ public final class HomePanel {
         sum.setEllipsize(TextUtils.TruncateAt.END);
         sum.setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 14));   // 标题↔副标题 6dp，副标题↔chips 14dp
         sum.setLineSpacing(Ui.dp(act, 3), 1f);
-        col.addView(sum);
+        band.addView(sum);
 
         LinearLayout chips = new LinearLayout(act);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         HorizontalScrollView chipScroll = new HorizontalScrollView(act);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.addView(chips);
-        col.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
+        band.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -233,6 +241,19 @@ public final class HomePanel {
         msgSummary = sum;
         msgList = list;
         msgChips = chips;
+
+        // 固定带高度变化（这里只会因为字体/分类换了行数微调）就把 ScrollView 的顶部让出来
+        final android.widget.ScrollView fsc = sc;
+        band.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int orr, int ob) {
+                int h = b - t;
+                if (h > 0 && fsc.getPaddingTop() != h) {
+                    fsc.setPadding(fsc.getPaddingLeft(), h, fsc.getPaddingRight(), fsc.getPaddingBottom());
+                }
+            }
+        });
         return wrap;
     }
 

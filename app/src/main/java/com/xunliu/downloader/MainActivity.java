@@ -271,8 +271,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (useRv) {
             homeList.setPadding(dp(padH), statusBarHeight() + dp(14), dp(padH), dp(150));
         } else {
-            // 2.30.85：状态栏留白交给吸顶区，这里只留 14dp，列表才能贴着搜索/公告往下滚
-            content.setPadding(dp(padH), dp(14), dp(padH), dp(150));
+            // 2.30.86：顶部留白全部交给吸顶带，内容 0dp 起排，快捷入口紧贴历史记录下面
+            content.setPadding(dp(padH), 0, dp(padH), dp(150));
         }
         setupStickyHead(padH);
 
@@ -3411,7 +3411,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.VERTICAL);
-            head.setPadding(dp(padH), statusBarHeight() + dp(4), dp(padH), dp(8));
+            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), dp(6));
             head.setBackground(Ui.headBackdrop(this));
 
             int[] ids = {R.id.heroBox, R.id.searchRow, R.id.historyScroll};
@@ -3432,10 +3432,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
             final ScrollView sv = scroll;
             if (sv != null) {
+                // 双保险：首帧 layout 之前也先按 head 高度让一次，避免第一屏错位一帧
+                head.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        int h = head.getHeight();
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+                    }
+                });
                 head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                     @Override
                     public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
-                        int h = b - t;
+                        int h = v.getHeight();
                         if (h > 0 && sv.getPaddingTop() != h) {
                             sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
                         }
@@ -4252,6 +4260,27 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return false;
     }
 
+    /** 2.30.86：设置当成一个页面切过去 —— 底栏「设置」高亮、首页退场，不再是「点一下弹一层窗」。 */
+    private void paintSettingsTab(boolean on) {
+        View item = findViewById(R.id.navSettings);
+        ImageView ic = (ImageView) findViewById(R.id.navSettingsIcon);
+        TextView tx = (TextView) findViewById(R.id.navSettingsText);
+        int idle = Ui.col(this, R.color.nav_inactive_text);
+        if (item != null) item.setBackground(on ? Ui.navActive(this, ACCENT()) : null);
+        if (ic != null) ic.setColorFilter(on ? ACCENT() : idle);
+        if (tx != null) tx.setTextColor(on ? ACCENT() : idle);
+        if (on) {
+            // 其余四项全部熄灭，视觉上「当前就是设置页」
+            for (int i = 0; i < 4; i++) {
+                if (navItems[i] == null) continue;
+                navItems[i].setBackground(null);
+                navIcons[i].setColorFilter(idle);
+                navTexts[i].setTextColor(idle);
+            }
+            navSel = -1;   // 关掉设置后 setNavTab 才会重新高亮商店
+        }
+    }
+
     private void showSettings() {
         final Dialog d = sheet(R.layout.dialog_settings);
         // 目标稿的「设置」是一整页（大标题 + 分组卡 + 极光底），不是从底部升起的抽屉：
@@ -4285,6 +4314,27 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         } catch (Throwable ignored) {
         }
+
+        // 切页表现：首页 + 吸顶带先退场，设置从右侧推进来
+        if (panel != null && panel.isOpen()) panel.close();
+        if (content != null) Motion.hideQuiet(content, Motion.D_TAB);
+        if (stickyHead != null) stickyHead.setVisibility(View.GONE);
+        paintSettingsTab(true);
+        try {
+            Window w = d.getWindow();
+            if (w != null) w.setWindowAnimations(R.style.PageSlide);
+        } catch (Throwable ignored) {
+        }
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface di) {
+                paintSettingsTab(false);
+                navSel = -1;
+                if (panel != null && panel.isOpen()) return;
+                if (content != null) Motion.showQuiet(content, Motion.D_TAB);
+                setNavTab(HomePanel.TAB_STORE);   // 顺手把吸顶带恢复出来
+            }
+        });
 
         final TextView sub = d.findViewById(R.id.settingsSub);
         if (sub != null) {

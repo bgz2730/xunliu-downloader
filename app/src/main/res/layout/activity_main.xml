@@ -212,22 +212,12 @@
             </HorizontalScrollView>
 
 
-            <TextView
-                android:id="@+id/quickLabel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginBottom="8dp"
-                android:text="快捷入口"
-                android:textColor="@color/ink_group"
-                android:textSize="13sp"
-                />
-
+            <!-- 2.30.94：去掉「快捷入口」这四个字的标题，卡片直接接在标签行下面 -->
             <LinearLayout
                 android:id="@+id/quickBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_glass_card"
                 android:clipChildren="false"
                 android:clipToPadding="false"

@@ -3053,13 +3053,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         historyScroll.setVisibility(his.isEmpty() ? View.GONE : View.VISIBLE);
         if (his.isEmpty()) return;
 
-        TextView title = new TextView(this);
-        title.setText("历史");
-        title.setTextSize(11f);
-        title.setTextColor(Ui.textHint(this));
-        title.setPadding(0, 0, dp(8), 0);
-        historyRow.addView(title);
-
+        // 2.30.94：不再在行首放「历史」二字标题，直接就是词条（用户要求去掉这个标签）
         for (final String q : his) {
             // 2.30.54：历史一条 = 「词 + ×」，点词直接搜，点 × 只删这一条（不用长按）
             LinearLayout pill = new LinearLayout(this);

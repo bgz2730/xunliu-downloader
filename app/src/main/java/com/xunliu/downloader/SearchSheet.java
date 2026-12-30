@@ -254,6 +254,34 @@ public final class SearchSheet {
         });
         d.setCanceledOnTouchOutside(true);
         Ui.showSafe(d);
+        // 2.30.67 修「弧度角穿模」：结果列表原来是 wrap_content 无限长，卡片一超屏就被
+        // 窗口从下沿直切一刀 —— 底部圆角整个看不见，看着就像方角捅出来。
+        // 这里量一次：卡片超屏就把列表高度压到「剩余空间」，让列表自己在卡片里滚，
+        // 卡片底边和圆角就始终留在屏幕内。
+        final View card = d.findViewById(R.id.card);
+        if (card != null) {
+            card.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.84f);
+                        int cardH = card.getHeight();
+                        if (cardH > maxH) {
+                            int over = cardH - maxH;
+                            int lh = list.getHeight();
+                            int newH = Math.max(Ui.dp(act, 140), lh - over);
+                            android.view.ViewGroup.LayoutParams lp = list.getLayoutParams();
+                            lp.height = newH;
+                            list.setLayoutParams(lp);
+                            list.setNestedScrollingEnabled(true);
+                            list.setClipToPadding(true);
+                            list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
 
         final Runnable[] run = new Runnable[1];
         final View.OnClickListener goClick = new View.OnClickListener() {

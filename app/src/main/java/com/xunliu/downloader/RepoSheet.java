@@ -1404,34 +1404,55 @@ public final class RepoSheet {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackground(Ui.sheetBg(act, 22f));
         int p = Ui.dp(act, 18);
-        wrap.setPadding(p, Ui.dp(act, 16), p, Ui.dp(act, 16));
+        wrap.setPadding(p, Ui.dp(act, 16), p, Ui.dp(act, 14));
+
+        // 2.30.67：标题行左边挂转圈，右边名字 —— 一眼看出「在跑」
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        SpinView spin = new SpinView(act);
+        spin.setColor(Ui.col(act, R.color.accent));
+        head.addView(spin, new LinearLayout.LayoutParams(Ui.dp(act, 20), Ui.dp(act, 20)));
 
         TextView t = new TextView(act);
         t.setText(repo.name);
         t.setTextSize(15f);
         t.setTextColor(Ui.textPrimary(act));
         t.getPaint().setFakeBoldText(true);
-        wrap.addView(t);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.leftMargin = Ui.dp(act, 10);
+        head.addView(t, tlp);
+        wrap.addView(head);
 
         TextView sub = new TextView(act);
         sub.setText("正在取版本列表…");
         sub.setTextSize(12f);
         sub.setTextColor(Ui.textSecondary(act));
-        sub.setPadding(0, Ui.dp(act, 6), 0, 0);
+        sub.setPadding(Ui.dp(act, 30), Ui.dp(act, 4), 0, 0);
         wrap.addView(sub);
+
+        // 不确定进度条：来回扫一段亮色，说明「在跑，还没完」
+        SpinBar bar = new SpinBar(act);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 3));
+        blp.topMargin = Ui.dp(act, 12);
+        wrap.addView(bar, blp);
 
         TextView cancel = new TextView(act);
         cancel.setText("取消");
         cancel.setTextSize(12f);
         cancel.setTextColor(Ui.textSecondary(act));
-        cancel.setPadding(0, Ui.dp(act, 12), 0, 0);
+        cancel.setGravity(android.view.Gravity.END);
+        cancel.setPadding(0, Ui.dp(act, 10), 0, 0);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        wrap.addView(cancel);
+        wrap.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
 
         d.setContentView(wrap);
         if (d.getWindow() != null) {
@@ -1439,10 +1460,9 @@ public final class RepoSheet {
             d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
                     act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 60)), -2);
         }
-        try {
-            Ui.showSafe(d);
-        } catch (Throwable ignored) {
-        }
+        // 转圈要转起来：Dialog 内容的 visibility 变化不一定回调到 SpinView，这里手动点一下
+        spin.start();
+        Ui.showSafe(d);
         return d;
     }
 

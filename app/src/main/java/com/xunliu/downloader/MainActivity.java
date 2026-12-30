@@ -3572,6 +3572,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             nv.setPressed(false);
             nv.setSelected(false);
             nv.jumpDrawablesToCurrentState();
+            if (nv instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) nv;
+                for (int ci = 0; ci < g.getChildCount(); ci++) {
+                    View cv = g.getChildAt(ci);
+                    cv.setPressed(false);
+                    cv.jumpDrawablesToCurrentState();
+                    cv.animate().cancel();
+                    cv.setScaleX(1f);
+                    cv.setScaleY(1f);
+                }
+            }
         }
         if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
         navSel = which;

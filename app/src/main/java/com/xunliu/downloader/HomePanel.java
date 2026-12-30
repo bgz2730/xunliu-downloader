@@ -136,9 +136,31 @@ public final class HomePanel {
         LinearLayout band = new LinearLayout(act);
         band.setOrientation(LinearLayout.VERTICAL);
         band.setPadding(Ui.dp(act, 20), 0, Ui.dp(act, 20), Ui.dp(act, 4));
-        band.setBackground(Ui.headBackdrop(act));
+        // 2.30.106：band 不能再铺单色 Theme.bgTop —— 页面底是渐变+光斑，单色带上去就是一条断层，
+        // 两侧圆角还会露底。这里直接和页面同一张底。
+        band.setBackground(Ui.pageBg(act));
         band.setElevation(Ui.dp(act, 3));
         wrap.addView(band, new FrameLayout.LayoutParams(-1, -2));   // 后加 → 盖在 ScrollView 上面
+
+        // 2.30.106：以前漏了给 ScrollView 留出 band 的高度，内容从 y=0 起排，
+        // 第一段的「作者发布 / 可更新」正好被带子的下沿裁掉一半（截图里就是那块没渲染）。
+        final android.widget.ScrollView msgSc = sc;
+        band.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
+                int h = v.getHeight();
+                if (h > 0 && msgSc.getPaddingTop() != h) {
+                    msgSc.setPadding(msgSc.getPaddingLeft(), h, msgSc.getPaddingRight(), msgSc.getPaddingBottom());
+                }
+            }
+        });
+        band.post(new Runnable() {
+            @Override
+            public void run() {
+                int h = band.getHeight();
+                if (h > 0) msgSc.setPadding(msgSc.getPaddingLeft(), h, msgSc.getPaddingRight(), msgSc.getPaddingBottom());
+            }
+        });
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);

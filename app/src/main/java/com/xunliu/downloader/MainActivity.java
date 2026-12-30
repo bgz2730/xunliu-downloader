@@ -283,9 +283,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             View fill = new View(this);
             navFill = fill;
             android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(18));
+                    -1, navigationBarHeight() + dp(2));
             flp.gravity = Gravity.BOTTOM;
-            fill.setBackgroundColor(Theme.bgTop(this));
+            fill.setBackgroundColor(Theme.bgBottom(this));
             int idx = 0;
             for (int i = 0; i < rootF.getChildCount(); i++) {
                 if (rootF.getChildAt(i) == findViewById(R.id.scroll)) { idx = i + 1; break; }
@@ -3309,7 +3309,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 // 这条 if 直接跳过 → 面板继续盖着首页 → 点商店像没反应（用户报的就是这个）。
                 if (panel != null && (panel.isOpen() || panel.isShowing())) {
                     panel.forceClose();
-                    Motion.showQuiet(content, Motion.D_TAB);   // 面板收起、首页内容跟着淡回来（同一次切换，只记一条 anim.end）
+                    // 2.30.93：首页内容全程不淡出（面板是从底部滑上来的，底下一帧都不能空）
                 }
                 setNavTab(HomePanel.TAB_STORE);
                 pageTop();
@@ -3419,7 +3419,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             if (panel.tab() != HomePanel.TAB_FOLLOW) {
                 boolean wasOpen = panel.isOpen();
                 panel.show(HomePanel.TAB_FOLLOW);
-                if (!wasOpen) Motion.hideQuiet(content, Motion.D_TAB);
                 setNavTab(HomePanel.TAB_FOLLOW);
             }
             panel.rebuild();
@@ -3535,14 +3534,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         raiseNavFill();
         if (panel.tab() == which) {
             panel.close();
-            Motion.showQuiet(content, Motion.D_TAB);
             setNavTab(HomePanel.TAB_STORE);
             return;
         }
         boolean wasOpen = panel.isOpen();
         panel.show(which);
-        // 从首页进面板：首页内容退场（alpha 1→0 + 微缩），和面板淡入合成一次 Fade Through
-        if (!wasOpen) Motion.hideQuiet(content, Motion.D_TAB);
+        // 2.30.93：进面板不再把首页淡出。面板整页从底部滑上来盖住它，
+        // 首页始终保持不透明，过渡的任何一帧底下都是完整页面，不会露黑也不会露白。
         setNavTab(which);
         // 已读标记要写 prefs、角标要读一次数据：都放到动画结束后再做（220ms 内主线程只跑动画）。
         // 视觉上没差别：这会儿面板还在淡入，角标本来就看不见。
@@ -3633,7 +3631,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     public void onBackPressed() {
         if (panel != null && (panel.isOpen() || panel.isShowing())) {
             panel.forceClose();
-            Motion.showQuiet(content, Motion.D_TAB);
             setNavTab(HomePanel.TAB_STORE);
             return;
         }

@@ -63,7 +63,7 @@ public final class HomePanel {
         // 面板要挡住下面的首页内容，用接近实的底色（留一点透明让光晕透上来）
         // 必须完全不透明：之前 97% 透明，首页的时间卡会从底下透上来，看着像「时间残留」
         // 2.19.0：关注/消息面板不再是「纯白/淡灰底」，直接铺首页同一张极光（opaque，仍能挡住底下的商店内容）
-        host.setBackgroundColor(Theme.bgTop(act));
+        host.setBackground(Ui.pageBg(act));
         host.setPadding(0, statusBar() + Ui.dp(act, 16), 0, 0);
         followPane = buildFollowPane();
         msgPane = buildMsgPanel();
@@ -116,7 +116,7 @@ public final class HomePanel {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // 2.30.89：关注页正常是因为它根布局自带不透明底铺到屏幕最底。
         // 消息 / GitHub 这两页以前是透明壳，底部露出下一层，就成了那条残留黑边。
-        wrap.setBackgroundColor(Theme.bgTop(act));
+        wrap.setBackground(Ui.pageBg(act));
 
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
@@ -282,6 +282,47 @@ public final class HomePanel {
         return host != null && host.getVisibility() == View.VISIBLE && host.getAlpha() > 0f;
     }
 
+    /**
+     * 2.30.93：整页从下往上滑入。
+     *
+     * <p>关键一条：全程 alpha 恒为 1，只动 translationY。面板底是 {@code Ui.pageBg()}（一层渐变 +
+     * 两枚径向光斑），淡入时三层的 alpha 会各自半透明再叠在一起，中间那帧整体偏暗 —— 那就是
+     * 快速切页时一闪的黑。改成纯位移后没有任何半透明中间态，多层底可以放心用，也不会露底。
+     */
+    private void slideIn(final View v, final int fromDp) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setVisibility(View.VISIBLE);
+        v.setAlpha(1f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+        if (v.getTranslationY() == 0f) v.setTranslationY(Ui.dp(act, fromDp));
+        v.animate().translationY(0f)
+                .setDuration(Motion.D_TAB)
+                .setInterpolator(Motion.EASE_STANDARD)
+                .start();
+    }
+
+    /** 整页往下滑出，结束后收掉并复位位移。 */
+    private void slideOut(final View v) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(1f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+        final int h = v.getHeight() > 0 ? v.getHeight() : Ui.dp(act, 80);
+        v.animate().translationY(h)
+                .setDuration(Motion.D_EXIT)
+                .setInterpolator(Motion.EASE_STANDARD)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        v.setVisibility(View.GONE);
+                        v.setTranslationY(0f);
+                    }
+                }).start();
+    }
+
     public void show(int which) {
         int prev = tab;
         tab = which;
@@ -313,7 +354,8 @@ public final class HomePanel {
         if (host.getVisibility() != View.VISIBLE) {
             // 第一次打开：整层淡入（不再给 followPane 单独做 translationY —— 那会让「打开」和「切换」手感不一致）
             followPane.setTranslationY(0);
-            Motion.fadeIn(host, Motion.D_TAB, "tab");
+            host.setTranslationY(host.getHeight() > 0 ? host.getHeight() : Ui.dp(act, 120));
+            slideIn(host, 0);
             if (nextPane != null && nextPane != host) nextPane.setVisibility(View.VISIBLE);
         } else if (prevPane != null && prevPane != nextPane) {
             // Tab 之间只淡入：旧面板立即 GONE（同屏只留一层），alpha 动画不重新栅格化
@@ -321,9 +363,10 @@ public final class HomePanel {
             prevPane.setAlpha(1f);
             prevPane.setScaleX(1f);
             prevPane.setScaleY(1f);
-            Motion.fadeIn(nextPane, Motion.D_TAB, "tab");
+            prevPane.setTranslationY(0f);
+            slideIn(nextPane, 40);
         } else if (nextPane != null && nextPane.getVisibility() != View.VISIBLE) {
-            Motion.fadeIn(nextPane, Motion.D_TAB, "tab");
+            slideIn(nextPane, 40);
         }
         // fadeThrough 自己会处理 alpha/scale；这里只保证「非目标面板一定不可见」
         if (followPane != nextPane) followPane.setVisibility(View.GONE);
@@ -401,7 +444,7 @@ public final class HomePanel {
             return;
         }
         // 收起用 Fade Through 的反向：整层 alpha 1→0 + scale 1→0.98，220ms
-        Motion.fadeThrough(host, null, Motion.D_EXIT, "tab");
+        slideOut(host);
         // 2.30.24：兜底必须无条件 —— 以前这里写 `if (host.getVisibility() != View.VISIBLE)`，
         // 动画被 cancel 掉（endAction 不执行）时永远不成立，host 就永久半透明地挂着吃点击。
         host.postDelayed(new Runnable() {
@@ -411,6 +454,7 @@ public final class HomePanel {
                     host.setAlpha(1f);
                     host.setScaleX(1f);
                     host.setScaleY(1f);
+                    host.setTranslationY(0f);
                     host.setVisibility(View.GONE);
                 }
             }
@@ -429,6 +473,7 @@ public final class HomePanel {
         host.setAlpha(1f);
         host.setScaleX(1f);
         host.setScaleY(1f);
+        host.setTranslationY(0f);
         host.setVisibility(View.GONE);
     }
 
@@ -473,7 +518,7 @@ public final class HomePanel {
 
         FrameLayout wrap = new FrameLayout(act);
         wrap.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        wrap.setBackgroundColor(Theme.bgTop(act));   // 2.30.92：单色不透明，淡入不叠暗
+        wrap.setBackground(Ui.pageBg(act));   // 2.30.93：跟商店页同一张全背景
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
         sc.setClipToPadding(false);

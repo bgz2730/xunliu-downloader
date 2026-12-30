@@ -283,9 +283,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             View fill = new View(this);
             navFill = fill;
             android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                    -1, navigationBarHeight() + dp(56));
+                    -1, navigationBarHeight() + dp(18));
             flp.gravity = Gravity.BOTTOM;
-            fill.setBackground(Ui.bottomFade(this));
+            fill.setBackgroundColor(Theme.bgTop(this));
             int idx = 0;
             for (int i = 0; i < rootF.getChildCount(); i++) {
                 if (rootF.getChildAt(i) == findViewById(R.id.scroll)) { idx = i + 1; break; }
@@ -952,7 +952,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ic.setBackground(Ui.boxTint(this, 14f));
             ic.setElevation(dp(1.5f));
             ic.setPadding(dp(10), dp(10), dp(10), dp(10));
-            int side = dp(40);
+            int side = dp(38);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(side, side);
             tile.addView(ic, ilp);
             TextView lb = new TextView(this);
@@ -963,7 +963,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             lb.setIncludeFontPadding(false);
             LinearLayout.LayoutParams llp =
                     new LinearLayout.LayoutParams(-1, -2);
-            llp.topMargin = dp(8);
+            llp.topMargin = dp(6);
             lb.setLayoutParams(llp);
             tile.addView(lb);
             tile.setOnClickListener(new View.OnClickListener() {
@@ -3454,7 +3454,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.VERTICAL);
-            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), dp(6));
+            head.setPadding(dp(padH), statusBarHeight() + dp(2), dp(padH), dp(2));
             head.setBackground(Ui.headBackdrop(this));
 
             int[] ids = {R.id.heroBox, R.id.searchRow, R.id.historyScroll};

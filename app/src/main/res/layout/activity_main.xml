@@ -195,7 +195,7 @@
                 android:id="@+id/quickScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:clipToPadding="false"
                 android:fadingEdge="horizontal"
                 android:fadingEdgeLength="22dp"
@@ -216,9 +216,9 @@
                 android:id="@+id/quickLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="14dp"
                 android:layout_marginStart="6dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="8dp"
                 android:text="快捷入口"
                 android:textColor="@color/ink_group"
                 android:textSize="13sp"
@@ -229,19 +229,21 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_glass_card"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:orientation="horizontal"
                 android:paddingStart="18dp"
-                android:paddingTop="18dp"
+                android:paddingTop="16dp"
                 android:paddingEnd="18dp"
-                android:paddingBottom="18dp" />
+                android:paddingBottom="16dp" />
 
             <!-- 随机推荐 · 换一批（2 号图：一行灰色小字） -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="14dp"
                 android:layout_marginStart="6dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 

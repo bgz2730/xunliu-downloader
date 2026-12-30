@@ -89,6 +89,13 @@ public final class Ui {
     /** 清掉造型缓存（切主题时调用，否则会拿到上一个主题的渐变）。 */
     public static void clearShapes() {
         SHAPES.evictAll();
+        // 2.30.84：背景也按主题缓存，切主题/换明暗时必须一起作废，否则整页还是旧底色
+        BG_THEME = null;
+        BG_THEME_KEY = -999;
+        BG_LIQ_LIGHT = null;
+        BG_LIQ_DARK = null;
+        BG_AURORA = null;
+        BG_AURORA_DARK = null;
     }
 
     public static int col(Context c, int resId) {
@@ -307,6 +314,9 @@ public final class Ui {
     // 2.28.0：页面背景按「风格 + 明暗」缓存一份。以前每次 getBackground 都 new 一个 GradientDrawable，
     // 一启动就要建七八个（窗口底、rootView、设置页、关注页…），纯浪费。
     private static android.graphics.drawable.Drawable BG_LIQ_LIGHT, BG_LIQ_DARK, BG_AURORA, BG_AURORA_DARK;
+    /** 2.30.84：整页背景按「主题 + 明暗」缓存一份，切主题立刻整页换色 */
+    private static android.graphics.drawable.Drawable BG_THEME;
+    private static int BG_THEME_KEY = -999;
 
     public static android.graphics.drawable.Drawable pageBg(Context c) {
         try {
@@ -321,14 +331,35 @@ public final class Ui {
                 if (BG_AURORA == null) BG_AURORA = c.getResources().getDrawable(R.drawable.bg_aurora_glass);
                 return BG_AURORA;
             }
-            android.graphics.drawable.Drawable hit = dark ? BG_LIQ_DARK : BG_LIQ_LIGHT;
-            if (hit != null) return hit;
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    dark ? new int[]{0xFF12151A, 0xFF15191F}
-                            : new int[]{0xFFF7F8FA, 0xFFF3F5F8});
-            if (dark) BG_LIQ_DARK = g;
-            else BG_LIQ_LIGHT = g;
-            return g;
+            // 2.30.84 主题背景：底色取 Theme.bgTop→bgBottom，再叠两枚主题光斑（Theme.blob），
+            // 切主题时整页底色和光斑一起换 —— 以前这里写死一组灰渐变，主题只改了控件，背景不动。
+            int key = Theme.id(c) * 2 + (dark ? 1 : 0);
+            if (BG_THEME != null && BG_THEME_KEY == key) return BG_THEME;
+
+            GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Theme.bgTop(c), Theme.bgBottom(c)});
+
+            int blob = Theme.blob(c);
+            GradientDrawable g1 = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{blob, (blob & 0x00FFFFFF)});
+            g1.setShape(GradientDrawable.RECTANGLE);
+            g1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            g1.setGradientCenter(0.18f, 0.10f);
+            g1.setGradientRadius(dp(c, 420));
+            g1.setColors(new int[]{blob, blob & 0x00FFFFFF});
+
+            GradientDrawable g2 = new GradientDrawable();
+            g2.setShape(GradientDrawable.RECTANGLE);
+            g2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            g2.setGradientCenter(0.88f, 0.86f);
+            g2.setGradientRadius(dp(c, 380));
+            g2.setColors(new int[]{(blob & 0x00FFFFFF) | 0x22000000, blob & 0x00FFFFFF});
+
+            android.graphics.drawable.LayerDrawable ld =
+                    new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, g1, g2});
+            BG_THEME = ld;
+            BG_THEME_KEY = key;
+            return ld;
         } catch (Throwable t) {
             return new GradientDrawable();
         }
@@ -527,6 +558,11 @@ public final class Ui {
                 return g;
             }
         });
+    }
+
+    /** 2.30.84：主按钮胶囊（搜索/「全部」这类）按主题渐变，替掉写死 #3B7BF6 的 bg_pill_primary。 */
+    public static Drawable pillPrimary(Context c) {
+        return gradient(c, R_BTN, Theme.accentFrom(c), Theme.accentTo(c));
     }
 
     /** 实心圆角块（小圆点、圆形图标底座）。 */

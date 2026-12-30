@@ -183,7 +183,6 @@
                     android:layout_width="64dp"
                     android:layout_height="46dp"
                     android:layout_marginStart="10dp"
-                    android:background="@drawable/bg_pill_primary"
                     android:gravity="center"
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"

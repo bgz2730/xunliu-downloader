@@ -51,7 +51,10 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity implements DownloadEngine.Listener {
 
 
-    private static final int ACCENT = 0xFF3B7BF6;
+    /** 2.30.84：强调色不再写死品牌蓝，直接取当前主题（切主题整页一起变）。 */
+    private int ACCENT() {
+        return Theme.accent(this);
+    }
 
     private static final int BTN_FROM = 0xFF5B93F8;
     private static final int BTN_TO = 0xFF3B7BF6;
@@ -242,6 +245,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 2.30.64：右上角那枚圆形刷新按钮按用户要求移除，刷新入口收在「检查更新」胶囊里
         View checkPill = findViewById(R.id.checkPill);
         if (checkPill != null) {
+            // 2.30.84：xml 里的 @color/accent 是固定品牌蓝，这里按当前主题重刷一次
+            if (checkPill instanceof TextView) ((TextView) checkPill).setTextColor(ACCENT());
+            View sortEntry = findViewById(R.id.sortEntry);
+            if (sortEntry instanceof TextView) ((TextView) sortEntry).setTextColor(ACCENT());
             checkPill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1335,7 +1342,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         searchInput.setBackground(null);
         searchInput.setPadding(0, 0, 0, 0);
         TextView searchBtnV = findViewById(R.id.searchBtn);
-        searchBtnV.setBackgroundResource(R.drawable.bg_pill_primary);
+        searchBtnV.setBackground(Ui.pillPrimary(this));   // 2.30.84 跟主题渐变
         searchBtnV.setMinWidth(dp(64));
         searchBtnV.setGravity(Gravity.CENTER);
         searchBtnV.setTextSize(13f);
@@ -1696,7 +1703,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void styleTiny(TextView v, boolean active) {
-        v.setBackground(active ? Ui.gradient(this, Ui.R_BTN, ACCENT, ACCENT)
+        v.setBackground(active ? Ui.gradient(this, Ui.R_BTN, ACCENT(), ACCENT())
                 : Ui.subtle(this, Ui.R_BTN));
         v.setTextColor(active ? Color.WHITE : Ui.textSecondary(this));
     }
@@ -1753,7 +1760,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         for (java.util.Map.Entry<String, TextView> e : catChips.entrySet()) {
             boolean on = e.getKey().equals(currentCat);
             TextView v = e.getValue();
-            v.setBackgroundResource(on ? R.drawable.bg_pill_primary : R.drawable.bg_chip_fill);
+            v.setBackground(on ? Ui.pillPrimary(this) : Ui.subtle(this, Ui.R_BTN));   // 2.30.84 选中态跟主题
             v.setTextColor(on ? Color.WHITE : Ui.col(this, R.color.chip_text));
             v.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
         }
@@ -3256,8 +3263,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         int inactive = Ui.col(this, R.color.nav_inactive_text);
         // 液态玻璃下选中项是「浅蓝胶囊 + 蓝字」（照参考稿），极光版仍是深墨字
-        int active = Ui.isLiquid(this) ? ACCENT : Ui.col(this, R.color.nav_active_text);
-        findViewById(R.id.navStore).setBackground(Ui.navActive(this, ACCENT));
+        int active = ACCENT();
+        findViewById(R.id.navStore).setBackground(Ui.navActive(this, ACCENT()));
         iStore.setColorFilter(active);
         tStore.setTextColor(active);
         tStore.getPaint().setFakeBoldText(true);
@@ -3451,8 +3458,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         navSel = which;
         int inactive = Ui.col(this, R.color.nav_inactive_text);
         // 液态玻璃下选中项是「浅蓝胶囊 + 蓝字」（照参考稿），极光版仍是深墨字
-        int active = Ui.isLiquid(this) ? ACCENT : Ui.col(this, R.color.nav_active_text);
-        if (navActiveBg == null) navActiveBg = Ui.navActive(this, ACCENT);
+        int active = ACCENT();
+        if (navActiveBg == null) navActiveBg = Ui.navActive(this, ACCENT());
         int[] ids = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe};
         int[] icons = {R.id.navStoreIcon, R.id.navFollowIcon, R.id.navMsgIcon, R.id.navMeIcon};
         int[] texts = {R.id.navStoreText, R.id.navFollowText, R.id.navMsgText, R.id.navMeText};

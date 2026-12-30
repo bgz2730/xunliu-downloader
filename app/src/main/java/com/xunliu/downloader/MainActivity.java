@@ -3564,6 +3564,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen());
             stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
         }
+        // 2.30.105：切 tab 时把上一格可能还挂着的按压/涟漪状态清掉。
+        // 底栏原来挂的是 Borderless ripple，手指连点时上一圈还没散完，看着就是一块透明水印留在格子上。
+        for (int rid : new int[]{R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings}) {
+            View nv = findViewById(rid);
+            if (nv == null) continue;
+            nv.setPressed(false);
+            nv.setSelected(false);
+            nv.jumpDrawablesToCurrentState();
+        }
         if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
         navSel = which;
         int inactive = Ui.col(this, R.color.nav_inactive_text);

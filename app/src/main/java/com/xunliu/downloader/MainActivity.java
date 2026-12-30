@@ -3212,10 +3212,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         boolean liq = Ui.isLiquid(this);
         lp.bottomMargin = navigationBarHeight() + dp(liq ? 12 : 14);
         if (liq) {
-            // 液态玻璃的底部标签栏：胶囊不铺满屏宽、水平居中，五个 tab 等宽排在里面
-            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            lp.leftMargin = 0;
-            lp.rightMargin = 0;
+            // 2.30.76：胶囊铺满整宽，左右跟上面那些玻璃卡对齐（各 16dp），五个 tab 等分撑开
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.leftMargin = dp(16);
+            lp.rightMargin = dp(16);
             if (lp instanceof android.widget.FrameLayout.LayoutParams) {
                 ((android.widget.FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             }
@@ -3226,8 +3226,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 View it = findViewById(id);
                 if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
                 LinearLayout.LayoutParams ilp = (LinearLayout.LayoutParams) it.getLayoutParams();
-                ilp.width = dp(56);
-                ilp.weight = 0;
+                ilp.width = 0;
+                ilp.weight = 1f;
                 it.setLayoutParams(ilp);
             }
         } else {

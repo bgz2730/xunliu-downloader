@@ -257,6 +257,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 public void onClick(View v) {
                     Track.click("MainActivity", "检查更新胶囊");
                     SelfUpdate.manual(MainActivity.this, null);
+                    // 顺手把公告也强制拉一次：投放完想立刻验证，点这里就够了
+                    Notice.refreshNow(MainActivity.this, new Runnable() {
+                        @Override
+                        public void run() {
+                            renderNotice();
+                        }
+                    });
                 }
             });
         }
@@ -536,6 +543,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     // ==================== 公告（2.30.60）====================
 
     private View noticeBar;
+    private String noticeShownId = "";   // 已挂上去的那条公告 id，避免每次回前台重建（闪烁 + 重复入场动画）
 
     /** 启动时拉一次公告（6 小时内不重复发请求），拉完或命中缓存都会重新渲染横幅。 */
     private void bootNotice() {
@@ -556,10 +564,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (!(col instanceof LinearLayout)) return;
         LinearLayout hero = (LinearLayout) col;
 
+        final Notice.Item it = Notice.pick(this);
+
+        // 2.30.62：内容没变就什么都不做。以前每次 onResume 都 remove+add，
+        // 横幅会重新跑一次入场动画，看着像闪一下。
+        if (it != null && it.id.equals(noticeShownId)
+                && noticeBar != null && noticeBar.getParent() == hero) return;
+        if (it == null && noticeBar == null) return;
+
         if (noticeBar != null && noticeBar.getParent() == hero) hero.removeView(noticeBar);
         noticeBar = null;
+        noticeShownId = it == null ? "" : it.id;
 
-        final Notice.Item it = Notice.pick(this);
         if (it == null) return;
 
         LinearLayout bar = new LinearLayout(this);
@@ -616,6 +632,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             @Override
             public void onClick(View v) {
                 showNotice(it);
+            }
+        });
+        // 长按 = 立刻重拉一次（投放完不用等 5 分钟，也不用点「检查更新」）
+        bar.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                toast("正在刷新公告…");
+                Notice.refreshNow(MainActivity.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        renderNotice();
+                        toast("公告已是最新");
+                    }
+                });
+                return true;
             }
         });
         Anim.press(bar, 0.985f);

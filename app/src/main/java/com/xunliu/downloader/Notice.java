@@ -36,10 +36,16 @@ public final class Notice {
     private static final String K_CACHE = "cache";
     private static final String K_AT = "at";
     private static final String K_FETCH = "fetch_at";
+    private static final String K_FETCH_API = "fetch_api_at";
     private static final String K_PREFIX_READ = "read_";
 
-    /** 拉取间隔：6 小时。启动时若超过这个间隔才真发请求。 */
-    private static final long FETCH_GAP = 6 * 60 * 60 * 1000L;
+    /**
+     * 2.30.61 修：原来这条是 6 小时，导致「先启动 App（那时还没公告）→ 再投放 → 再进 App
+     * 却因为没到间隔不请求」= 投放了收不到。raw 不吃 API 配额、单次才 500 多字节，
+     * 所以降到 5 分钟；api.github.com 那条继续压 6 小时，免得匿名 60 次/小时被打满。
+     */
+    private static final long FETCH_GAP = 5 * 60 * 1000L;
+    private static final long API_GAP = 6 * 60 * 60 * 1000L;
 
     public static final String LEVEL_INFO = "info";
     public static final String LEVEL_WARN = "warn";
@@ -84,13 +90,21 @@ public final class Notice {
     // ============================ 拉取 ============================
 
     /**
-     * 后台拉一次公告。超过 6 小时才真发请求；成功写缓存，失败什么都不动（继续用缓存）。
-     * after 一定在主线程回调，不管成功失败——界面照旧渲染缓存里那份。
+     * 后台拉一次公告。raw 通道 5 分钟一次，api 备用 6 小时一次；
+     * 成功写缓存，失败继续用缓存那份。after 在主线程回调（真拉了才回，没到间隔就不回）。
      */
     public static void refresh(final Context c, final Runnable after) {
+        refreshInternal(c, after, false);
+    }
+
+    /** 忽略冷却立刻拉一次：用户点「检查更新」或公告条长按时用，也方便投放后马上验证。 */
+    public static void refreshNow(final Context c, final Runnable after) {
+        refreshInternal(c, after, true);
+    }
+
+    private static void refreshInternal(final Context c, final Runnable after, final boolean force) {
         final long now = System.currentTimeMillis();
-        final long last = sp(c).getLong(K_FETCH, 0);
-        if (now - last < FETCH_GAP) {
+        if (!force && now - sp(c).getLong(K_FETCH, 0) < FETCH_GAP) {
             // 没到间隔：直接不回调，界面用缓存那份（调用方自己已经画过一次）
             return;
         }
@@ -105,26 +119,31 @@ public final class Notice {
                     err = e.toString();
                 }
                 if (raw == null) {
-                    try {
-                        raw = fetchApi();
-                    } catch (Exception e) {
-                        if (err == null) err = e.toString();
+                    // 备用通道压 6 小时：raw 被墙时别每 5 分钟去打一次 api.github.com
+                    long apiAt = sp(c).getLong(K_FETCH_API, 0);
+                    if (force || System.currentTimeMillis() - apiAt > API_GAP) {
+                        try {
+                            raw = fetchApi();
+                        } catch (Exception e) {
+                            if (err == null) err = e.toString();
+                        }
+                        sp(c).edit().putLong(K_FETCH_API, System.currentTimeMillis()).apply();
                     }
                 }
+                long done = System.currentTimeMillis();
                 if (raw != null) {
                     // 只存「是合法 JSON」的响应，避免把 404 页面塞进缓存
                     try {
                         new JSONObject(raw);
                         sp(c).edit().putString(K_CACHE, raw)
-                                .putLong(K_AT, System.currentTimeMillis())
-                                .putLong(K_FETCH, System.currentTimeMillis()).apply();
+                                .putLong(K_AT, done)
+                                .putLong(K_FETCH, done).apply();
                     } catch (Exception e) {
-                        err = "bad json";
+                        sp(c).edit().putLong(K_FETCH, done).apply();
                     }
-                }
-                if (err != null) {
-                    // 失败也推进 fetch_at 的一半，别在断网时每次启动都打一遍
-                    sp(c).edit().putLong(K_FETCH, System.currentTimeMillis() - FETCH_GAP / 2).apply();
+                } else {
+                    // 失败也推进一步，别在断网时每次进首页都重试一遍
+                    sp(c).edit().putLong(K_FETCH, done).apply();
                 }
                 mainPost(after);
             }

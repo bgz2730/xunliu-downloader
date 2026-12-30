@@ -3286,6 +3286,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private HomePanel panel;
 
+    /** 设置整页（Dialog 窗口），开着的时候底栏点击要先把这一页收掉。 */
+    private Dialog settingsDialog;
+
     /**
      * 净化模式落地（2.30.26）。
      *
@@ -3510,7 +3513,31 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
+    /** 底栏占位：胶囊高 + 下边距 + 一点呼吸间距。设置页的 Dialog 高度要让开这一段。 */
+    private int navReserve() {
+        if (navBar == null) return dp(96);
+        int h = navBar.getHeight() > 0 ? navBar.getHeight() : dp(56);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
+        return h + lp.bottomMargin + dp(12);
+    }
+
+    private int screenHeight() {
+        try {
+            return getResources().getDisplayMetrics().heightPixels;
+        } catch (Throwable t) {
+            return dp(760);
+        }
+    }
+
+    /** 设置页开着时点底栏，先把那一页收掉，再走正常的切换。 */
+    private void closeSettingsIfOpen() {
+        if (settingsDialog != null && settingsDialog.isShowing()) {
+            settingsDialog.dismiss();
+        }
+    }
+
     private void openPanel(int which) {
+        closeSettingsIfOpen();
         if (panel == null) {
             panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
         }
@@ -3604,12 +3631,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ImageView ic = navIcons[i];
             TextView tx = navTexts[i];
             if (item == null || ic == null || tx == null) continue;
-            if (navIdleBg == null) {
-                android.util.TypedValue tvx = new android.util.TypedValue();
-                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tvx, true);
-                navIdleBg = getResources().getDrawable(tvx.resourceId, getTheme());
-            }
-            item.setBackground(on ? navActiveBg : navIdleBg);
+            // 2.30.107：未选中格子不挂任何背景。以前这里是 selectableItemBackgroundBorderless，
+            // 虽然 xml 里删了，但代码切 tab 时又装回来 —— 快速连点残留的半透明圆斑就是它。
+            item.setBackground(on ? navActiveBg : null);
             ic.setColorFilter(on ? active : inactive);
             tx.setTextColor(on ? active : inactive);
             tx.getPaint().setFakeBoldText(on);
@@ -4351,6 +4375,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void showSettings() {
         final Dialog d = sheet(R.layout.dialog_settings);
+        settingsDialog = d;
         // 目标稿的「设置」是一整页（大标题 + 分组卡 + 极光底），不是从底部升起的抽屉：
         // 窗口直接铺满、去掉 dim 和圆角，内容还是同一份 buildSettings，开关逻辑一行没动。
         d.setCanceledOnTouchOutside(false);
@@ -4363,9 +4388,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (card != null) {
             card.setBackground(null);
             card.setClipToOutline(false);
-            // 底部留 130dp + 导航栏，最后一项不会被悬浮 5 项导航挡住
+            // 2.30.107：设置页下方和别的页一样留着切换栏，内容不再需要 130dp 余量，
+            // 只补一点收尾间距。
             card.setPadding(dp(20), statusBarHeight() + dp(14), dp(20),
-                    dp(130) + navigationBarHeight());
+                    dp(24) + navigationBarHeight());
         }
         try {
             Window w = d.getWindow();
@@ -4374,7 +4400,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 WindowManager.LayoutParams p = w.getAttributes();
                 p.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                p.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                // 2.30.107：整页但不到底 —— 高度扣掉底栏那一截，设置页下方照样是
+                // 一样的那条悬浮切换胶囊，跟关注/消息/GitHub 一个观感，也能直接点着换页。
+                p.height = Math.max(dp(360), screenHeight() - navReserve());
                 p.dimAmount = 0f;
                 p.gravity = Gravity.TOP;
                 p.y = 0;
@@ -4396,6 +4424,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(android.content.DialogInterface di) {
+                if (settingsDialog == d) settingsDialog = null;
                 paintSettingsTab(false);
                 navSel = -1;
                 if (panel != null && panel.isOpen()) return;

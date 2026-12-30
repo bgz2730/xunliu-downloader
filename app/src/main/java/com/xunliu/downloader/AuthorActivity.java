@@ -194,7 +194,7 @@ public class AuthorActivity extends AppCompatActivity {
             lp.gravity = android.view.Gravity.BOTTOM;
             int margin = Ui.dp(this, 12);
             lp.width = getResources().getDisplayMetrics().widthPixels - margin * 2;
-            lp.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.9f);
+            lp.height = (int) (Ui.usableHeight(AuthorActivity.this) * 0.9f);
             lp.y = Ui.dp(this, 12);
             w.setAttributes(lp);
             w.setWindowAnimations(R.style.SheetAnim);
@@ -651,7 +651,7 @@ public class AuthorActivity extends AppCompatActivity {
             w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT);
             w.setGravity(android.view.Gravity.CENTER);
-            int sh = getResources().getDisplayMetrics().heightPixels;
+            int sh = Ui.usableHeight(AuthorActivity.this);
             View decor = w.getDecorView();
             // 底部多留一条：作者页是浮在首页上面的，底部导航还在下面露着，
             // 原来正好被导航压住最后一行，现在把这块让出来

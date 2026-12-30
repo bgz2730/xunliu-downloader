@@ -257,9 +257,9 @@ final class MenuSheet {
         }
         d.setCanceledOnTouchOutside(true);
 
-        int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.8f);
+        int maxH = (int) (Ui.usableHeight(act) * 0.8f);
         android.view.ViewGroup.LayoutParams slp = scroll.getLayoutParams();
-        slp.height = Math.min(maxH, act.getResources().getDisplayMetrics().heightPixels);
+        slp.height = Math.min(maxH, Ui.usableHeight(act));
         scroll.setLayoutParams(slp);
         // 内容不高的时候让卡片自己收起来，只剩几项却占大半屏会显得很空
         final ScrollView sc = scroll;
@@ -407,7 +407,7 @@ final class MenuSheet {
         scroll.post(new Runnable() {
             @Override
             public void run() {
-                int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.76f);
+                int maxH = (int) (Ui.usableHeight(act) * 0.76f);
                 ViewGroup.LayoutParams lp = scroll.getLayoutParams();
                 if (scroll.getHeight() > maxH) {
                     lp.height = maxH;

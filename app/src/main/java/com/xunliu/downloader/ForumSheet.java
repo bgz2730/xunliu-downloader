@@ -182,7 +182,7 @@ public final class ForumSheet {
         if (d.getWindow() != null) {
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             int w = Math.min(Ui.dp(a, 420), a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24));
-            int h = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.82);
+            int h = (int) (Ui.usableHeight(a) * 0.82f);
             d.getWindow().setLayout(w, h);
         }
         Ui.showSafe(d);

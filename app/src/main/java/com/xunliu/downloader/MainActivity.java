@@ -3126,11 +3126,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                 WindowInsetsCompat.Type.systemBars()
                                         | WindowInsetsCompat.Type.displayCutout());
                         // 底部留白 = 140dp + 系统导航栏 inset：最后一条推荐能完整露在悬浮胶囊上面
+                        // 2.30.117：左右也带上 inset —— 横屏时刘海/挖孔在侧边，不给就会盖住第一列文字
+                        int sideL = bars.left + dp(20);
+                        int sideR = bars.right + dp(20);
                         if (useRv && homeList != null) {
-                            homeList.setPadding(dp(20), bars.top + dp(14), dp(20),
+                            homeList.setPadding(sideL, bars.top + dp(14), sideR,
                                     bars.bottom + dp(140));
                         } else {
-                            content.setPadding(dp(20), bars.top + dp(14), dp(20),
+                            content.setPadding(sideL, bars.top + dp(14), sideR,
                                     bars.bottom + dp(140));
                         }
                         if (navBar != null) {
@@ -5577,16 +5580,76 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return Ui.dp(this, v);
     }
 
+    /**
+     * 2.30.117：顶部高度改成从 WindowInsets 实测（含刘海/挖孔）。
+     * 老实现读系统 dimen「status_bar_height」——横屏时它常常还是竖屏值，折叠屏展开、
+     * 分屏、平板更是对不上，结果顶部要么多空一截要么顶到状态栏里。
+     */
     private int statusBarHeight() {
-        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+        return Ui.insetTop(this);
     }
 
+    /** 2.30.117：同上，底部改成实测 inset（三键 48dp / 手势条 24dp 都跟着系统走）。 */
     private int navigationBarHeight() {
-        if (Build.VERSION.SDK_INT < 21) return 0;
-        int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-        int h = id > 0 ? getResources().getDimensionPixelSize(id) : 0;
-        return Math.min(h, dp(48));
+        return Ui.insetBottom(this);
+    }
+
+    /**
+     * 2.30.117：旋转 / 分屏 / 折叠屏展开。
+     * manifest 里声明了 configChanges=orientation|screenSize|smallestScreenSize，系统**不会**重建页面，
+     * 所以几何必须自己重算：insets 重新派发、吸顶带重设 padding、内容对齐重量一次。
+     * 旧版本没这个方法 → 横屏后顶部留白还是竖屏的、底栏贴不到新底边、面板宽度停在旧屏宽。
+     */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration nc) {
+        super.onConfigurationChanged(nc);
+        try {
+            // 面板/设置页是按旧屏尺寸算的高度，留着一定错位，直接收掉
+            if (settingsOpen()) closeSettings();
+            if (panel != null && (panel.isOpen() || panel.isShowing())) panel.close();
+        } catch (Throwable ignored) {
+        }
+        final View rootV = findViewById(R.id.root);
+        if (rootV == null) return;
+        rootV.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ViewCompat.requestApplyInsets(rootV);   // 让上面那个 insets 回调按新窗口重算内容 padding / 底栏 margin
+                } catch (Throwable ignored) {
+                }
+                try {
+                    if (stickyHead != null) {
+                        stickyHead.setPadding(dp(padHNow()), statusBarHeight(), dp(padHNow()), 0);
+                        stickyHead.setBackground(Ui.headBackdrop(MainActivity.this));
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    if (navBar != null) {
+                        navBar.setBackground(Ui.navCapsule(MainActivity.this));
+                        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
+                        lp.bottomMargin = navigationBarHeight() + dp(Ui.isLiquid(MainActivity.this) ? 8 : 14);
+                        navBar.setLayoutParams(lp);
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    alignContentTop();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    /** 左右边距口径：跟 onCreate 里那套完全一致（窄屏 14 / 常规 20 / 平板折叠展开 28）。 */
+    private int padHNow() {
+        try {
+            int swDp = getResources().getConfiguration().screenWidthDp;
+            return swDp < 360 ? 14 : (swDp >= 600 ? 28 : 20);
+        } catch (Throwable t) {
+            return 20;
+        }
     }
 
     // ---- AI 设置用的几个小工具（2.30.27）----------------------------------------

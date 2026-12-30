@@ -211,7 +211,7 @@ final class ProfileSheet {
             lp.gravity = Gravity.BOTTOM;
             int margin = Ui.dp(a, 12);
             lp.width = a.getResources().getDisplayMetrics().widthPixels - margin * 2;
-            lp.height = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.86f);
+            lp.height = (int) (Ui.usableHeight(a) * 0.86f);
             lp.y = Ui.dp(a, 12);
             w.setAttributes(lp);
             w.setWindowAnimations(R.style.SheetAnim);

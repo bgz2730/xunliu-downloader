@@ -84,24 +84,12 @@ public final class HomePanel {
 
     /** 系统导航栏高度（三键 48dp / 手势 24dp 左右），底部留白要加上它。 */
     private static int navInset(Activity act) {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 20) {
-                android.view.WindowInsets wi =
-                        act.getWindow().getDecorView().getRootWindowInsets();
-                if (wi != null) return wi.getSystemWindowInsetBottom();
-            }
-        } catch (Throwable ignored) {
-        }
-        return 0;
+        return Ui.insetBottom(act);   // 2.30.117：统一走实测 inset
     }
 
+    /** 2.30.117：顶部高度走实测 inset，横屏/刘海/折叠屏不再靠系统 dimen 猜。 */
     private int statusBar() {
-        try {
-            int id = act.getResources().getIdentifier("status_bar_height", "dimen", "android");
-            return id > 0 ? act.getResources().getDimensionPixelSize(id) : Ui.dp(act, 24);
-        } catch (Throwable t) {
-            return Ui.dp(act, 24);
-        }
+        return Ui.insetTop(act);
     }
 
     /** 关注面板 = activity_follow.xml 整页（逻辑全在 FollowPage，面板这层不画任何东西）。 */

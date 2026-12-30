@@ -752,7 +752,7 @@ public final class RepoSheet {
         // 版本列表给足高度，展开历史版本时不用在很窄的框里挤
         final ScrollView scroll = d.findViewById(R.id.scroll);
         if (VER_ZONE) {
-            int screenH = act.getResources().getDisplayMetrics().heightPixels;
+            int screenH = Ui.usableHeight(act);
             ViewGroup.LayoutParams slp = scroll.getLayoutParams();
             slp.height = Math.round(screenH * 0.52f);
             scroll.setLayoutParams(slp);

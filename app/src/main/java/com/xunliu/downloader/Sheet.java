@@ -37,7 +37,7 @@ public final class Sheet {
         int maxW = Ui.dp(a, 560);
         p.width = Math.min(scrW - margin * 2, maxW);
         // 高度封顶：屏幕 84%，内容多的时候靠内部 ScrollView 滚，不会顶出屏幕外
-        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.84f);
+        int maxH = (int) (Ui.usableHeight(a) * 0.84f);
         p.height = WindowManager.LayoutParams.WRAP_CONTENT;
         p.y = Ui.dp(a, 18);
         w.setAttributes(p);
@@ -81,7 +81,11 @@ public final class Sheet {
         if (d == null || card == null) return;
         final android.view.Window w = d.getWindow();
         if (w == null) return;
-        final int screenH = card.getResources().getDisplayMetrics().heightPixels;
+        // 2.30.117：高度用「真实可用高度」，横屏 / 分屏下不会把面板当成竖屏那么高
+        final android.app.Activity act = (card.getContext() instanceof android.app.Activity)
+                ? (android.app.Activity) card.getContext() : null;
+        final int screenH = act != null ? Ui.usableHeight(act)
+                : card.getResources().getDisplayMetrics().heightPixels;
         final float density = card.getResources().getDisplayMetrics().density;
         card.setOnTouchListener(new View.OnTouchListener() {
             float downY, downX, lastY, lastT;

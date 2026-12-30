@@ -610,7 +610,7 @@ public final class AiSheet {
 
         // 2.30.30：固定小窗 —— 不再按 0.78 屏撑满，取「0.6 屏」和 540dp 里更小的那个，
         // 消息区自己滚，窗口高度永远不动（内容多也不会把卡片顶高）
-        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        int screenH = Ui.usableHeight(act);
         int cardH = Math.min((int) (screenH * 0.6f), dp(act, 540));
         LinearLayout.LayoutParams clpw = new LinearLayout.LayoutParams(-1, cardH);
         clpw.bottomMargin = 0;

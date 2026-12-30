@@ -66,7 +66,7 @@ public final class SearchSheet {
         input.setText(query);
         input.setSelection(input.getText().length());
 
-        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.5f);
+        int h = Math.round(Ui.usableHeight(act) * 0.5f);
         ViewGroupLp.apply(list, h);
 
         // ---------- 平台选择：GitHub / Gitee，必须选一个，两边结果绝不混 ----------
@@ -264,7 +264,7 @@ public final class SearchSheet {
                 @Override
                 public void run() {
                     try {
-                        int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.84f);
+                        int maxH = (int) (Ui.usableHeight(act) * 0.84f);
                         int cardH = card.getHeight();
                         if (cardH > maxH) {
                             int over = cardH - maxH;

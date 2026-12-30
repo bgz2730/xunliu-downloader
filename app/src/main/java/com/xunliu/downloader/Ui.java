@@ -202,6 +202,100 @@ public final class Ui {
         }
     }
 
+    // ---------------------------------------------------------------- 屏幕几何（2.30.117 全机型适配）
+    // 以前到处用 getIdentifier("status_bar_height") 和 heightPixels：
+    //   · 横屏时状态栏可能只有 20px 甚至 0，导航栏跑到侧面 → 顶部留空 / 底部被压
+    //   · 分屏、折叠屏展开、平板、刘海机，这三个系统 dimen 都不可信
+    // 这里统一从 WindowInsets 实测（含 displayCutout），拿不到才退回老办法。
+
+    private static androidx.core.view.WindowInsetsCompat insets(android.app.Activity a) {
+        try {
+            androidx.core.view.WindowInsetsCompat wi =
+                    androidx.core.view.ViewCompat.getRootWindowInsets(a.getWindow().getDecorView());
+            return wi;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 顶部要空出来的高度（状态栏 + 刘海/挖孔），横屏刘海在侧面时为 0。 */
+    public static int insetTop(android.app.Activity a) {
+        androidx.core.view.WindowInsetsCompat wi = insets(a);
+        if (wi != null) {
+            try {
+                int cut = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()).top;
+                int bar = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top;
+                return Math.max(bar, cut);
+            } catch (Throwable ignored) {
+            }
+        }
+        return legacyBarHeight(a, "status_bar_height", 24);
+    }
+
+    /** 底部要空出来的高度（三键 48dp / 手势条 ~24dp）。 */
+    public static int insetBottom(android.app.Activity a) {
+        androidx.core.view.WindowInsetsCompat wi = insets(a);
+        if (wi != null) {
+            try {
+                int cut = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()).bottom;
+                int bar = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom;
+                return Math.max(Math.min(bar, dp(a, 48)), cut);
+            } catch (Throwable ignored) {
+            }
+        }
+        return Math.min(legacyBarHeight(a, "navigation_bar_height", 0), dp(a, 48));
+    }
+
+    /** 横屏时刘海在左边就要空出来（左右各一份，竖屏恒为 0）。 */
+    public static int insetLeft(android.app.Activity a) {
+        androidx.core.view.WindowInsetsCompat wi = insets(a);
+        if (wi == null) return 0;
+        try {
+            int cut = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()).left;
+            int bar = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).left;
+            return Math.max(bar, cut);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static int insetRight(android.app.Activity a) {
+        androidx.core.view.WindowInsetsCompat wi = insets(a);
+        if (wi == null) return 0;
+        try {
+            int cut = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()).right;
+            int bar = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).right;
+            return Math.max(bar, cut);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * 真实可用高度 = 屏幕高度 − 上下系统栏。
+     * 面板/弹层按比例算高度时都用它：横屏、分屏、折叠屏展开后不会顶出屏幕底部。
+     */
+    public static int usableHeight(android.app.Activity a) {
+        int h;
+        try {
+            h = a.getResources().getDisplayMetrics().heightPixels;
+        } catch (Throwable t) {
+            h = 0;
+        }
+        int usable = h - insetTop(a) - insetBottom(a);
+        // 极端失败（insets 还没下发）时至少给屏幕高的 85%，别把面板做成一条缝
+        return usable > dp(a, 240) ? usable : Math.max(dp(a, 240), Math.round(h * 0.85f));
+    }
+
+    private static int legacyBarHeight(android.app.Activity a, String name, float fallbackDp) {
+        try {
+            int id = a.getResources().getIdentifier(name, "dimen", "android");
+            if (id > 0) return a.getResources().getDimensionPixelSize(id);
+        } catch (Throwable ignored) {
+        }
+        return dp(a, fallbackDp);
+    }
+
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }

@@ -138,13 +138,13 @@ public final class DeviceInfo {
         d.setContentView(wrap);
         if (d.getWindow() != null) {
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            int h = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.78);
+            int h = (int) (Ui.usableHeight(a) * 0.78f);
             d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
                     a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 30)), h);
         }
         Ui.showSafe(d);
 
-        final int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.52);
+        final int maxH = (int) (Ui.usableHeight(a) * 0.52f);
         sc.post(new Runnable() {
             @Override
             public void run() {

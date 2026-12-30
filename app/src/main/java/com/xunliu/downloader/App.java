@@ -75,6 +75,28 @@ public class App extends Application {
     private static String PAGE_NOW = "";
     private static long PAGE_NOW_AT = 0;
 
+    /**
+     * 2.30.117：字体缩放钳到 0.85~1.15。
+     * 自绘界面（面板/弹层）高度是按 1.0 字号排的，国产 ROM 常把系统字体默认设到 1.15~1.3，
+     * 一旦放大，标题断行、按钮字被裁、胶囊撑出边。这里给一个上下限：无障碍放大还留着，极端值收掉。
+     */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        try {
+            android.content.res.Configuration cfg =
+                    new android.content.res.Configuration(base.getResources().getConfiguration());
+            float fs = cfg.fontScale;
+            if (fs < 0.85f) fs = 0.85f;
+            if (fs > 1.15f) fs = 1.15f;
+            if (fs != cfg.fontScale) {
+                cfg.fontScale = fs;
+                base = base.createConfigurationContext(cfg);
+            }
+        } catch (Throwable ignored) {
+        }
+        super.attachBaseContext(base);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

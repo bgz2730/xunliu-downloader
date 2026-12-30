@@ -28,8 +28,8 @@
     <!-- 读系统「下载」目录里的安装包，好把「下过但没在这儿装」的应用也纳入版本比对（Android 12 及以下） -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- Android 13+ 只读安装包类型的文件 -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- 2.30.117：删掉 READ_MEDIA_IMAGES —— 代码里从来没读图片文件，
+         留着只会在 Android 13+ 的权限面板上多出一条「照片和视频」，看着像要偷图。 -->
 
     <!-- 双保险：就算系统把 QUERY_ALL_PACKAGES 忽略了（部分 ROM 会这么干），
          声明下面这个 intent 之后，带桌面的第三方应用依然能被枚举出来 -->

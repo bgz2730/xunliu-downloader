@@ -93,7 +93,7 @@ public final class FloatHub {
         int h = decor.getHeight();
         if (w <= 0 || h <= 0) {
             w = act.getResources().getDisplayMetrics().widthPixels;
-            h = act.getResources().getDisplayMetrics().heightPixels;
+            h = Ui.usableHeight(act);
         }
         float rx = ratio(act, key + "_x", defX);
         lp.leftMargin = clamp((int) (rx * (w - side)), 0, Math.max(0, w - side));

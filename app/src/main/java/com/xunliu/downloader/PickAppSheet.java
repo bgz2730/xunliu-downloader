@@ -232,7 +232,7 @@ final class PickAppSheet {
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             int w = Math.min(Ui.dp(a, 380),
                     a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 40));
-            d.getWindow().setLayout(w, (int) (a.getResources().getDisplayMetrics().heightPixels * 0.72f));
+            d.getWindow().setLayout(w, (int) (Ui.usableHeight(a) * 0.72f));
         }
         Ui.showSafe(d);
     }

@@ -2532,7 +2532,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setScaleX(1f);
             content.setScaleY(1f);
             content.setTranslationY(0f);
-            content.setVisibility(View.VISIBLE);
+            // 设置页开着时别把首页放出来，否则它会隔着设置页透出来
+            content.setVisibility(settingsOpen() ? View.INVISIBLE : View.VISIBLE);
         }
         if (useRv && homeList != null) {
             if (homeList.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
@@ -3577,10 +3578,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setAlpha(1f);
             content.setScaleX(1f);
             content.setScaleY(1f);
-            content.setVisibility(View.VISIBLE);
+            content.setVisibility(settingsOpen() ? View.INVISIBLE : View.VISIBLE);
         }
         if (stickyHead != null) {
-            boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen());
+            boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen())
+                    && !settingsOpen();
             stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
         }
         // 2.30.105：切 tab 时把上一格可能还挂着的按压/涟漪状态清掉。
@@ -3707,7 +3709,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 content.setAlpha(1f);
                 content.setScaleX(1f);
                 content.setScaleY(1f);
-                content.setVisibility(View.VISIBLE);
+                content.setVisibility(settingsOpen() ? View.INVISIBLE : View.VISIBLE);
             }
         } catch (Throwable ignored) {
         }
@@ -4464,6 +4466,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         settingsPage = host;
+        // 2.30.110：光靠 elevation 压不住 —— 吸顶带自己 3、卡片是半透明玻璃，
+        // 叠上去就会看到商店的天气/搜索/历史/仓库卡浮在设置行上。直接把首页那两层收掉，
+        // 用 INVISIBLE 而不是 GONE，免得 content 尺寸变化触发一次重新对齐。
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+            content.setVisibility(View.INVISIBLE);
+        }
+        if (stickyHead != null) stickyHead.setVisibility(View.GONE);
         rootView.addView(host, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (navBar != null) rootView.bringChildToFront(navBar);

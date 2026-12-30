@@ -63,7 +63,7 @@ public final class HomePanel {
         // 面板要挡住下面的首页内容，用接近实的底色（留一点透明让光晕透上来）
         // 必须完全不透明：之前 97% 透明，首页的时间卡会从底下透上来，看着像「时间残留」
         // 2.19.0：关注/消息面板不再是「纯白/淡灰底」，直接铺首页同一张极光（opaque，仍能挡住底下的商店内容）
-        host.setBackground(Ui.pageBg(act));
+        host.setBackgroundColor(Theme.bgTop(act));
         host.setPadding(0, statusBar() + Ui.dp(act, 16), 0, 0);
         followPane = buildFollowPane();
         msgPane = buildMsgPanel();
@@ -116,7 +116,7 @@ public final class HomePanel {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // 2.30.89：关注页正常是因为它根布局自带不透明底铺到屏幕最底。
         // 消息 / GitHub 这两页以前是透明壳，底部露出下一层，就成了那条残留黑边。
-        wrap.setBackground(Ui.pageBg(act));
+        wrap.setBackgroundColor(Theme.bgTop(act));
 
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
@@ -473,7 +473,7 @@ public final class HomePanel {
 
         FrameLayout wrap = new FrameLayout(act);
         wrap.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        wrap.setBackground(Ui.pageBg(act));   // 2.30.89：同消息页，底部不留透明
+        wrap.setBackgroundColor(Theme.bgTop(act));   // 2.30.92：单色不透明，淡入不叠暗
         android.widget.ScrollView sc = new android.widget.ScrollView(act);
         sc.setFillViewport(true);
         sc.setClipToPadding(false);

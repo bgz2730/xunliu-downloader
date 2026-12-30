@@ -294,6 +294,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         } catch (Throwable ignored) {
         }
 
+        // 2.30.92：decor 兜一个单色底。切页动画中间两页都在半透明，
+        // 底下垫一层不透明的页面色，就不会在空档里闪出窗口/系统的黑。
+        try {
+            getWindow().getDecorView().setBackgroundColor(Theme.bgTop(this));
+        } catch (Throwable ignored) {
+        }
         // 2.30.89：root 自己铺一遍主题背景。整页以前依赖窗口那层，底部/切换瞬间露出的就是窗口层，
         // 系统那条东西透上来就是黑边；现在 app 第一层就有底。
         try {

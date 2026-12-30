@@ -1,8 +1,8 @@
-# 迅流下载（XunLiu Downloader）
+# Git.App
 
-一个把 GitHub 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。
+一个把 GitHub / Gitee 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。仓库名仍是 `xunliu-downloader`，包名仍是 `com.xunliu.downloader.xl`，只是对外名称统一成 Git.App。
 
-> 当前版本 **2.16.3（versionCode 148）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+> 当前版本 **2.30.72（versionCode 280）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
 
 ---
 
@@ -16,15 +16,17 @@
 | 安装 | 下载完直接调系统安装器，`applicationId` 与本机已装版本比对给出「可更新」 |
 | 商店首页 | 随机推荐 / 热门仓库，`换一批` + `加载更多`，失败保留上一批（stale-while-revalidate） |
 | 关注 / 消息 / 作者页 | 关注作者与仓库、更新提醒、站内讨论区 |
-| 机器人 | 站内 Copilot，按仓库上下文回答「这个能不能装 / 装哪个版本」 |
-| 界面 | 浅色冰蓝 + 深色两套主题、M3 Shared Axis 动效、按压缩放、骨架屏 |
+| AI 面板 | 内置悬浮对话面板：站内搜资源（结果只出一张可交互卡，每页 10 条就地翻页）、站外联网、看图、多想一层再回答 |
+| 本机应用识别 | 扫已装 GitHub 应用并比对最新 Release，分成「可更新 / 已是最新 / 未识别」三桶 |
+| 公告 | `notice.json` 广播，App 侧 5 分钟 raw 通道 + 25 分钟 API 备用通道，多条单卡轮播、读过的按 id 记账 |
+| 界面 | 液态玻璃一套底（浅色 / 深色随系统），按钮全胶囊圆角、玻璃卡、M3 Shared Axis 动效、按压缩放、转圈等待态 |
 | 日志 | `Logx`（异步落盘）+ `Trace`（traceId/flowId）+ `Track` + 20 余个 `log/*` 观测器，事件表见 [LOG_EVENTS.md](LOG_EVENTS.md) |
 
 ---
 
 ## 下载
 
-到 [Releases](../../releases) 下最新一版的 `xunliu-<版本>-xl.apk`（共存版，可与原版同时安装）。
+到 [Releases](../../releases) 下最新一版的 `xunliu-<版本>-xl.apk`（共存版，可与原版同时安装）；Release 正文里的 `versionCode:` 是自更新比对的准绳，正文出现「强制更新」四个字时 App 内不可跳过。
 
 > 所有 APK 用同一把签名密钥（SHA-256 `2a707b971ac3600f4572e5adcc7ee73df059085ce0b740700e84958053e85aea`），可直接覆盖升级。
 
@@ -48,12 +50,12 @@ export ANDROID_HOME=/path/to/android-sdk
 ## 版本与发布流程（每个版本自动上传）
 
 ```
-改代码 → 三处版本号（app/build.gradle / AppConfig.java / res/values/strings.xml 的 app_name）
+改代码 → 三处版本号（app/build.gradle / AppConfig.java / Changelog.java 首条）
       → tools/publish.sh "本次更新说明" --notes ../更新说明-X.Y.Z.md
       → 脚本自己：提交 + 打 tag vX.Y.Z + 推送 + 编 APK + 验签 + 建 Release 上传
 ```
 
-- 脚本：[`tools/publish.sh`](tools/publish.sh)（`tag` 必须形如 `v2.16.3` == `versionName`，脚本会先校验三处版本号一致）
+- 脚本：[`tools/publish.sh`](tools/publish.sh)（`tag` 必须形如 `v2.30.72` == `versionName`，脚本会先校验三处版本号一致）
 - 想改成云端 CI 出包：把 [`tools/ci/release.yml`](tools/ci/release.yml) 复制成 `.github/workflows/release.yml` 即可（推送 workflow 文件要求 token 带 `workflow` 权限，见 `tools/ci/README.txt`）
 
 ## 目录结构

@@ -232,7 +232,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView titleV = findViewById(R.id.title);
         if (titleV != null) {
             titleV.setText("商店就绪");
-            titleV.setTextSize(33f);
+            titleV.setTextSize(26f);
             titleV.setTextColor(Ui.col(this, R.color.ink));
         }
         TextView ver = findViewById(R.id.verChip);
@@ -242,28 +242,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ver.setVisibility(View.GONE);   // 2.18.3：目标稿把版本号放进副标题，首页不再顶一个 chip
         }
         refreshHomeSub();
-        // 2.30.64：右上角那枚圆形刷新按钮按用户要求移除，刷新入口收在「检查更新」胶囊里
-        View checkPill = findViewById(R.id.checkPill);
-        if (checkPill != null) {
-            // 2.30.84：xml 里的 @color/accent 是固定品牌蓝，这里按当前主题重刷一次
-            if (checkPill instanceof TextView) ((TextView) checkPill).setTextColor(ACCENT());
-            View sortEntry = findViewById(R.id.sortEntry);
-            if (sortEntry instanceof TextView) ((TextView) sortEntry).setTextColor(ACCENT());
-            checkPill.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    Track.click("MainActivity", "检查更新胶囊");
-                    SelfUpdate.manual(MainActivity.this, null);
-                    // 顺手把公告也强制拉一次：投放完想立刻验证，点这里就够了
-                    Notice.refreshNow(MainActivity.this, new Runnable() {
-                        @Override
-                        public void run() {
-                            renderNotice();
-                        }
-                    });
-                }
-            });
-        }
+        // 2.30.85：首页「检查更新」整块下线（公告顶到它原来的位置），手动更新走设置页/弹窗
+        View sortEntry = findViewById(R.id.sortEntry);
+        if (sortEntry instanceof TextView) ((TextView) sortEntry).setTextColor(ACCENT());
 
         engine = DownloadEngine.get(this);
         engine.setMaxRunning(Prefs.dlMax(this));   // 最多同时下载任务数（默认 1）
@@ -290,13 +271,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (useRv) {
             homeList.setPadding(dp(padH), statusBarHeight() + dp(14), dp(padH), dp(150));
         } else {
-            content.setPadding(dp(padH), statusBarHeight() + dp(14), dp(padH), dp(150));
+            // 2.30.85：状态栏留白交给吸顶区，这里只留 14dp，列表才能贴着搜索/公告往下滚
+            content.setPadding(dp(padH), dp(14), dp(padH), dp(150));
         }
+        setupStickyHead(padH);
 
         navBar = findViewById(R.id.navBar);
 
         // 全局悬浮机器人：不在某个 tab 里，挂在最外层，切页面也不消失
         attachBotBall();
+        ensureLocationPermission();
 
         // 目标稿是整屏极光底：不再把主界面塞进一块圆角白卡里（那层白会盖掉蓝→薄荷渐变）
         View rootView = findViewById(R.id.root);
@@ -633,7 +617,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-        blp.topMargin = dp(12);
+        blp.topMargin = dp(16);
         hero.addView(car, blp);
         noticeBar = car;
         Anim.fadeUp(car, 120);
@@ -938,9 +922,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             Anim.press(tile, 0.96f);
             ImageView ic = new ImageView(this);
             ic.setImageResource(iconRes[i]);
-            // 图标统一 20dp #1F3A4F，垫 40dp 圆角 14dp 底托（#B8FFFFFF / 1dp #99FFFFFF）
-            ic.setColorFilter(Ui.col(this, R.color.icon_quick));
-            ic.setBackgroundResource(R.drawable.bg_quick_icon_box);
+            // 2.30.85：底托改主题淡底（accent 淡填 + accent 描边），深色下自动加浓
+            ic.setColorFilter(ACCENT());
+            ic.setBackground(Ui.boxTint(this, 14f));
             ic.setElevation(dp(1.5f));
             ic.setPadding(dp(10), dp(10), dp(10), dp(10));
             int side = dp(40);
@@ -949,7 +933,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             TextView lb = new TextView(this);
             lb.setText(labels[i]);
             lb.setTextSize(12f);
-            lb.setTextColor(Ui.col(this, R.color.chip_text));
+            lb.setTextColor(ACCENT());
             lb.setGravity(Gravity.CENTER);          // 2.30.52：文字与图标同轴，三格不再一边齐一边飘
             lb.setIncludeFontPadding(false);
             LinearLayout.LayoutParams llp =
@@ -3410,6 +3394,83 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     /** 页内切换：关注 / 消息不再开新页面，直接盖一层在当前页上，返回键收起即可。 */
+    private View stickyHead;
+
+    /**
+     * 2.30.85：首页吸顶。
+     *
+     * <p>天气 / 搜索行 / 历史记录从 ScrollView 里摘出来挂到最外层 FrameLayout，作为一条固定带；
+     * ScrollView 的 paddingTop 顶到这条带的高度，`clipToPadding=false` 让列表从带子下面穿过去
+     * （滚上去被固定带遮住，不会盖住搜索和天气）。
+     */
+    private void setupStickyHead(int padH) {
+        try {
+            final android.widget.FrameLayout rootF = (android.widget.FrameLayout) findViewById(R.id.root);
+            if (rootF == null || !(content instanceof LinearLayout)) return;
+            LinearLayout body = (LinearLayout) content;
+
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.VERTICAL);
+            head.setPadding(dp(padH), statusBarHeight() + dp(4), dp(padH), dp(8));
+            head.setBackground(Ui.headBackdrop(this));
+
+            int[] ids = {R.id.heroBox, R.id.searchRow, R.id.historyScroll};
+            for (int id : ids) {
+                View v = body.findViewById(id);
+                if (v == null || v.getParent() != body) continue;
+                android.view.ViewGroup.LayoutParams vlp = v.getLayoutParams();
+                body.removeView(v);
+                head.addView(v, vlp);
+            }
+
+            android.widget.FrameLayout.LayoutParams hlp =
+                    new android.widget.FrameLayout.LayoutParams(-1, -2);
+            hlp.gravity = Gravity.TOP;
+            rootF.addView(head, hlp);
+            head.setElevation(dp(3));
+            stickyHead = head;
+
+            final ScrollView sv = scroll;
+            if (sv != null) {
+                head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
+                        int h = b - t;
+                        if (h > 0 && sv.getPaddingTop() != h) {
+                            sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 2.30.85：定位权限只在第一次问一次（拿系统坐标修天气城市），不给就退回 IP，不反复弹。 */
+    private void ensureLocationPermission() {
+        try {
+            if (checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            android.content.SharedPreferences sp = getSharedPreferences("xunliu_loc", 0);
+            if (sp.getBoolean("asked", false)) return;
+            sp.edit().putBoolean("asked", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7101);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != 7101) return;
+        boolean ok = res != null && res.length > 0
+                && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (ok) {
+            Sky.invalidate(this);   // 丢掉 IP 缓存，按真坐标重算一次
+            refreshSky();
+        }
+    }
+
     private void openPanel(int which) {
         if (panel == null) {
             panel = new HomePanel(this, (android.widget.FrameLayout) findViewById(R.id.root), navBar);
@@ -3454,6 +3515,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private int navSel = -1;
 
     private void setNavTab(int which) {
+        if (stickyHead != null) {
+            boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen());
+            stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
         if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
         navSel = which;
         int inactive = Ui.col(this, R.color.nav_inactive_text);

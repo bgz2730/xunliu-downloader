@@ -565,6 +565,28 @@ public final class Ui {
         return gradient(c, R_BTN, Theme.accentFrom(c), Theme.accentTo(c));
     }
 
+    /** 2.30.85：吸顶区底色 —— 用主题顶部单色，盖住下面滚上来的列表（不能半透明，否则穿帮）。 */
+    public static Drawable headBackdrop(Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Theme.bgTop(c));
+        return g;
+    }
+
+    /** 2.30.85：主题淡底胶囊（下载按钮、快捷入口图标底托这类「浅色块」），跟着主题走。 */
+    public static Drawable pillTint(Context c) {
+        return boxTint(c, R_BTN);
+    }
+
+    /** 2.30.85：主题淡底圆角块，radius 自定（图标底托用 14dp，按钮用 R_BTN）。 */
+    public static Drawable boxTint(Context c, float radius) {
+        int accent = Theme.accent(c);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(c, radius));
+        g.setColor(withAlpha(accent, isDark(c) ? 0x33 : 0x1F));
+        g.setStroke(dp(c, 1), withAlpha(accent, isDark(c) ? 0x4D : 0x33));
+        return g;
+    }
+
     /** 实心圆角块（小圆点、圆形图标底座）。 */
     public static Drawable solid(Context c, float radiusDp, int color) {
         GradientDrawable g = new GradientDrawable();

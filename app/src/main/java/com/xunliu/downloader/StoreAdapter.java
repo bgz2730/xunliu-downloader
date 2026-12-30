@@ -150,7 +150,8 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         // 固定不变的背景只设一次，绑定阶段就不必每次新建 Drawable（滑动少一次分配）
         // 单层不透明圆角：列表里不需要玻璃那种三层半透明叠加（GPU 逐像素混合很贵）
         v.setBackgroundColor(0x00000000);   // 行本身透明，玻璃底由外层 RecyclerView 提供
-        v.findViewById(R.id.action).setBackground(androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.bg_pill_download));
+        // 2.30.85：右侧「下载 vX」淡底胶囊跟着主题走（原来写死浅蓝 #E8F1FF）
+        v.findViewById(R.id.action).setBackground(Ui.pillTint(ctx));
         // 2 号图：头像位是正圆、字母为白字
         ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFFFFFFFF);
         v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, Ui.R_BTN));
@@ -420,12 +421,12 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         if (noRes) {
             actId = "nores";
             actText = "看主页";
-            actColor = Ui.col(ctx, R.color.accent_dark);
+            actColor = Theme.accent(ctx);
             actBold = true;
         } else if (upgradable || packUpgradable) {
             actId = "upd";
             actText = "可更新";
-            actColor = Ui.col(ctx, R.color.accent_dark);
+            actColor = Theme.accent(ctx);
             actBold = true;
             actGreen = true;
         } else if (installed) {
@@ -435,12 +436,12 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         } else if (!TextUtils.isEmpty(latestTag)) {
             actId = "tag:" + latestTag + ":" + r.curated;
             actText = (r.curated ? "获取 v" : "下载 v") + Ver.of(latestTag);
-            actColor = Ui.col(ctx, R.color.accent_dark);
+            actColor = Theme.accent(ctx);
             actGreen = true;
         } else {
             actId = "plain:" + r.curated;
             actText = r.curated ? "获取" : "下载";
-            actColor = Ui.col(ctx, R.color.accent_dark);
+            actColor = Theme.accent(ctx);
             actGreen = true;
         }
         Object oldAct = h.action.getTag(R.id.action);
@@ -450,8 +451,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             h.action.setTextColor(actColor);
             h.action.setTypeface(null, actBold ? Typeface.BOLD : Typeface.NORMAL);
             if (actGreen) {
-                h.action.setBackground(androidx.core.content.ContextCompat
-                        .getDrawable(ctx, R.drawable.bg_pill_download));
+                h.action.setBackground(Ui.pillTint(ctx));
             } else {
                 h.action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
             }

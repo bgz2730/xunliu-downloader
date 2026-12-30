@@ -237,6 +237,71 @@ public final class Sky {
         return spotOf("上海");
     }
 
+    /**
+     * 2.30.85：从系统定位服务拿最后一次已知坐标（GPS / 网络 / 被动三路取最新的一个）。
+     * 只读不请求：不弹权限、不持续定位、不掉电。坐标超过 30 分钟算旧，宁可退回 IP 也不用过期点。
+     */
+    private static double[] deviceFix(Context c) {
+        try {
+            if (c.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) return null;
+            android.location.LocationManager lm =
+                    (android.location.LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
+            if (lm == null) return null;
+            android.location.Location best = null;
+            String[] provs = {
+                    android.location.LocationManager.GPS_PROVIDER,
+                    android.location.LocationManager.NETWORK_PROVIDER,
+                    android.location.LocationManager.PASSIVE_PROVIDER};
+            for (String p : provs) {
+                android.location.Location l;
+                try {
+                    if (!lm.isProviderEnabled(p)) continue;
+                    l = lm.getLastKnownLocation(p);
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (l == null || l.getTime() <= 0L) continue;
+                if (best == null || l.getTime() > best.getTime()) best = l;
+            }
+            if (best == null) return null;
+            if (System.currentTimeMillis() - best.getTime() > 30L * 60L * 1000L) return null;
+            if (Math.abs(best.getLatitude()) < 0.001 && Math.abs(best.getLongitude()) < 0.001) return null;
+            return new double[]{best.getLatitude(), best.getLongitude()};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 2.30.85：坐标反查城市名（Geocoder，本地/系统服务，失败返回空串，不影响用坐标取天气）。 */
+    private static String reverseCity(Context c, double lat, double lon) {
+        try {
+            android.location.Geocoder geo =
+                    new android.location.Geocoder(c, java.util.Locale.SIMPLIFIED_CHINESE);
+            java.util.List<android.location.Address> list = geo.getFromLocation(lat, lon, 1);
+            if (list == null || list.isEmpty()) return "";
+            android.location.Address a = list.get(0);
+            String n = a.getLocality();
+            if (TextUtils.isEmpty(n)) n = a.getSubAdminArea();
+            if (TextUtils.isEmpty(n)) n = a.getAdminArea();
+            if (TextUtils.isEmpty(n)) return "";
+            // 「南宁市」→「南宁」，和手动城市表、IP 返回的口径对齐
+            if (n.endsWith("市")) n = n.substring(0, n.length() - 1);
+            return n;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** 2.30.85：拿到定位权限后强制丢掉缓存，下一次 warm 立刻按真坐标算。 */
+    public static void invalidate(Context c) {
+        lastTry = 0L;
+        try {
+            sp(c).edit().remove("at").apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static boolean fresh(Context c) {
         return System.currentTimeMillis() - sp(c).getLong("at", 0L) < TTL;
     }
@@ -270,8 +335,26 @@ public final class Sky {
                         lon = manual.lon;
                         city = manual.name;
                     } else {
+                        // 2.30.85：先问系统要定位。以前只吃 IP，IP 库常把城里人定到省会或邻市
+                        //（截图里在南宁却报别的城市），天气跟着坐标跑偏。系统定位拿到的经纬度最准，
+                        // 城市名用 Geocoder 反查；系统没数据或没授权才退回 IP。
+                        double[] fix = deviceFix(app);
+                        String devCity = "";
+                        if (fix != null) {
+                            lat = fix[0];
+                            lon = fix[1];
+                            devCity = reverseCity(app, fix[0], fix[1]);
+                            city = devCity;
+                            if (!TextUtils.isEmpty(devCity)) {
+                                sp(app).edit().putFloat(K_CN_LAT, (float) lat)
+                                        .putFloat(K_CN_LON, (float) lon)
+                                        .putString(K_CN_CITY, devCity).apply();
+                            }
+                        }
+                        // 有系统坐标就不让 IP 覆盖它；IP 只当兜底
+                        boolean haveFix = !Double.isNaN(lat) && !Double.isNaN(lon);
                         String cc = "";
-                        String geo = get("https://ipwho.is/?fields=success,city,country_code,latitude,longitude");
+                        String geo = haveFix ? null : get("https://ipwho.is/?fields=success,city,country_code,latitude,longitude");
                         if (geo != null) {
                             JSONObject o = new JSONObject(geo);
                             if (o.optBoolean("success", false)) {
@@ -281,7 +364,7 @@ public final class Sky {
                                 lon = o.optDouble("longitude", Double.NaN);
                             }
                         }
-                        if (Double.isNaN(lat)) {
+                        if (!haveFix && Double.isNaN(lat)) {
                             String alt = get("https://ipapi.co/json/");
                             if (alt != null) {
                                 JSONObject o = new JSONObject(alt);
@@ -294,7 +377,7 @@ public final class Sky {
                         }
 
                         // 时区在中国、IP 却在国外 = 挂了 VPN / 代理，这枚坐标是出口 IP 的，不能拿来当本地天气
-                        boolean suspect = cnZone() && !cc.isEmpty() && !"CN".equalsIgnoreCase(cc);
+                        boolean suspect = !haveFix && cnZone() && !cc.isEmpty() && !"CN".equalsIgnoreCase(cc);
                         if (suspect) {
                             float clat = sp(app).getFloat(K_CN_LAT, Float.NaN);
                             float clon = sp(app).getFloat(K_CN_LON, Float.NaN);

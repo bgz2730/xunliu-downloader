@@ -499,11 +499,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 word.setGravity(Gravity.CENTER);
                 word.setTextColor(Ui.col(this, R.color.ink_brand));
                 word.getPaint().setFakeBoldText(true);
-                // 2.30.101：文字占满整行并在行内居中，左右各垫 44dp 抵消右侧图标宽度，
-                // 这样「多云 20°C · 南宁」的视觉中心正好压在时间中心上，不再被图标挤得偏左。
+                // 2.30.101：文字占满整行、只加左侧 44dp。行宽减掉右侧图标 44dp 后，
+                // 内容区正好是 [44, w-44]，中心 = w/2，和多云那行文字的视觉中心一起压到时间中心上。
                 LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, -1, 1f);
                 row.addView(word, wlp);
-                word.setPadding(dp(44), 0, dp(44), 0);
+                word.setPadding(dp(44), 0, 0, 0);
 
                 WeatherFx mini = new WeatherFx(this);
                 mini.setTag("weatherMini");
@@ -514,7 +514,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
                 // 宽必须 -1：heroCol 是 match_parent，这样 34dp 动画才真落到行尾（屏幕右侧）
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-                rlp.topMargin = dp(8);
+                rlp.topMargin = dp(6);
                 heroCol.addView(row, Math.min(heroCol.getChildCount(),
                         heroCol.indexOfChild(title) + 1), rlp);
             }
@@ -653,7 +653,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-        blp.topMargin = dp(12);   // 2.30.101：公告条离上面那行再收 4dp
+        blp.topMargin = dp(10);   // 2.30.102：公告条再收 2dp
         hero.addView(car, blp);
         noticeBar = car;
         Anim.fadeUp(car, 120);

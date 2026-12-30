@@ -54,7 +54,7 @@
                         android:id="@+id/title"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="2dp"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:letterSpacing="-0.02"
@@ -100,7 +100,7 @@
                 android:id="@+id/searchRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -157,7 +157,7 @@
                 android:id="@+id/historyScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:clipToPadding="false"
                 android:scrollbars="none"
                 android:visibility="gone">

@@ -344,7 +344,7 @@ public final class RepoSheet {
 
         final LayoutInflater inf = LayoutInflater.from(act);
         // 每行都 new 一个 GradientDrawable 也是一笔开销：外观完全一样，做一个共享给所有行
-        final android.graphics.drawable.Drawable linkBg = Ui.chip(act, 999f);   // 版本行右侧「链接」胶囊底
+        final android.graphics.drawable.Drawable linkBg = Ui.chip(act, Ui.R_BTN);   // 版本行右侧「链接」胶囊底
         final android.graphics.drawable.Drawable assetBg = Ui.subtle(act, 14f); // 资产行圆角底
 
         // ---------- 头部：图标 + 名称
@@ -429,7 +429,7 @@ public final class RepoSheet {
             chipView.setText(f);
             chipView.setTextSize(10f);
             chipView.setTextColor(Ui.textSecondary(act));
-            chipView.setBackground(Ui.chip(act, 11f));
+            chipView.setBackground(Ui.chip(act, Ui.R_BTN));
             chipView.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -457,7 +457,7 @@ public final class RepoSheet {
                             cv.setText("★ " + Fmt.count(repo.stars));
                             cv.setTextSize(10f);
                             cv.setTextColor(Ui.textSecondary(act));
-                            cv.setBackground(Ui.chip(act, 11f));
+                            cv.setBackground(Ui.chip(act, Ui.R_BTN));
                             int pdx = Ui.dp(act, 9);
                             cv.setPadding(pdx, Ui.dp(act, 4), pdx, Ui.dp(act, 4));
                             LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
@@ -480,7 +480,7 @@ public final class RepoSheet {
             trChip.setText("🌐 翻译说明");
             trChip.setTextSize(10f);
             trChip.setTextColor(Ui.textSecondary(act));
-            trChip.setBackground(Ui.chip(act, 11f));
+            trChip.setBackground(Ui.chip(act, Ui.R_BTN));
             trChip.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -564,8 +564,8 @@ public final class RepoSheet {
                     chip.setTextSize(10f);
                     boolean on = picked[0].equals(t);
                     chip.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(act));
-                    chip.setBackground(on ? Ui.gradient(act, 13f, 0xFF9BE3C0, 0xFF35C08A)
-                            : Ui.chip(act, 13f));
+                    chip.setBackground(on ? Ui.gradient(act, Ui.R_BTN, 0xFF9BE3C0, 0xFF35C08A)
+                            : Ui.chip(act, Ui.R_BTN));
                     chip.setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5));
                     if (on) chip.getPaint().setFakeBoldText(true);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -726,7 +726,7 @@ public final class RepoSheet {
             gv.setTextSize(11f);
             gv.setGravity(Gravity.CENTER);
             gv.setTextColor(Ui.textSecondary(act));
-            gv.setBackground(Ui.chip(act, 999f));
+            gv.setBackground(Ui.chip(act, Ui.R_BTN));
             gv.setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5));
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -982,9 +982,9 @@ public final class RepoSheet {
                     }
                 }
                 go.setBackground(upgrading
-                        ? Ui.gradient(act, 14f, 0xFFFFC978, 0xFFF08A2C)
-                        : (installable ? Ui.gradient(act, 14f, 0xFF5B93F8, 0xFF3B7BF6)
-                        : Ui.subtle(act, 14f)));
+                        ? Ui.gradient(act, Ui.R_BTN, 0xFFFFC978, 0xFFF08A2C)
+                        : (installable ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
+                        : Ui.subtle(act, Ui.R_BTN)));
                 go.setText(a.webOnly ? "去网页" : goText);
                 if (upgrading) go.getPaint().setFakeBoldText(true);
                 Anim.press(go, 0.92f);
@@ -1144,7 +1144,7 @@ public final class RepoSheet {
                 d.dismiss();
             }
         };
-        d.findViewById(R.id.cancel).setBackground(Ui.subtle(act, 16f));
+        d.findViewById(R.id.cancel).setBackground(Ui.subtle(act, Ui.R_BTN));
         d.findViewById(R.id.cancel).setOnClickListener(close);
         d.findViewById(R.id.close).setOnClickListener(close);
 
@@ -1290,12 +1290,12 @@ public final class RepoSheet {
         if (followed) {
             v.setText("♥ 已关注");
             v.setTextColor(0xFFFFFFFF);
-            v.setBackground(Ui.gradient(act, 14f, 0xFF8CD6FF, 0xFF3A9BF0));
+            v.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF8CD6FF, 0xFF3A9BF0));
             v.getPaint().setFakeBoldText(true);
         } else {
             v.setText("♡ 关注");
             v.setTextColor(Ui.col(act, R.color.accent));
-            v.setBackground(Ui.chip(act, 14f));
+            v.setBackground(Ui.chip(act, Ui.R_BTN));
             v.getPaint().setFakeBoldText(false);
         }
     }

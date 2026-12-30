@@ -59,7 +59,7 @@ public class BotActivity extends Activity {
         });
 
         View send = findViewById(R.id.send);
-        send.setBackground(Ui.gradient(this, 14f, 0xFF5B93F8, 0xFF3B7BF6));
+        send.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         send.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -230,7 +230,7 @@ public class BotActivity extends Activity {
                 chip.setText(it[0]);
                 chip.setTextSize(11f);
                 chip.setTextColor(Ui.textSecondary(this));
-                chip.setBackground(Ui.chip(this, 13f));
+                chip.setBackground(Ui.chip(this, Ui.R_BTN));
                 chip.setPadding(Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -319,7 +319,7 @@ public class BotActivity extends Activity {
                     chip.setText(cmd.trim() + (needArg(cmd) ? " …" : ""));
                     chip.setTextSize(10.5f);
                     chip.setTextColor(Ui.col(BotActivity.this, R.color.accent));
-                    chip.setBackground(Ui.chip(BotActivity.this, 12f));
+                    chip.setBackground(Ui.chip(BotActivity.this, Ui.R_BTN));
                     chip.setPadding(Ui.dp(BotActivity.this, 10), Ui.dp(BotActivity.this, 5),
                             Ui.dp(BotActivity.this, 10), Ui.dp(BotActivity.this, 5));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -398,7 +398,7 @@ public class BotActivity extends Activity {
             chip.setText(it[0]);
             chip.setTextSize(11.5f);
             chip.setTextColor(Ui.textSecondary(this));
-            chip.setBackground(Ui.chip(this, 14f));
+            chip.setBackground(Ui.chip(this, Ui.R_BTN));
             chip.setPadding(Ui.dp(this, 13), v, Ui.dp(this, 13), v);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -442,9 +442,9 @@ public class BotActivity extends Activity {
         et.setBackground(Ui.subtle(this, 14f));
 
         TextView cancel = d.findViewById(R.id.cancelBtn);
-        cancel.setBackground(Ui.subtle(this, 15f));
+        cancel.setBackground(Ui.subtle(this, Ui.R_BTN));
         TextView save = d.findViewById(R.id.saveBtn);
-        save.setBackground(Ui.gradient(this, 15f, 0xFF5B93F8, 0xFF3B7BF6));
+        save.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
 
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override

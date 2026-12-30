@@ -81,7 +81,7 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         miniProgress = findViewById(R.id.miniProgress);
 
         searchInput.setBackground(Ui.subtle(this, 16f));
-        findViewById(R.id.searchBtn).setBackground(Ui.gradient(this, 16f, BTN_FROM, BTN_TO));
+        findViewById(R.id.searchBtn).setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
         miniBar.setBackground(Ui.glass(this, 22f));
         miniBar.setElevation(Ui.dp(this, 12f));
 
@@ -215,7 +215,7 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
                 items.addAll(data);
                 adapter.notifyDataSetChanged();
                 label.setText("搜索结果");
-                label.setBackground(Ui.chip(BotActivity.class == null ? StoreActivity.this : StoreActivity.this, 12f));
+                label.setBackground(Ui.chip(BotActivity.class == null ? StoreActivity.this : StoreActivity.this, Ui.R_BTN));
                 clearSearch.setVisibility(View.VISIBLE);
                 if (data.isEmpty()) {
                     hint.setText("没搜到 “" + q + "”，换个关键词试试");

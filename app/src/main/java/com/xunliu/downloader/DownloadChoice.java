@@ -111,7 +111,7 @@ class DownloadChoice {
     private static View row(Activity act, String title, String desc, int c, View.OnClickListener l) {
         LinearLayout v = new LinearLayout(act);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setBackground(Ui.subtle(act, 14f));
+        v.setBackground(Ui.subtle(act, Ui.R_BTN));
         int p = Ui.dp(act, 12);
         v.setPadding(p, Ui.dp(act, 10), p, Ui.dp(act, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

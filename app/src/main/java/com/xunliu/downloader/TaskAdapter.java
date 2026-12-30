@@ -288,7 +288,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         status.setText(st);
         status.setTextColor(color);
         if (pct != null) {
-            pct.setBackground(Ui.chip(ctx, 12f));
+            pct.setBackground(Ui.chip(ctx, Ui.R_BTN));
             if (t.status == Task.DONE) {
                 pct.setText("100%");
                 pct.setTextColor(ctx.getResources().getColor(R.color.success));
@@ -303,7 +303,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 pct.setTextColor(t.status == Task.RUNNING ? Ui.textPrimary(ctx) : Ui.textTertiary(ctx));
             }
         }
-        action.setBackground(Ui.subtle(ctx, 14f));
+        action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
         String act;
         switch (t.status) {
             case Task.RUNNING:
@@ -361,7 +361,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         h.bar.setFailed(t.status == Task.ERROR);
 
         if (h.pct != null) {
-            h.pct.setBackground(Ui.chip(ctx, 12f));
+            h.pct.setBackground(Ui.chip(ctx, Ui.R_BTN));
             if (t.status == Task.DONE) {
                 h.pct.setText("100%");
                 h.pct.setTextColor(ctx.getResources().getColor(R.color.success));
@@ -412,7 +412,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         h.status.setText(status);
         h.status.setTextColor(color);
 
-        h.action.setBackground(Ui.subtle(ctx, 14f));
+        h.action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
         String act;
         switch (t.status) {
             case Task.RUNNING:

@@ -133,7 +133,7 @@ public class TokenWebActivity extends Activity {
             open.setGravity(android.view.Gravity.CENTER);
             open.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
             open.setTextColor(Ui.col(this, R.color.accent));
-            open.setBackground(Ui.subtle(this, 14f));
+            open.setBackground(Ui.subtle(this, Ui.R_BTN));
             open.setOnClickListener(new android.view.View.OnClickListener() {
                 @Override
                 public void onClick(android.view.View v) {

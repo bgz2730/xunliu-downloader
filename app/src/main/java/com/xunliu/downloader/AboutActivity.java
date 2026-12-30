@@ -366,7 +366,7 @@ public class AboutActivity extends AppCompatActivity {
         TextView ok = new TextView(this);
         ok.setText("保存");
         ok.setTextColor(Ui.textPrimary(this));
-        ok.setBackground(Ui.gradient(this, 13f, BTN_FROM, BTN_TO));
+        ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
         ok.setPadding(Ui.dp(this, 20), Ui.dp(this, 11), Ui.dp(this, 20), Ui.dp(this, 11));
         android.widget.LinearLayout.LayoutParams okp =
                 new android.widget.LinearLayout.LayoutParams(-2, -2);

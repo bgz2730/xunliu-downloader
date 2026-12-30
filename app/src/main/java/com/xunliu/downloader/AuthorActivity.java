@@ -117,7 +117,7 @@ public class AuthorActivity extends AppCompatActivity {
         View followers = findViewById(R.id.cellFollowers);
         styleStatCells(R.id.statsRow);
 
-        followers.setBackground(Ui.subtle(this, 16f));
+        followers.setBackground(Ui.subtle(this, Ui.R_BTN));
         followers.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -130,7 +130,7 @@ public class AuthorActivity extends AppCompatActivity {
             }
         });
         View following = findViewById(R.id.cellFollowing);
-        following.setBackground(Ui.subtle(this, 16f));
+        following.setBackground(Ui.subtle(this, Ui.R_BTN));
         following.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -146,7 +146,7 @@ public class AuthorActivity extends AppCompatActivity {
         View discuss = findViewById(R.id.btnDiscuss);
         // 讨论区读的是 GitHub 仓库的 issues/讨论，Gitee 条目下没有对应物，直接收起这个入口
         if (ge) discuss.setVisibility(View.GONE);
-        discuss.setBackground(Ui.subtle(this, 16f));
+        discuss.setBackground(Ui.subtle(this, Ui.R_BTN));
         discuss.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -156,7 +156,7 @@ public class AuthorActivity extends AppCompatActivity {
         });
 
         View github = findViewById(R.id.btnGithub);
-        github.setBackground(Ui.subtle(this, 16f));
+        github.setBackground(Ui.subtle(this, Ui.R_BTN));
         github.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -458,7 +458,7 @@ final class GithubPane {
             b.setBackground(Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(act));
-            b.setBackground(Ui.chip(act, 999f));
+            b.setBackground(Ui.chip(act, Ui.R_BTN));
         }
         b.setOnClickListener(l);
         return b;

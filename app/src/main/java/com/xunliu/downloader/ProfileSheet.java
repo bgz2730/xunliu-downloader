@@ -161,7 +161,7 @@ final class ProfileSheet {
         copy.setTextSize(11.5f);
         copy.setGravity(Gravity.CENTER);
         copy.setTextColor(Ui.textSecondary(a));
-        copy.setBackground(Ui.subtle(a, 14f));
+        copy.setBackground(Ui.subtle(a, Ui.R_BTN));
         copy.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -185,7 +185,7 @@ final class ProfileSheet {
         out.setTextSize(11.5f);
         out.setGravity(Gravity.CENTER);
         out.setTextColor(Ui.textSecondary(a));
-        out.setBackground(Ui.subtle(a, 14f));
+        out.setBackground(Ui.subtle(a, Ui.R_BTN));
         out.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
         foot.addView(out, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

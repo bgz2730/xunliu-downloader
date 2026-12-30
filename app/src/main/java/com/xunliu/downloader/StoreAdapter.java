@@ -153,16 +153,16 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         v.findViewById(R.id.action).setBackground(androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.bg_pill_download));
         // 2 号图：头像位是正圆、字母为白字
         ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFFFFFFFF);
-        v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, 10f));
+        v.findViewById(R.id.catTag).setBackground(Ui.chip(ctx, Ui.R_BTN));
         // 标签行：三种底色只建一次（绑定阶段只改文字与显隐，不新建 Drawable）
         View chips = v.findViewById(R.id.chips);
         chips.setTag(R.id.chips, "style");
         chips.setBackgroundColor(0x00000000);
-        v.findViewById(R.id.cState).setBackground(Ui.chip(ctx, 9f));
-        v.findViewById(R.id.cStar).setBackground(Ui.chip(ctx, 9f));
-        v.findViewById(R.id.cDl).setBackground(Ui.chip(ctx, 9f));
-        v.findViewById(R.id.cVer).setBackground(Ui.chip(ctx, 9f));
-        v.findViewById(R.id.cLang).setBackground(Ui.chip(ctx, 9f));
+        v.findViewById(R.id.cState).setBackground(Ui.chip(ctx, Ui.R_BTN));
+        v.findViewById(R.id.cStar).setBackground(Ui.chip(ctx, Ui.R_BTN));
+        v.findViewById(R.id.cDl).setBackground(Ui.chip(ctx, Ui.R_BTN));
+        v.findViewById(R.id.cVer).setBackground(Ui.chip(ctx, Ui.R_BTN));
+        v.findViewById(R.id.cLang).setBackground(Ui.chip(ctx, Ui.R_BTN));
         // 头像位先垫一层浅色圆底：ImageView 不设背景时是完全透明的，
         // 图片没加载出来 / 加载失败时那块区域会「透」出下层（浅色页面上看着像破洞，深色页面上直接发黑）
         v.findViewById(R.id.avatar).setBackground(Ui.cardFlat(ctx, 25f));
@@ -453,7 +453,7 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 h.action.setBackground(androidx.core.content.ContextCompat
                         .getDrawable(ctx, R.drawable.bg_pill_download));
             } else {
-                h.action.setBackground(Ui.subtle(ctx, 14f));
+                h.action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
             }
         }
 

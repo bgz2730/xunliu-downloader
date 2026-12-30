@@ -674,7 +674,7 @@ public final class HomePanel {
             more.setGravity(Gravity.CENTER);
             more.setTextColor(Ui.col(act, R.color.accent_dark));
             more.setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 12));
-            more.setBackground(Ui.subtle(act, 14f));
+            more.setBackground(Ui.subtle(act, Ui.R_BTN));
             more.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -712,7 +712,7 @@ public final class HomePanel {
         c.setGravity(Gravity.CENTER);
         c.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
         boolean on = kind.equals(msgFilter);
-        c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, 999f));
+        c.setBackground(on ? Ui.gradient(act, 999f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, Ui.R_BTN));
         c.setTextColor(on ? Color.WHITE : Ui.textSecondary(act));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = Ui.dp(act, 7);

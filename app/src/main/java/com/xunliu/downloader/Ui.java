@@ -14,6 +14,13 @@ import android.graphics.drawable.LayerDrawable;
  */
 public final class Ui {
 
+    /**
+     * 2.30.69：全局按钮圆角口径 —— 所有可点按钮（主按钮、次按钮、搜索、发送、
+     * 「知道了」这类）一律走这一个值，圆角会被系统钳到「高的一半」，所以 999f 等价于胶囊。
+     * 卡片/头像/图标托不归它管，那些各自有自己的语义圆角。
+     */
+    public static final float R_BTN = 999f;
+
     private Ui() {
     }
 

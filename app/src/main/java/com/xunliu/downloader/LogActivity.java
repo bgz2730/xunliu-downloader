@@ -268,7 +268,7 @@ public class LogActivity extends AppCompatActivity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         t.setTextColor(primary ? 0xFFFFFFFF : Ui.textSecondary(this));
-        t.setBackground(primary ? Ui.gradient(this, 12f, 0xFF5B93F8, 0xFF3B7BF6) : Ui.subtle(this, 12f));
+        t.setBackground(primary ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6) : Ui.subtle(this, 12f));
         t.setOnClickListener(l);
         return t;
     }
@@ -366,7 +366,7 @@ public class LogActivity extends AppCompatActivity {
         tag.setTextSize(10);
         tag.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
         tag.setTextColor(colorOf(lvl, cat));
-        tag.setBackground(Ui.chip(this, 9f));
+        tag.setBackground(Ui.chip(this, Ui.R_BTN));
         head.addView(tag);
         TextView tm = new TextView(this);
         // 事件名后面跟一句中文，小白也能一眼看出这条日志是干什么的

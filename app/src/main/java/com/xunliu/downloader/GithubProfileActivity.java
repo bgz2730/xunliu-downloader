@@ -73,11 +73,11 @@ public class GithubProfileActivity extends AppCompatActivity {
         final EditText tokenInput = findViewById(R.id.tokenInput);
         tokenInput.setBackground(Ui.subtle(this, 14f));
         final TextView loginBtn = findViewById(R.id.loginBtn);
-        loginBtn.setBackground(Ui.gradient(this, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+        loginBtn.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         final TextView loginState = findViewById(R.id.loginState);
 
-        findViewById(R.id.btnHomepage).setBackground(Ui.subtle(this, 14f));
-        findViewById(R.id.btnLogout).setBackground(Ui.subtle(this, 14f));
+        findViewById(R.id.btnHomepage).setBackground(Ui.subtle(this, Ui.R_BTN));
+        findViewById(R.id.btnLogout).setBackground(Ui.subtle(this, Ui.R_BTN));
 
         RecyclerView list = findViewById(R.id.repoList);
         list.setLayoutManager(new LinearLayoutManager(this));
@@ -162,7 +162,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         keyBtn.setText("🔑 权限与密钥");
         keyBtn.setTextSize(11.5f);
         keyBtn.setTextColor(Ui.col(this, R.color.accent));
-        keyBtn.setBackground(Ui.chip(this, 13f));
+        keyBtn.setBackground(Ui.chip(this, Ui.R_BTN));
         int kp = Ui.dp(this, 11);
         keyBtn.setPadding(kp, Ui.dp(this, 7), kp, Ui.dp(this, 7));
         LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(

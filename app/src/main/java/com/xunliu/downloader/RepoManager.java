@@ -90,7 +90,7 @@ final class RepoManager {
             b.setBackground(Ui.gradient(a, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textSecondary(a));
-            b.setBackground(Ui.chip(a, 999f));
+            b.setBackground(Ui.chip(a, Ui.R_BTN));
         }
         b.setOnClickListener(l);
         return b;

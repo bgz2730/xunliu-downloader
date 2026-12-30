@@ -124,11 +124,11 @@ public final class SearchSheet {
             public void run() {
                 if (fLang[0] != null) {
                     fLang[0].setText("语言：" + (langSel[0].isEmpty() ? "不限" : langSel[0]));
-                    fLang[0].setBackground(Ui.chip(act, 999f));
+                    fLang[0].setBackground(Ui.chip(act, Ui.R_BTN));
                 }
                 if (fStars[0] != null) {
                     fStars[0].setText("星标：" + (starsSel[0] <= 0 ? "不限" : "≥" + starsSel[0]));
-                    fStars[0].setBackground(Ui.chip(act, 999f));
+                    fStars[0].setBackground(Ui.chip(act, Ui.R_BTN));
                 }
                 StringBuilder sb = new StringBuilder();
                 if (!langSel[0].isEmpty()) sb.append(" language:").append(langSel[0]);
@@ -846,7 +846,7 @@ public final class SearchSheet {
             c.setTextColor(Ui.textSecondary(act));
             c.setSingleLine(true);
             c.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
-            c.setBackground(Ui.chip(act, 999f));
+            c.setBackground(Ui.chip(act, Ui.R_BTN));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = Ui.dp(act, 7);
             c.setLayoutParams(lp);

@@ -235,7 +235,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView ver = findViewById(R.id.verChip);
         if (ver != null) {
             ver.setText("v" + AppConfig.VERSION_NAME + " · 站内直下 · 云端编译");
-            ver.setBackground(Ui.chip(this, 14f));
+            ver.setBackground(Ui.chip(this, Ui.R_BTN));
             ver.setVisibility(View.GONE);   // 2.18.3：目标稿把版本号放进副标题，首页不再顶一个 chip
         }
         refreshHomeSub();
@@ -835,7 +835,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ok.setGravity(Gravity.CENTER);
         ok.setPadding(dp(18), dp(10), dp(18), dp(10));
         ok.setTextColor(0xFFFFFFFF);
-        ok.setBackground(Ui.gradient(this, 12f, BTN_FROM, BTN_TO));
+        ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
         ok.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1162,7 +1162,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         weatherChip = new TextView(this);
         weatherChip.setTextSize(12.5f);
         weatherChip.setTextColor(Ui.col(this, R.color.ink_note));
-        weatherChip.setBackground(Ui.chip(this, 999f));
+        weatherChip.setBackground(Ui.chip(this, Ui.R_BTN));
         weatherChip.setPadding(dp(10), dp(3), dp(10), dp(3));
         weatherChip.setText("天气加载中…");
         weatherChip.setOnClickListener(new View.OnClickListener() {
@@ -3996,7 +3996,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final Dialog d = sheet(R.layout.dialog_confirm);
         ((View) d.findViewById(R.id.card)).setBackground(Ui.glass(this, 26f));
         TextView ok = d.findViewById(R.id.ok);
-        ok.setBackground(Ui.gradient(this, 14f, 0xFFFF9A90, 0xFFE0463C));
+        ok.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFFF9A90, 0xFFE0463C));
         d.findViewById(R.id.cancel).setBackground(Ui.subtle(this, 14f));
         d.findViewById(R.id.cancel).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -4071,7 +4071,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         TextView cancel = d.findViewById(R.id.cancel);
         cancel.setBackground(Ui.subtle(this, 14f));
         TextView ok = d.findViewById(R.id.ok);
-        ok.setBackground(Ui.gradient(this, 14f, BTN_FROM, BTN_TO));
+        ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
 
         // 自动把剪贴板里的链接填进来
         try {
@@ -5105,7 +5105,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             b.setBackground(Ui.gradient(this, 999f, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.col(this, R.color.ink_card));
-            b.setBackground(Ui.chip(this, 999f));
+            b.setBackground(Ui.chip(this, Ui.R_BTN));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
         lp.rightMargin = dp(8);

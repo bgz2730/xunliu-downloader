@@ -172,7 +172,7 @@ public final class ForumSheet {
         send.setTextColor(Color.WHITE);
         send.setGravity(Gravity.CENTER);
         send.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
-        send.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+        send.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams snd = new LinearLayout.LayoutParams(-2, -2);
         snd.leftMargin = Ui.dp(a, 8);
         composer.addView(send, snd);
@@ -508,10 +508,10 @@ public final class ForumSheet {
         b.setTextIsSelectable(true);
         if (mine) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+            b.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         } else {
             b.setTextColor(Ui.textPrimary(a));
-            b.setBackground(Ui.subtle(a, 16f));
+            b.setBackground(Ui.subtle(a, Ui.R_BTN));
         }
         b.setPadding(Ui.dp(a, 12), Ui.dp(a, 9), Ui.dp(a, 12), Ui.dp(a, 9));
         col.addView(b);
@@ -562,7 +562,7 @@ public final class ForumSheet {
         state.setTextSize(9f);
         state.setPadding(Ui.dp(a, 7), Ui.dp(a, 3), Ui.dp(a, 7), Ui.dp(a, 3));
         state.setTextColor(open ? Ui.col(a, R.color.accent) : Ui.textTertiary(a));
-        state.setBackground(Ui.chip(a, 999f));
+        state.setBackground(Ui.chip(a, Ui.R_BTN));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
         slp.leftMargin = Ui.dp(a, 6);
         head.addView(state, slp);
@@ -630,7 +630,7 @@ public final class ForumSheet {
         go.setTextSize(12.5f);
         go.setTextColor(Color.WHITE);
         go.setGravity(Gravity.CENTER);
-        go.setBackground(Ui.gradient(a, 16f, 0xFF5B93F8, 0xFF3B7BF6));
+        go.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
         glp.topMargin = Ui.dp(a, 12);
         box.addView(go, glp);

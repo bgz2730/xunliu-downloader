@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 次按钮：#EAF2FF 底、蓝字、无描边 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFEAF2FF" />
-    <corners android:radius="999dp" />
-</shape>

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 2 号图列表右侧「下载」小胶囊：浅绿底 + 14dp 圆角 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFE8F7EC" />
-    <corners android:radius="999dp" />
-</shape>

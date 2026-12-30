@@ -2762,6 +2762,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         pullBar.setElevation(dp(10));
         pullBar.setPadding(dp(14), dp(8), dp(18), dp(8));
         pullBar.setAlpha(0f);
+        pullBar.setVisibility(View.GONE);   // 2.30.97：浮层，默认不占位也不吃触摸
 
         pullSpin = new SpinView(this);
         pullSpin.setColor(Ui.col(this, R.color.accent));
@@ -2779,27 +2780,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // 顶部提示不再贴在状态栏/刘海下：插进内容流里，位置在标题区之后、搜索框之前，
         // 顶部 WindowInsets 由 content 的 paddingTop 承担，这里不用自己算状态栏高度
-        LinearLayout contentLL = (content instanceof LinearLayout) ? (LinearLayout) content : null;
-        // 贴在「推荐列表」上方：下拉/刷新时它出现在列表顶部，而不是夹在标题和搜索框之间
-        View anchor = findViewById(R.id.repoList);
-        if (anchor == null) anchor = findViewById(R.id.searchRow);
-        if (contentLL != null && anchor != null) {
-            pullHolder = new android.widget.FrameLayout(this);
-            pullHolder.setVisibility(View.GONE);
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            hlp.topMargin = dp(14);
-            contentLL.addView(pullHolder, contentLL.indexOfChild(anchor), hlp);
-            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.gravity = Gravity.CENTER_HORIZONTAL;
-            pullHolder.addView(pullBar, lp);
-        } else {
+        // 2.30.97：下拉胶囊从「插进 content 的占位行」改成浮层。
+        // 以前它 VISIBLE 时会在分类行和第一张卡之间撑出一条 + 自身高度的空位（用户圈的就是那段），
+        // 现在直接浮在吸顶带下沿，出现/消失都不动布局，下面内容不会跟着跳。
+        try {
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.topMargin = statusBarHeight() + dp(2);
+            int headH = stickyHead != null ? stickyHead.getHeight() : 0;
+            lp.topMargin = (headH > 0 ? headH : statusBarHeight() + dp(2)) + dp(10);
             root.addView(pullBar, lp);
+            if (navBar != null && navBar.getParent() == root) root.bringChildToFront(navBar);
+        } catch (Throwable ignored) {
         }
 
         if (repoList != null) repoList.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -2930,7 +2922,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     };
 
     private LinearLayout pullBar;
-    private android.widget.FrameLayout pullHolder;
     private SpinView pullSpin;
 
     private void showSpin(boolean on) {
@@ -2946,8 +2937,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void setPullAlpha(float a) {
         if (pullBar == null) return;
-        if (pullHolder != null) {
-            pullHolder.setVisibility(a > 0.02f ? View.VISIBLE : View.GONE);
+        // 浮层形态下必须自己管可见性：alpha=0 的 View 依然会吃掉触摸事件
+        if (a > 0.02f) {
+            if (pullBar.getVisibility() != View.VISIBLE) pullBar.setVisibility(View.VISIBLE);
+        } else if (a <= 0f) {
+            pullBar.setVisibility(View.GONE);
         }
         pullBar.setAlpha(a);
     }
@@ -2964,8 +2958,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                             pullTip.setText("下拉刷新推荐");
                             pullTip.setTextColor(Ui.col(MainActivity.this, R.color.accent));
                         }
-                        if (pullBar != null) pullBar.setScaleX(1f);
-                        if (pullHolder != null) pullHolder.setVisibility(View.GONE);
+                        if (pullBar != null) {
+                            pullBar.setScaleX(1f);
+                            pullBar.setVisibility(View.GONE);
+                        }
                     }
                 }).start();
     }
@@ -3427,13 +3423,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void run() {
                         int h = head.getHeight();
-                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(8), sv.getPaddingRight(), sv.getPaddingBottom());
+                        if (h > 0) sv.setPadding(sv.getPaddingLeft(), h - dp(16), sv.getPaddingRight(), sv.getPaddingBottom());
                     }
                 });
                 head.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                     @Override
                     public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int orr, int ob) {
-                        int h = v.getHeight() - dp(8);
+                        int h = v.getHeight() - dp(16);
                         if (h > 0 && sv.getPaddingTop() != h) {
                             sv.setPadding(sv.getPaddingLeft(), h, sv.getPaddingRight(), sv.getPaddingBottom());
                         }

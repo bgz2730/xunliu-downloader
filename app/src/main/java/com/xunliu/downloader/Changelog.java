@@ -8,7 +8,10 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                    "v2.30.72（本版）\n"
+                    "v2.30.73（本版）\n"
+                    + "· AI 助手搜音乐换成酷狗曲库：歌名、歌手、专辑、时长都按酷狗返回，卡片标题直接标「酷狗音乐」。\n"
+                    + "· 播放按 hash 向酷狗取源，会员曲/版权受限的取不到直链会明说，不假装成功。\n",
+                    "v2.30.72\n"
                     + "· 清死代码：删 Brand / SourceKit / Unpacker 三个没人调用的类（747 行），删 3 个孤儿布局和 10 个零引用 drawable。\n"
                     + "· 深色收尾：刷新圆钮、空状态玻璃圆补夜间版，深色下不再冒白圆。\n",
                     "v2.30.71\n"

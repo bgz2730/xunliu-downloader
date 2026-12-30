@@ -326,8 +326,8 @@ public final class AiTools {
 
     /** 音乐结果写成给模型看的纯文本（前 10 条）。 */
     public static String describeMusic(List<MediaClient.Item> data, String kw) {
-        if (data == null || data.isEmpty()) return "没搜到音乐（关键词：" + kw + "）";
-        StringBuilder sb = new StringBuilder("音乐命中 " + data.size() + " 首，前 10：\n");
+        if (data == null || data.isEmpty()) return "酷狗音乐没搜到（关键词：" + kw + "）";
+        StringBuilder sb = new StringBuilder("酷狗音乐命中 " + data.size() + " 首，前 10：\n");
         int n = 0;
         for (MediaClient.Item it : data) {
             if (n++ >= 10) break;

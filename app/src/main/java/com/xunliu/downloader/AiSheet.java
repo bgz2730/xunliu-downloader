@@ -1246,7 +1246,7 @@ public final class AiSheet {
 
         c.rows.removeAllViews();
         c.ops.removeAllViews();
-        c.head.setText("音乐 · " + c.keyword + "   第 " + (from + 1) + "–" + to + " 首 / 共 " + total + " 首");
+        c.head.setText("酷狗音乐 · " + c.keyword + "   第 " + (from + 1) + "–" + to + " 首 / 共 " + total + " 首");
 
         for (int i = from; i < to; i++) {
             final MediaClient.Item it = c.all.get(i);

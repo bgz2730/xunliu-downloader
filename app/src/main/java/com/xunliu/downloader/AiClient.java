@@ -70,7 +70,7 @@ public final class AiClient {
             + "\"description\":\"把某个仓库最新 Release 的 APK 送进下载队列\",\"parameters\":{\"type\":\"object\","
             + "\"properties\":{\"repo\":{\"type\":\"string\",\"description\":\"owner/repo，例如 topjohnwu/Magisk\"}},\"required\":[\"repo\"]}}},"
             + "{\"type\":\"function\",\"function\":{\"name\":\"search_music\","
-            + "\"description\":\"搜音乐（网易云曲库），结果在界面出卡片、可直接播放。用户说听歌、找歌、放某首歌时用它。\","
+            + "\"description\":\"搜音乐（酷狗曲库），结果在界面出卡片、可直接播放。用户说听歌、找歌、放某首歌时用它。\","
             + "\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"歌名或歌手\"}},\"required\":[\"query\"]}}},"
             + "{\"type\":\"function\",\"function\":{\"name\":\"installed_app\","
             + "\"description\":\"查用户手机上装了什么应用、版本号多少（本机 PackageManager 真数据）。问『我装的微信什么版本』『有没有装 X』时用它。\","

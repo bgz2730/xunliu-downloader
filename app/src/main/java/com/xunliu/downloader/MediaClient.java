@@ -63,66 +63,128 @@ public final class MediaClient {
     // ---------------------------------------------------------------- 音乐
 
     /**
-     * 网易云搜歌。
+     * 搜歌：主源酷狗，拿不到才回落到网易云（2.30.73）。
      *
-     * <p>用 web 版搜索接口（api/search/get/web），不需要登录态；给个 appver cookie 能显著降低 405。
+     * <p>酷狗走 mobilecdn 的 v3 搜索接口，免 key、免登录，返回 songname / singername / album_name /
+     * duration(秒) / hash / pay_type。pay_type == 3 是版权受限（会员曲），这类照样列出来，
+     * 但在 extra 前面标 VIP —— 用户点「播放」前就知道这首大概率取不到直链。
+     *
+     * <p>封面不做：酷狗搜索接口不给可用封面（{@code imge.kugou.com/stdmusic/240/<album_id>.jpg}
+     * 对任何 album_id 都吐同一张占位图），宁可空着也不挂一张假封面。
      */
     public static void searchMusic(final String kw, final Cb cb) {
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 String err = null;
-                List<Item> out = new ArrayList<>();
+                String body = null;
                 try {
-                    String u = "https://music.163.com/api/search/get/web?csrf_token=&s="
-                            + enc(kw) + "&type=1&offset=0&limit=15";
-                    String body = http(u, "https://music.163.com/",
-                            "appver=8.9.75; os=android; deviceId=xunliu");
-                    JSONObject o = new JSONObject(body);
-                    JSONObject res = o.optJSONObject("result");
-                    JSONArray arr = res == null ? null : res.optJSONArray("songs");
-                    if (arr == null) {
-                        int code = o.optInt("code", -1);
-                        err = code == 405 ? "网易云要登录态了（405），稍后再试或换个词" : "没搜到歌";
-                    } else {
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject s = arr.optJSONObject(i);
-                            if (s == null) continue;
-                            Item it = new Item();
-                            it.kind = MUSIC;
-                            it.id = String.valueOf(s.optLong("id", 0));
-                            it.title = s.optString("name", "");
-                            JSONArray ar = s.optJSONArray("artists");
-                            if (ar != null && ar.length() > 0) {
-                                it.sub = ar.optJSONObject(0).optString("name", "");
-                            }
-                            JSONObject al = s.optJSONObject("album");
-                            if (al != null) {
-                                String an = al.optString("name", "");
-                                if (!an.isEmpty()) it.sub = it.sub + " · " + an;
-                            }
-                            long ms = s.optLong("duration", 0);
-                            it.extra = ms > 0 ? (ms / 60000) + ":" + pad((ms / 1000) % 60) : "";
-                            // fee：0 免费 / 1 会员 / 4 付费专辑。标出来，免得点进去才发现要会员
-                            int fee = s.optInt("fee", 0);
-                            if (fee == 1 || fee == 4) it.extra = "VIP · " + it.extra;
-                            if (it.title.isEmpty() || it.id.equals("0")) continue;
-                            out.add(it);
-                        }
-                        if (out.isEmpty()) err = "没搜到歌";
-                    }
+                    String u = "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="
+                            + enc(kw) + "&page=1&pagesize=15&showtype=1";
+                    body = http(u, "http://m.kugou.com/", null);
                 } catch (Throwable t) {
-                    err = "音乐搜索失败：" + shortErr(t);
+                    err = "酷狗连接失败：" + shortErr(t);
                 }
-                post(out, err, cb);
+                List<Item> out = parseKugou(body);
+                if (out.isEmpty()) {
+                    // 酷狗空了（接口改版 / 超时）：退回网易云，至少别让用户看到空列表
+                    List<Item> fallback = new ArrayList<>();
+                    String fe = searchNetEase(kw, fallback);
+                    if (!fallback.isEmpty()) {
+                        post(fallback, null, cb);
+                        return;
+                    }
+                    post(new ArrayList<Item>(), fe != null ? fe : (err != null ? err : "没搜到歌"), cb);
+                    return;
+                }
+                post(out, null, cb);
             }
         });
+    }
+
+    /** 解析酷狗搜索体。字段抽出来单独放着，接口改字段名时只动这一处。 */
+    private static List<Item> parseKugou(String body) {
+        List<Item> out = new ArrayList<>();
+        if (body == null || body.isEmpty()) return out;
+        try {
+            JSONObject o = new JSONObject(body);
+            JSONObject data = o.optJSONObject("data");
+            JSONArray arr = data == null ? null : data.optJSONArray("info");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject s = arr.optJSONObject(i);
+                if (s == null) continue;
+                String hash = s.optString("hash", "");
+                String name = s.optString("songname", "");
+                if (hash.isEmpty() || name.isEmpty()) continue;
+                Item it = new Item();
+                it.kind = MUSIC;
+                it.id = hash;                       // 酷狗直链按 hash 取
+                it.title = name;
+                String singer = s.optString("singername", "");
+                String album = s.optString("album_name", "");
+                it.sub = singer + (album.isEmpty() ? "" : " · " + album);
+                long sec = s.optLong("duration", 0);
+                String len = sec > 0 ? (sec / 60) + ":" + pad(sec % 60) : "";
+                // pay_type：0 / 1 免费，3 版权受限（会员曲）。这条路取不到直链的先标出来
+                it.extra = (s.optInt("pay_type", 0) == 3 ? "VIP · " : "") + len;
+                it.cover = "";
+                out.add(it);
+            }
+        } catch (Throwable ignored) {
+            // 解析炸了就当没结果，交给上层回落
+        }
+        return out;
+    }
+
+    /** 网易云兜底搜索（原来那套，保留着当第二源）。返回错误文案，成功时 data 里就有货。 */
+    private static String searchNetEase(String kw, List<Item> data) {
+        try {
+            String u = "https://music.163.com/api/search/get/web?csrf_token=&s="
+                    + enc(kw) + "&type=1&offset=0&limit=15";
+            String body = http(u, "https://music.163.com/",
+                    "appver=8.9.75; os=android; deviceId=xunliu");
+            JSONObject o = new JSONObject(body);
+            JSONObject res = o.optJSONObject("result");
+            JSONArray arr = res == null ? null : res.optJSONArray("songs");
+            if (arr == null) {
+                int code = o.optInt("code", -1);
+                return code == 405 ? "网易云要登录态了（405）" : "没搜到歌";
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject s = arr.optJSONObject(i);
+                if (s == null) continue;
+                Item it = new Item();
+                it.kind = MUSIC;
+                it.id = String.valueOf(s.optLong("id", 0));
+                it.title = s.optString("name", "");
+                JSONArray ar = s.optJSONArray("artists");
+                if (ar != null && ar.length() > 0) it.sub = ar.optJSONObject(0).optString("name", "");
+                JSONObject al = s.optJSONObject("album");
+                if (al != null) {
+                    String an = al.optString("name", "");
+                    if (!an.isEmpty()) it.sub = it.sub + " · " + an;
+                }
+                long ms = s.optLong("duration", 0);
+                it.extra = ms > 0 ? (ms / 60000) + ":" + pad((ms / 1000) % 60) : "";
+                int fee = s.optInt("fee", 0);
+                if (fee == 1 || fee == 4) it.extra = "VIP · " + it.extra;
+                it.cover = al == null ? "" : al.optString("picUrl", "");
+                if (it.title.isEmpty() || it.id.equals("0")) continue;
+                data.add(it);
+            }
+            return data.isEmpty() ? "没搜到歌" : null;
+        } catch (Throwable t) {
+            return "音乐搜索失败：" + shortErr(t);
+        }
     }
 
     /**
      * 取一首歌的可播直链。
      *
-     * <p>song/media/outer/url 会 302 到真实 cdn；没版权的歌跳到空地址，这里当成「没版权」返回。
+     * <p>酷狗：{@code m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=<hash>} 直接回 url；
+     * 版权受限（会员曲）这里 url 是空串，按「没版权」处理，不假装成功。
+     * <p>纯数字 id 是网易云的老卡片（升级前搜出来的），走原来的 outer/url 路径，别让历史卡片点不动。
      */
     public static void songUrl(final String id, final UrlCb cb) {
         POOL.execute(new Runnable() {
@@ -131,22 +193,36 @@ public final class MediaClient {
                 String url = null;
                 String err = null;
                 try {
-                    String start = "https://music.163.com/song/media/outer/url?id=" + id + ".mp3";
-                    url = follow(start, "https://music.163.com/", 6);
-                    if (url == null || url.isEmpty()
-                            || url.contains("404") || url.contains("music.163.com/song/media")) {
-                        err = "这首要会员或没版权，换一首";
-                        url = null;
+                    if (id != null && id.matches("\\d+")) {
+                        String start = "https://music.163.com/song/media/outer/url?id=" + id + ".mp3";
+                        url = follow(start, "https://music.163.com/", 6);
+                        if (url == null || url.isEmpty() || url.contains("404")
+                                || url.contains("music.163.com/song/media")) {
+                            err = "这首要会员或没版权，换一首";
+                            url = null;
+                        }
+                    } else {
+                        String u = "http://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + enc(id);
+                        String body = http(u, "http://m.kugou.com/", null);
+                        JSONObject o = new JSONObject(body);
+                        String got = o.optString("url", "");
+                        if (got.isEmpty()) {
+                            err = o.optInt("status", 0) != 0
+                                    ? "酷狗取源失败（status " + o.optInt("status", 0) + "），换一首"
+                                    : "这首要会员或没版权，换一首";
+                        } else {
+                            url = got;
+                        }
                     }
                 } catch (Throwable t) {
                     err = "取播放地址失败：" + shortErr(t);
                 }
-                final String u = url;
-                final String e = err;
+                final String u2 = url;
+                final String e2 = err;
                 MAIN.post(new Runnable() {
                     @Override
                     public void run() {
-                        cb.onUrl(u, e);
+                        cb.onUrl(u2, e2);
                     }
                 });
             }

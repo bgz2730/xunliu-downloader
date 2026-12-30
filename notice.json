@@ -2,18 +2,6 @@
   "_readme": "公告源：改这个文件就等于广播。用 tools\/notice.sh 或公告投放器生成，别手改结构。",
   "items": [
     {
-      "id": "20261230-121553",
-      "title": "。。。",
-      "body": "。。。",
-      "level": "info",
-      "once": false,
-      "startAt": "",
-      "endAt": "",
-      "minVc": 0,
-      "maxVc": 0,
-      "updatedAt": 1798604153288
-    },
-    {
       "id": "20261230-120806",
       "title": "8888",
       "body": "8888",

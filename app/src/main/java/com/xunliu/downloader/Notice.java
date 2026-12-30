@@ -204,17 +204,22 @@ public final class Notice {
 
     // ============================ 取用 ============================
 
-    /** 从缓存里挑出「此刻该显示的那一条」：时间窗、版本区间都过，且没被标已读。没有就返回 null。 */
-    public static Item pick(Context c) {
+    /**
+     * 2.30.63：把此刻该显示的全部公告列出来（首页横幅轮播用）。
+     * 过滤口径和旧 pick 一致：时间窗、版本区间都得过，once 的且点过「知道了」的跳过，
+     * urgent 不按已读过滤。
+     * 排序：urgent 全排在最前，同级别里更新时间新的在前。
+     */
+    public static java.util.List<Item> pickAll(Context c) {
+        java.util.List<Item> out = new java.util.ArrayList<Item>();
         String raw = sp(c).getString(K_CACHE, null);
-        if (raw == null || raw.isEmpty()) return null;
+        if (raw == null || raw.isEmpty()) return out;
         final long now = System.currentTimeMillis();
         final int vc = AppConfig.VERSION_CODE;
         try {
             JSONObject root = new JSONObject(raw);
             org.json.JSONArray arr = root.optJSONArray("items");
-            if (arr == null) return null;
-            Item best = null;
+            if (arr == null) return out;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
@@ -225,19 +230,26 @@ public final class Notice {
                 if (it.minVc > 0 && vc < it.minVc) continue;
                 if (it.maxVc > 0 && vc > it.maxVc) continue;
                 if (it.once && !it.urgent() && read(c, it)) continue;
-                // urgent 永远排前面；同为 urgent 取更新时间更新的
-                if (best == null) {
-                    best = it;
-                } else if (it.urgent() && !best.urgent()) {
-                    best = it;
-                } else if (it.urgent() == best.urgent() && it.updatedAt > best.updatedAt) {
-                    best = it;
-                }
+                out.add(it);
             }
-            return best;
         } catch (Exception e) {
-            return null;
+            return out;
         }
+        java.util.Collections.sort(out, new java.util.Comparator<Item>() {
+            @Override
+            public int compare(Item a, Item b) {
+                if (a.urgent() != b.urgent()) return a.urgent() ? -1 : 1;
+                if (a.updatedAt == b.updatedAt) return 0;
+                return a.updatedAt > b.updatedAt ? -1 : 1;
+            }
+        });
+        return out;
+    }
+
+    /** 从缓存里挑出「此刻该显示的那一条」（优先级最高的）。没有就返回 null。 */
+    public static Item pick(Context c) {
+        java.util.List<Item> l = pickAll(c);
+        return l.isEmpty() ? null : l.get(0);
     }
 
     private static Item parse(JSONObject o) {

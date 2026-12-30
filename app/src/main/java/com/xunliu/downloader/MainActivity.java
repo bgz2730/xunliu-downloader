@@ -542,10 +542,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     // ==================== 公告（2.30.60）====================
 
-    private View noticeBar;
-    private String noticeShownId = "";   // 已挂上去的那条公告 id，避免每次回前台重建（闪烁 + 重复入场动画）
+    private NoticeCarousel noticeBar;
+    private String noticeSig = "";   // N 条公告的 id 序列；没变就不重建，避免每次回前台重挂、重复入场动画
 
-    /** 启动时拉一次公告（6 小时内不重复发请求），拉完或命中缓存都会重新渲染横幅。 */
+    /** 启动时拉一次公告（5 分钟内不重复发请求），拉完或命中缓存都会重新渲染横幅。 */
     private void bootNotice() {
         Notice.refresh(this, new Runnable() {
             @Override
@@ -556,88 +556,38 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     /**
-     * 把当前该显示的公告画成首页一条横幅，挂在 heroCol 最末（天气行和检查更新的按钮之上都不动）。
-     * 没有公告就移除横幅，不留空壳。
+     * 2.30.63：首页公告改成「一张卡装 N 条、自动轮播」。
+     * 位置不变，still 挂在 heroCol 最末。0 条就整条移除，1 条就是静态卡，2 条以上开始自动翻。
      */
     private void renderNotice() {
         View col = findViewById(R.id.heroCol);
         if (!(col instanceof LinearLayout)) return;
         LinearLayout hero = (LinearLayout) col;
 
-        final Notice.Item it = Notice.pick(this);
+        final java.util.List<Notice.Item> list = Notice.pickAll(this);
+        String sig = sigOf(list);
 
-        // 2.30.62：内容没变就什么都不做。以前每次 onResume 都 remove+add，
-        // 横幅会重新跑一次入场动画，看着像闪一下。
-        if (it != null && it.id.equals(noticeShownId)
-                && noticeBar != null && noticeBar.getParent() == hero) return;
-        if (it == null && noticeBar == null) return;
+        // 内容没变：什么都不做。以前每次 onResume 都 remove+add，横幅会重新跑入场动画
+        if (sig.equals(noticeSig) && noticeBar != null && noticeBar.getParent() == hero) return;
+        if (list.isEmpty() && noticeBar == null) return;
 
         if (noticeBar != null && noticeBar.getParent() == hero) hero.removeView(noticeBar);
         noticeBar = null;
-        noticeShownId = it == null ? "" : it.id;
+        noticeSig = sig;
 
-        if (it == null) return;
+        if (list.isEmpty()) return;
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setTag("noticeBar");
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
-        bar.setBackground(Ui.subtle(this, 16f));
-
-        // 左侧状态竖条：info=主色 / warn=橙 / urgent=红。宽度 3dp，圆角让它在胶囊底里不扎眼
-        View stripe = new View(this);
-        stripe.setBackground(Ui.gradient(this, 2f, levelColor(it), Ui.withAlpha(levelColor(it), 0x00)));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(3), -1);
-        slp.rightMargin = dp(10);
-        bar.addView(stripe, slp);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t1 = new TextView(this);
-        t1.setText(it.title);
-        t1.setTextSize(14f);
-        t1.setIncludeFontPadding(false);
-        t1.setMaxLines(1);
-        t1.setEllipsize(TextUtils.TruncateAt.END);
-        t1.setTextColor(Ui.col(this, R.color.ink_brand));
-        t1.getPaint().setFakeBoldText(true);
-        texts.addView(t1);
-
-        TextView t2 = new TextView(this);
-        String line = oneLine(it.body);
-        t2.setText(line);
-        t2.setTextSize(12f);
-        t2.setIncludeFontPadding(false);
-        t2.setMaxLines(1);
-        t2.setEllipsize(TextUtils.TruncateAt.END);
-        t2.setTextColor(Ui.textSecondary(this));
-        if (line.isEmpty()) t2.setVisibility(View.GONE);
-        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(-1, -2);
-        t2lp.topMargin = dp(3);
-        texts.addView(t2, t2lp);
-
-        bar.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView more = new TextView(this);
-        more.setText("查看");
-        more.setTextSize(12.5f);
-        more.setIncludeFontPadding(false);
-        more.setTextColor(Ui.textTertiary(this));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
-        mlp.leftMargin = dp(8);
-        bar.addView(more, mlp);
-
-        bar.setOnClickListener(new View.OnClickListener() {
+        NoticeCarousel car = new NoticeCarousel(this);
+        car.setItems(list);
+        car.setOnOpen(new NoticeCarousel.OnOpen() {
             @Override
-            public void onClick(View v) {
+            public void open(Notice.Item it, int index, int total) {
                 showNotice(it);
             }
         });
-        // 长按 = 立刻重拉一次（投放完不用等 5 分钟，也不用点「检查更新」）
-        bar.setOnLongClickListener(new View.OnLongClickListener() {
+        car.setOnRefresh(new NoticeCarousel.OnRefresh() {
             @Override
-            public boolean onLongClick(View v) {
+            public void refresh() {
                 toast("正在刷新公告…");
                 Notice.refreshNow(MainActivity.this, new Runnable() {
                     @Override
@@ -646,27 +596,50 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         toast("公告已是最新");
                     }
                 });
-                return true;
             }
         });
-        Anim.press(bar, 0.985f);
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
         blp.topMargin = dp(12);
-        hero.addView(bar, blp);
-        noticeBar = bar;
-        Anim.fadeUp(bar, 120);
+        hero.addView(car, blp);
+        noticeBar = car;
+        Anim.fadeUp(car, 120);
 
-        // 紧急公告：没读过就自己弹一次（横幅容易被划过去，停服/漏洞这类必须砸到脸上）
-        if (it.urgent() && !Notice.read(this, it)) {
-            final Notice.Item urgent = it;
-            bar.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (!isFinishing()) showNotice(urgent);
-                }
-            }, 600);
+        // 紧急公告：N 条里只要有一条 urgent 没读过，就自己弹一次（停服/漏洞这类必须砸到脸上）
+        for (int i = 0; i < list.size(); i++) {
+            final Notice.Item it = list.get(i);
+            if (it.urgent() && !Notice.read(this, it)) {
+                car.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing()) showNotice(it);
+                    }
+                }, 600);
+                break;
+            }
         }
+    }
+
+    /** 公告列表的指纹：id 顺序 + 条数。用于判断「这次要不要重画」。 */
+    private static String sigOf(java.util.List<Notice.Item> l) {
+        StringBuilder sb = new StringBuilder();
+        for (Notice.Item it : l) sb.append(it.id).append('|');
+        return sb.toString();
+    }
+
+    /** 弹窗里的上一条/下一条箭头：32dp 方形、半透明底、主色字，不可用时灰掉。 */
+    private TextView navArrow(String s, boolean enabled) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(17f);
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(enabled ? Ui.col(this, R.color.accent) : Ui.textHint(this));
+        t.setBackground(Ui.subtle(this, 10f));
+        t.setEnabled(enabled);
+        t.setAlpha(enabled ? 1f : 0.45f);
+        if (enabled) Anim.press(t, 0.92f);
+        return t;
     }
 
     private int levelColor(Notice.Item it) {
@@ -696,6 +669,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * urgent 不允许点外部关，只能按知道了——避免紧急通知被一划就没了。
      */
     private void showNotice(final Notice.Item it) {
+        // 2.30.63：多条公告时，弹窗里能左右翻，不用关掉再点横幅
+        final java.util.List<Notice.Item> all = Notice.pickAll(this);
+        int pos = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id.equals(it.id)) {
+                pos = i;
+                break;
+            }
+        }
+        final int idx = pos;
+        final int total = all.size();
+
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -722,11 +707,41 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         title.setTextColor(Ui.col(this, R.color.ink_brand));
         title.getPaint().setFakeBoldText(true);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (total > 1 && idx >= 0) {
+            final int prev = (idx - 1 + total) % total;
+            final int next = (idx + 1) % total;
+            TextView arrowL = navArrow("‹", true);
+            arrowL.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Notice.markRead(MainActivity.this, it);
+                    d.dismiss();
+                    showNotice(all.get(prev));
+                }
+            });
+            head.addView(arrowL, new LinearLayout.LayoutParams(dp(32), dp(32)));
+
+            TextView arrowR = navArrow("›", true);
+            arrowR.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Notice.markRead(MainActivity.this, it);
+                    d.dismiss();
+                    showNotice(all.get(next));
+                }
+            });
+            LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(dp(32), dp(32));
+            arlp.leftMargin = dp(4);
+            head.addView(arrowR, arlp);
+        }
         card.addView(head);
 
         TextView stamp = new TextView(this);
         long at = Notice.lastAt(this);
-        stamp.setText(at > 0 ? "公告同步 " + ago(at) : "本地缓存");
+        String stampStr = at > 0 ? "公告同步 " + ago(at) : "本地缓存";
+        if (total > 1 && idx >= 0) stampStr = stampStr + " · 第 " + (idx + 1) + "/" + total + " 条";
+        stamp.setText(stampStr);
         stamp.setTextSize(11.5f);
         stamp.setIncludeFontPadding(false);
         stamp.setTextColor(Ui.textHint(this));

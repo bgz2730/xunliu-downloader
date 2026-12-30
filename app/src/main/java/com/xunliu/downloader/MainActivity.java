@@ -3247,6 +3247,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 // setNavTab(TAB_STORE) 又被 settingsOpen() 守卫挡住，点商店看着像没反应。
                 closeSettingsIfOpen();
                 showStoreLayers();
+                syncStoreLayers();
                 Anim.bounce(findViewById(R.id.navStoreIcon));
                 // 关注 / 消息是盖在首页上的面板，点商店就收起来，回到原来的滚动位置
                 // 2.30.24：条件从 isOpen() 换成 isOpen() || isShowing()。
@@ -3536,21 +3537,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /** 面板完全展开后把商店那两层收掉：静态页面上一点首页内容都不该透出来。 */
+    /**
+     * 2.30.118：收商店层。
+     * 以前这里一套逻辑、setNavTab 一套、onResume 一套，口径不一致才有「快闪」和「残留」。
+     * 现在全部委托给 {@link #syncStoreLayers()}，留这个名字只是为了不再散落调用点。
+     */
     private void hideStoreLayers() {
-        boolean panelOpen = panel != null && (panel.isOpen() || panel.isShowing());
-        if (settingsOpen() && !panelOpen) return;
-        if (!panelOpen) return;
-        if (content != null && content.getVisibility() == View.VISIBLE) {
-            content.animate().cancel();
-            content.setAlpha(1f);
-            content.setScaleX(1f);
-            content.setScaleY(1f);
-            // 动画已经结束，收掉不会露底；INVISIBLE 保留布局尺寸，不会触发重新对齐
-            content.setVisibility(View.INVISIBLE);
-        }
-        if (stickyHead != null) stickyHead.setVisibility(View.GONE);
-        if (pullBar != null) pullBar.setVisibility(View.GONE);
+        syncStoreLayers();
     }
 
     /** 从面板回商店前先把首页放出来：面板是滑走的，底下必须已经是有内容的一页。 */
@@ -3565,6 +3558,44 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (stickyHead != null && !settingsOpen()) stickyHead.setVisibility(View.VISIBLE);
     }
 
+    /**
+     * 2.30.118：商店层（首页内容 / 吸顶带 / 下拉胶囊）的可见性**只由这里决定**。
+     *
+     * <p>以前是三处各写一套：setNavTab 写一套、hideStoreLayers 写一套、onResume 写一套，
+     * 三套口径不一致 →「商店切面板快闪一下商店卡片」和「切后台回来商店页浮在面板上」
+     * 就是这么来的。现在统一成一句判断：
+     * <pre>显示 = 当前在商店 && 没有面板开着 && 没有设置页开着</pre>
+     */
+    private void syncStoreLayers() {
+        syncStoreLayers(false);
+    }
+
+    /**
+     * @param flushPanel true = 顺手把面板整层拉回「完全不透明、贴到底」。
+     *                   onResume 用 true（切后台回来 panel 可能停在 alpha 中间值，中间值和下面的
+     *                   商店卡片叠在一起就是「残留印」）；openPanel 用 false，否则会 cancel 掉刚启动的滑入动画。
+     */
+    private void syncStoreLayers(boolean flushPanel) {
+        // 只看 tab：面板是「当前页」才算开着。isShowing() 在淡出 220ms 里也成立，
+        // 那个阶段首页本来就该露出来，绝不能按「开着」处理。
+        boolean panelOn = panel != null && panel.isOpen();
+        boolean onStore = navSel == HomePanel.TAB_STORE || navSel == -1;
+        boolean show = onStore && !panelOn && !settingsOpen();
+        try {
+            if (flushPanel && panelOn && panel != null) panel.restoreLayer();
+            if (content != null) {
+                content.animate().cancel();
+                content.setAlpha(1f);
+                content.setScaleX(1f);
+                content.setScaleY(1f);
+                content.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            }
+            if (stickyHead != null) stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (pullBar != null && !show) pullBar.setVisibility(View.GONE);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void openPanel(int which) {
         closeSettingsIfOpen();
         if (panel == null) {
@@ -3573,11 +3604,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (panel.tab() == which) {
             showStoreLayers();            // 面板要滑走，底下先得有内容
             panel.close();
+            syncStoreLayers();
             setNavTab(HomePanel.TAB_STORE);
             return;
         }
         boolean wasOpen = panel.isOpen();
+        // 2.30.118：先把商店层收掉再滑入。以前是「滑完 220ms 再收」，
+        // 那 220ms 里商店卡片就在面板下面露着 —— 用户看到的就是「快闪一下随即消失」。
         panel.show(which);
+        syncStoreLayers();
         // 2.30.93：进面板不再把首页淡出。面板整页从底部滑上来盖住它，
         // 首页始终保持不透明，过渡的任何一帧底下都是完整页面，不会露黑也不会露白。
         setNavTab(which);
@@ -3588,9 +3623,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             public void run() {
                 if (which == HomePanel.TAB_MSG) Msgs.markAllRead(MainActivity.this);
                 paintMsgDot();
-                // 2.30.112：面板这会儿已经铺满了，把商店的吸顶带 / 内容 / 下拉胶囊收掉，
-                // 静态页面上不会再有任何首页残留浮上来（不受 elevation 竞争影响）
-                hideStoreLayers();
+                syncStoreLayers();   // 2.30.118：动画结束后再确认一次状态（此刻面板已铺满）
             }
         }, Motion.D_TAB);
     }
@@ -3618,13 +3651,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             content.setAlpha(1f);
             content.setScaleX(1f);
             content.setScaleY(1f);
-            content.setVisibility(settingsOpen() ? View.INVISIBLE : View.VISIBLE);
         }
-        if (stickyHead != null) {
-            boolean show = which == HomePanel.TAB_STORE && !(panel != null && panel.isOpen())
-                    && !settingsOpen();
-            stickyHead.setVisibility(show ? View.VISIBLE : View.GONE);
-        }
+        // 商店层可见性的收口在 navSel 更新之后（见下面 navSel = which 那一行后面）
         // 2.30.105：切 tab 时把上一格可能还挂着的按压/涟漪状态清掉。
         // 底栏原来挂的是 Borderless ripple，手指连点时上一圈还没散完，看着就是一块透明水印留在格子上。
         for (int rid : new int[]{R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings}) {
@@ -3645,8 +3673,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
             }
         }
-        if (navSel == which) return;   // 已经在选中状态：不重复改，避免无意义 invalidate
+        if (navSel == which) {
+            // 2.30.118：高亮没变也要校一次商店层（面板开关状态可能变了）
+            syncStoreLayers();
+            return;   // 已经在选中状态：不重复改，避免无意义 invalidate
+        }
         navSel = which;
+        syncStoreLayers();   // 2.30.118：navSel 定了，商店层的可见性在这里统一落定
         int inactive = Ui.col(this, R.color.nav_inactive_text);
         // 液态玻璃下选中项是「浅蓝胶囊 + 蓝字」（照参考稿），极光版仍是深墨字
         int active = ACCENT();
@@ -3704,6 +3737,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (panel != null && (panel.isOpen() || panel.isShowing())) {
             showStoreLayers();            // 面板要滑走，底下先得有内容
             panel.forceClose();
+            syncStoreLayers();
             setNavTab(HomePanel.TAB_STORE);
             return;
         }
@@ -3744,16 +3778,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         super.onResume();
         // 2.30.104：从别的页面/Activity 回来先复位首页内容，别让上一轮动画留下的半透明状态
         // 在一帧里透出窗口底色（那一下看着就是「流白」）
-        try {
-            if (content != null) {
-                content.animate().cancel();
-                content.setAlpha(1f);
-                content.setScaleX(1f);
-                content.setScaleY(1f);
-                content.setVisibility(settingsOpen() ? View.INVISIBLE : View.VISIBLE);
-            }
-        } catch (Throwable ignored) {
-        }
+        // 2.30.118：回前台不再无条件把首页放出来。
+        // 以前这里直接 content.setVisibility(VISIBLE)，可当时用户停在关注/消息/GitHub 面板上，
+        // 面板因为切后台被系统丢过一帧、alpha 停在中间值，商店卡片就透上来浮在面板上。
+        // 现在统一走 syncStoreLayers：面板开着时它会把面板整层拉回不透明，首页继续收着。
+        syncStoreLayers(true);
         // 回到前台先把时间校一遍，别让旧时间留在屏上
         updateClock();
         // 2.30.56：顶栏时钟每秒走，回前台要把 tick 重新挂上（后台里被系统掐掉过）
@@ -5632,6 +5661,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         lp.bottomMargin = navigationBarHeight() + dp(Ui.isLiquid(MainActivity.this) ? 8 : 14);
                         navBar.setLayoutParams(lp);
                     }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    syncStoreLayers();
                 } catch (Throwable ignored) {
                 }
                 try {

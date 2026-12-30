@@ -441,6 +441,37 @@ public final class HomePanel {
         return null;
     }
 
+    /**
+     * 2.30.118：把面板整层复位成「完全不透明、贴到底」的稳定状态。
+     *
+     * <p>为什么需要：切后台再回来、或者动画被下一次 show() 打断时，host 可能停在
+     * alpha 0.4 / translationY 半截 / scale 0.98 这类中间态。中间态虽然「还盖着」，
+     * 但是半透明的 —— 下面那层商店卡片就透上来，看着就是「商店页残留浮在面板上」。
+     * 这里直接把 transform 全部拉回终态，不重播动画。
+     */
+    public void restoreLayer() {
+        try {
+            if (host == null) return;
+            host.animate().cancel();
+            host.setAlpha(1f);
+            host.setScaleX(1f);
+            host.setScaleY(1f);
+            host.setTranslationY(0f);
+            if (tab != TAB_STORE) {
+                host.setVisibility(View.VISIBLE);
+                View p = paneOf(tab);
+                if (p != null) {
+                    p.setVisibility(View.VISIBLE);
+                    p.setAlpha(1f);
+                    p.setScaleX(1f);
+                    p.setScaleY(1f);
+                    p.setTranslationY(0f);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void close() {
         tab = TAB_STORE;
         if (pendingBuild != null) {

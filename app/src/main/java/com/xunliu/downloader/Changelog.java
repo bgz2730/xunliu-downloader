@@ -10,7 +10,7 @@ public final class Changelog {
     public static final String[] ENTRIES = new String[]{
                 "v2.30.419（本版）\n\n"
                         + "闪退修复 · 崩溃可取证 · 启动自愈 —\n"
-                        + "① 头号崩点：两个常驻悬浮服务（下载进度 / 授权码）在 manifest 里既没声明 foregroundServiceType、也没申请对应前台服务权限。Android 14 起启动前台服务不带类型会抛 MissingForegroundServiceTypeException，异常又被旧代码 catch 吞掉 —— 服务没进前台态，系统 5 秒后从主线程抛 ForegroundServiceDidNotStartInTimeException，用户看到的就是「打开就闪退」。现已补 dataSync / specialUse 两个类型（含 specialUse 的 subtype 说明）与 FOREGROUND_SERVICE_DATA_SYNC / FOREGROUND_SERVICE_SPECIAL_USE 两条权限；\n"
+                        + "① 头号崩点：两个常驻悬浮服务（下载进度 / 授权码）在 manifest 里既没声明 foregroundServiceType、也没申请对应前台服务权限。Android 14 起启动前台服务不带类型会抛 MissingForegroundServiceTypeException，异常又被旧代码 catch 吞掉 —— 服务没进前台态，系统 5 秒后从主线程抛 ForegroundServiceDidNotStartInTimeException，用户看到的就是「打开就闪退」。现已统一补 dataSync 类型与 FOREGROUND_SERVICE_DATA_SYNC 权限；\n"
                         + "② 这两个服务的 startForeground 失败不再静默：记一条 fgs.fail（含异常类名）后自己 stopSelf，宁可少一层悬浮显示，也不让 App 陪葬；\n"
                         + "③ 动态注册广播补齐 RECEIVER_NOT_EXPORTED（安装卸载监听、省电模式监听两处）—— Android 14 上不带 exported 标志会直接 SecurityException；\n"
                         + "④ 崩溃可取证：新增 files/crash-last.txt，崩的瞬间同步落盘机型 / 系统版本 / ROM / 线程 / 页面 / 完整堆栈；设置 →「日志与诊断」新增「上次闪退 · 复制堆栈」，点一下进剪贴板，直接发过来就能定位；\n"

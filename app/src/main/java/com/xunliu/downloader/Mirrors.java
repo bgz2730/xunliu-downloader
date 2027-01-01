@@ -421,12 +421,10 @@ public final class Mirrors {
         List<String> out = new ArrayList<>();
         if (ctx == null) return out;
         String raw = Prefs.dlMirror(ctx);
-        if (raw == null || raw.trim().isEmpty()) return out;
-        for (String s : raw.split("[\\n,;\\s]+")) {
-            s = s == null ? "" : s.trim();
-            if (s.isEmpty()) continue;
-            if (!s.startsWith("http://") && !s.startsWith("https://")) continue;
-            if (!s.contains("{url}") && !s.endsWith("/")) s = s + "/";
+        DownloadTransportPolicy.MirrorValidation validation =
+                DownloadTransportPolicy.validateCustomMirrors(raw);
+        if (validation.saved.isEmpty()) return out;
+        for (String s : validation.saved.split("\\n")) {
             if (!out.contains(s)) out.add(s);
         }
         return out;

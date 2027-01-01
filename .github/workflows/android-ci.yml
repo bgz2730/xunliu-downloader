@@ -1,0 +1,79 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Run static security and configuration checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          python3 - <<'PY'
+          import hashlib
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          ET.parse("app/src/main/AndroidManifest.xml")
+          build = Path("app/build.gradle").read_text("utf-8")
+          manifest = Path("app/src/main/AndroidManifest.xml").read_text("utf-8")
+          readme = Path("README.md").read_text("utf-8")
+          assert "compileSdk 34" in build
+          assert "buildToolsVersion '34.0.0'" in build
+          assert "targetSdk 34" in build
+          assert "android:targetSdkVersion=\"34\"" in manifest
+          assert "targetSdk 34" in readme
+          aar = Path("app/libs/webkit-1.6.0.aar")
+          expected = "88e1e0724807006e8cbc20d76b2f5230d2ec05c9f84bf05197976b362e61ead0"
+          if hashlib.sha256(aar.read_bytes()).hexdigest() != expected:
+              raise SystemExit("WebKit AAR SHA-256 mismatch")
+          print("Manifest XML and pinned WebKit AAR passed")
+          PY
+          ! grep -R -n -E 'http://(d1\.weather\.com\.cn|www\.weather\.com\.cn|m\.kugou\.com|trackercdn\.kugou\.com|mobilecdn\.kugou\.com|search\.kuwo\.cn|antiserver\.kuwo\.cn|www\.kuwo\.cn)' \
+            app/src/main/java/com/xunliu/downloader/{Sky.java,MediaClient.java,MediaBar.java}
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest

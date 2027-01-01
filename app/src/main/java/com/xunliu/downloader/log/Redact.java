@@ -1,5 +1,6 @@
 package com.xunliu.downloader.log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Iterator;
@@ -45,7 +46,9 @@ public final class Redact {
             out = EMAIL.matcher(out).replaceAll("$1***@$2");
             // 手机号保留前 3 后 4 打码：138****1234
             out = maskPhone(out);
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            android.util.Log.e("Redact", "文本脱敏失败，已隐藏原文", e);
+            return "***";
         }
         return out;
     }
@@ -76,17 +79,27 @@ public final class Redact {
                     out.put(k, "<redacted>");
                     continue;
                 }
-                if (v instanceof String) {
-                    out.put(k, text((String) v));
-                } else if (v instanceof JSONObject) {
-                    out.put(k, json((JSONObject) v));
-                } else {
-                    out.put(k, v);
-                }
+                out.put(k, value(v));
             }
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            android.util.Log.e("Redact", "JSON 脱敏失败，返回空对象", e);
+            return new JSONObject();
         }
         return out;
+    }
+
+    private static Object value(Object v) throws org.json.JSONException {
+        if (v instanceof String) return text((String) v);
+        if (v instanceof JSONObject) return json((JSONObject) v);
+        if (v instanceof JSONArray) {
+            JSONArray in = (JSONArray) v;
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < in.length(); i++) {
+                out.put(value(in.opt(i)));
+            }
+            return out;
+        }
+        return v;
     }
 
     private static boolean isSecretKey(String k) {

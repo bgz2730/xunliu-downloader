@@ -5,29 +5,45 @@ repositories {
     flatDir { dirs 'libs' }
 }
 
+def webkitAar = file('libs/webkit-1.6.0.aar')
+def expectedWebkitSha256 = '88e1e0724807006e8cbc20d76b2f5230d2ec05c9f84bf05197976b362e61ead0'
+if (!webkitAar.isFile()) {
+    throw new GradleException("Missing pinned WebKit artifact: ${webkitAar}")
+}
+def actualWebkitSha256 = java.security.MessageDigest.getInstance('SHA-256')
+        .digest(webkitAar.bytes).encodeHex().toString()
+if (actualWebkitSha256 != expectedWebkitSha256) {
+    throw new GradleException("WebKit AAR SHA-256 mismatch: ${actualWebkitSha256}")
+}
+
 android {
     namespace 'com.xunliu.downloader'
-    compileSdk 33
-    buildToolsVersion '33.0.2'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
 
     defaultConfig {
         // 共存版：包名带 .xl 后缀，和原版 com.xunliu.downloader 完全独立，
         // 可以同时装在手机上，互不覆盖、互不清数据。
         applicationId "com.xunliu.downloader.xl"
         minSdk 24
-        targetSdk 33
+        targetSdk 34
+        testInstrumentationRunner "android.test.InstrumentationTestRunner"
         versionCode 619
         versionName "2.30.419"
     }
 
     signingConfigs {
         release {
-            // GitHub Actions 里用 Secrets 注入；本地没设环境变量时回落到工程自带的 keystore
-            def ksPath = System.getenv("XUNLIU_KEYSTORE") ?: "../keystore/xunliu.jks"
-            storeFile file(ksPath)
-            storePassword System.getenv("XUNLIU_STORE_PASSWORD") ?: "xunliu2026"
-            keyAlias System.getenv("XUNLIU_KEY_ALIAS") ?: "xunliu"
-            keyPassword System.getenv("XUNLIU_KEY_PASSWORD") ?: "xunliu2026"
+            def ksPath = System.getenv("XUNLIU_KEYSTORE")
+            def storePasswordValue = System.getenv("XUNLIU_STORE_PASSWORD")
+            def keyAliasValue = System.getenv("XUNLIU_KEY_ALIAS")
+            def keyPasswordValue = System.getenv("XUNLIU_KEY_PASSWORD")
+            if (ksPath && storePasswordValue && keyAliasValue && keyPasswordValue) {
+                storeFile file(ksPath)
+                storePassword storePasswordValue
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
         }
     }
 

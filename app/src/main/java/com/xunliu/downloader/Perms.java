@@ -14,10 +14,12 @@ import android.provider.Settings;
  * ① 通知（Android 13+ 弹窗）—— 下载进度、关注资源发新版提醒
  * ② 安装未知应用 —— 下完 APK 能直接装
  * ③ 查询已安装应用（QUERY_ALL_PACKAGES，普通权限，无需弹窗，这里只做说明）
- * 只有 ① 是系统弹窗，② 必须去系统设置页，所以用一张说明卡带着跳。
+ * ④ 天气用粗略定位；拒绝后退回 IP 定位
+ * 通知和定位走系统运行时弹窗；安装权限必须去系统设置页。
  */
 public final class Perms {
 
+    public static final int REQUEST_WEATHER_LOCATION = 7101;
     private static boolean prompted = false;
 
     private Perms() {
@@ -35,6 +37,23 @@ public final class Perms {
             return a.getPackageManager().canRequestPackageInstalls();
         } catch (Throwable e) {
             return true;
+        }
+    }
+
+    /** Weather uses approximate location only; denial falls back to IP geolocation. */
+    public static void ensureWeatherLocation(Activity a) {
+        if (a == null || Build.VERSION.SDK_INT < 23) return;
+        try {
+            if (a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED) return;
+            android.content.SharedPreferences prefs =
+                    a.getSharedPreferences("xunliu_loc", android.content.Context.MODE_PRIVATE);
+            if (prefs.getBoolean("asked", false)) return;
+            a.requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION},
+                    REQUEST_WEATHER_LOCATION);
+            prefs.edit().putBoolean("asked", true).apply();
+        } catch (RuntimeException e) {
+            android.util.Log.w("Perms", "Unable to request weather location permission", e);
         }
     }
 

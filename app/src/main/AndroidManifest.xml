@@ -15,14 +15,13 @@
          否则会报 "minSdkVersion 1 cannot be smaller than version 14 declared in library" -->
     <uses-sdk
         android:minSdkVersion="24"
-        android:targetSdkVersion="33"
+        android:targetSdkVersion="34"
         tools:overrideLibrary="androidx.appcompat,androidx.recyclerview,androidx.core,androidx.fragment,androidx.annotation,androidx.lifecycle,androidx.versionedparcelable,androidx.customview,androidx.coordinatorlayout" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 2.30.85：天气定位。只读系统最后一次已知位置（GPS/网络），不申请后台定位、不持续定位 -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 2.30.160：删掉 READ_EXTERNAL_STORAGE —— 全工程无一处读公共存储，下载落 app 私有目录，纯冗余敏感权限 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

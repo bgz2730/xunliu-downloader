@@ -164,9 +164,9 @@ public final class MediaBar {
                     if (url.contains("music.126.net") || url.contains("music.163.com")) {
                         c.setRequestProperty("Referer", "https://music.163.com/");
                     } else if (url.contains("kuwo.cn")) {
-                        c.setRequestProperty("Referer", "http://www.kuwo.cn/");
+                        c.setRequestProperty("Referer", "https://www.kuwo.cn/");
                     } else if (url.contains("kugou")) {
-                        c.setRequestProperty("Referer", "http://m.kugou.com/");
+                        c.setRequestProperty("Referer", "https://m.kugou.com/");
                     }
                     int code = c.getResponseCode();
                     if (code != 200 && code != 206) {
@@ -349,9 +349,9 @@ public final class MediaBar {
             if (url.contains("music.126.net") || url.contains("music.163.com")) {
                 h.put("Referer", "https://music.163.com/");
             } else if (url.contains("kuwo.cn")) {
-                h.put("Referer", "http://www.kuwo.cn/");
+                h.put("Referer", "https://www.kuwo.cn/");
             } else {
-                h.put("Referer", "http://m.kugou.com/");
+                h.put("Referer", "https://m.kugou.com/");
             }
             if (url.startsWith("file://") || url.startsWith("/")) {
                 // 本机音频（酷狗下载目录里的整曲）：直接按路径喂，别走 ContentResolver 加请求头

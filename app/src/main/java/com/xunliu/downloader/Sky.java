@@ -22,8 +22,8 @@ import java.util.Map;
 /**
  * 顶栏天气（2.30.56）：时间（到秒）+ 当前温度 + 天气词 + 今日最高最低 + 一句暖心提醒 + 天气动画码。
  *
- * <p>定位走 IP（ipwho.is，失败退 ipapi.co），不申请定位权限；城市名做了一张中英映射表，
- * 「Nanning」→「南宁」，不认识的保持原样（宁可见到原名，也不瞎猜）。
+ * <p>定位优先使用手动城市或已有的粗略系统定位，再退回 IP（ipwho.is，失败退 ipapi.co）；
+ * 城市名做了一张中英映射表，「Nanning」→「南宁」，不认识的保持原样（宁可见到原名，也不瞎猜）。
  *
  * <p>2.30.64 修温度不准：根子是挂 VPN 时 IP 落在国外（休斯敦 7°C，南宁实际 20°C）。
  * 现在的口径是「先信人、再信网络」：
@@ -115,12 +115,16 @@ public final class Sky {
             new Spot("台北", 25.033, 121.565, "101340101"),
     };
 
-    private static String sBig = "", sTip = "", sRange = "", sCity = "";
-    private static int sCode = -1;
-    private static int sTemp = Integer.MIN_VALUE;
-    private static double sTempD = Double.NaN;   // 实况原值（一位小数），2.30.65 
+    private static volatile String sBig = "", sTip = "", sRange = "", sCity = "";
+    private static volatile int sCode = -1;
+    private static volatile int sTemp = Integer.MIN_VALUE;
+    private static volatile double sTempD = Double.NaN;   // 实况原值（一位小数），2.30.65
     private static boolean loading;
     private static long lastTry;
+    private static long generation;
+    private static long loadingGeneration;
+    private static HttpURLConnection activeConnection;
+    private static Thread worker;
 
     private Sky() {
     }
@@ -294,19 +298,37 @@ public final class Sky {
     }
 
     /** 2.30.85：拿到定位权限后强制丢掉缓存，下一次 warm 立刻按真坐标算。 */
-    public static void invalidate(Context c) {
+    public static synchronized void invalidate(Context c) {
+        generation++;
         lastTry = 0L;
+        cancelLoadingLocked();
         try {
             sp(c).edit().remove("at").apply();
         } catch (Throwable ignored) {
         }
     }
 
+    /** 页面销毁时只停止当前请求，不删除有效缓存。 */
+    public static synchronized void cancel() {
+        generation++;
+        cancelLoadingLocked();
+    }
+
+    private static void cancelLoadingLocked() {
+        loading = false;
+        HttpURLConnection connection = activeConnection;
+        activeConnection = null;
+        Thread running = worker;
+        worker = null;
+        if (connection != null) connection.disconnect();
+        if (running != null) running.interrupt();
+    }
+
     private static boolean fresh(Context c) {
         return System.currentTimeMillis() - sp(c).getLong("at", 0L) < TTL;
     }
 
-    public static void warm(final Context ctx, final Runnable done) {
+    public static synchronized void warm(final Context ctx, final Runnable done) {
         final Context app = ctx.getApplicationContext();
         if (fresh(app)) {
             sBig = sp(app).getString("big", "");
@@ -318,10 +340,13 @@ public final class Sky {
             sTempD = sp(app).getFloat("temp_d", Float.NaN);
         }
         long now = System.currentTimeMillis();
-        if (loading || (now - lastTry < 5 * 60 * 1000L)) return;
+        final long requestGeneration = generation;
+        if ((loading && loadingGeneration == requestGeneration)
+                || (now - lastTry < 5 * 60 * 1000L)) return;
         loading = true;
+        loadingGeneration = requestGeneration;
         lastTry = now;
-        new Thread(new Runnable() {
+        final Thread requestThread = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -354,7 +379,9 @@ public final class Sky {
                         // 有系统坐标就不让 IP 覆盖它；IP 只当兜底
                         boolean haveFix = !Double.isNaN(lat) && !Double.isNaN(lon);
                         String cc = "";
-                        String geo = haveFix ? null : get("https://ipwho.is/?fields=success,city,country_code,latitude,longitude");
+                        String geo = haveFix ? null : get(
+                                "https://ipwho.is/?fields=success,city,country_code,latitude,longitude",
+                                requestGeneration);
                         if (geo != null) {
                             JSONObject o = new JSONObject(geo);
                             if (o.optBoolean("success", false)) {
@@ -365,7 +392,7 @@ public final class Sky {
                             }
                         }
                         if (!haveFix && Double.isNaN(lat)) {
-                            String alt = get("https://ipapi.co/json/");
+                            String alt = get("https://ipapi.co/json/", requestGeneration);
                             if (alt != null) {
                                 JSONObject o = new JSONObject(alt);
                                 city = o.optString("city", city);
@@ -406,7 +433,7 @@ public final class Sky {
                             + "&longitude=" + lon
                             + "&current=temperature_2m,weather_code"
                             + "&daily=temperature_2m_max,temperature_2m_min"
-                            + "&forecast_days=1&timezone=auto");
+                            + "&forecast_days=1&timezone=auto", requestGeneration);
                     JSONObject root = wx == null ? null : new JSONObject(wx);
                     JSONObject cur = root == null ? null : root.optJSONObject("current");
 
@@ -433,7 +460,7 @@ public final class Sky {
                     String zhCity = zh(city);
                     Spot here = manual != null ? manual : spotOf(zhCity);
                     if (here != null && here.code != null && !here.code.isEmpty()) {
-                        String sraw = getSk(here.code);
+                        String sraw = getSk(here.code, requestGeneration);
                         if (sraw != null) {
                             try {
                                 JSONObject sk = new JSONObject(sraw);
@@ -476,34 +503,58 @@ public final class Sky {
                     }
                     String tip = TextUtils.isEmpty(tText) ? "" : advice(t, tmin, tmax, code, zhCity);
 
-                    sBig = big;
-                    sTemp = t;
-                    sTempD = tD;
-                    sCity = zhCity;
-                    sRange = r.toString();
-                    sTip = tip;
-                    sCode = code;
-                    sp(app).edit().putString("big", big).putString("range", r.toString())
-                            .putInt("temp", t).putFloat("temp_d", Double.isNaN(tD) ? Float.NaN : (float) tD)
-                            .putString("city", zhCity)
-                            .putString("tip", tip).putInt("code", code)
-                            .putLong("at", System.currentTimeMillis()).apply();
+                    synchronized (Sky.class) {
+                        if (requestGeneration != generation) return;
+                        sBig = big;
+                        sTemp = t;
+                        sTempD = tD;
+                        sCity = zhCity;
+                        sRange = r.toString();
+                        sTip = tip;
+                        sCode = code;
+                        sp(app).edit().putString("big", big).putString("range", r.toString())
+                                .putInt("temp", t).putFloat("temp_d", Double.isNaN(tD) ? Float.NaN : (float) tD)
+                                .putString("city", zhCity)
+                                .putString("tip", tip).putInt("code", code)
+                                .putLong("at", System.currentTimeMillis()).apply();
+                    }
                 } catch (Throwable ignored) {
                 } finally {
-                    loading = false;
-                    if (done != null) new Handler(Looper.getMainLooper()).post(done);
+                    boolean current;
+                    synchronized (Sky.class) {
+                        if (loadingGeneration == requestGeneration) loading = false;
+                        if (worker == Thread.currentThread()) worker = null;
+                        current = generation == requestGeneration;
+                    }
+                    if (done != null && current) {
+                        new Handler(Looper.getMainLooper()).post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isCurrentGeneration(requestGeneration)) done.run();
+                            }
+                        });
+                    }
                 }
             }
-        }, "sky-warm").start();
+        }, "sky-warm");
+        worker = requestThread;
+        requestThread.start();
     }
 
-    private static String get(String url) {
-        return get(url, null);
+    private static boolean isCurrentGeneration(long requestGeneration) {
+        synchronized (Sky.class) {
+            return generation == requestGeneration;
+        }
+    }
+
+    private static String get(String url, long requestGeneration) {
+        return get(url, null, requestGeneration);
     }
 
     /** 中国天气网实况：返回 var dataSK={...} 里那段 JSON，拿不到返回 null。 */
-    private static String getSk(String code) {
-        String raw = get("http://d1.weather.com.cn/sk_2d/" + code + ".html", "http://www.weather.com.cn/");
+    private static String getSk(String code, long requestGeneration) {
+        String raw = get("https://d1.weather.com.cn/sk_2d/" + code + ".html",
+                "https://www.weather.com.cn/", requestGeneration);
         if (raw == null) return null;
         int i = raw.indexOf('{');
         int j = raw.lastIndexOf('}');
@@ -544,7 +595,7 @@ public final class Sky {
         return -1;
     }
 
-    private static String get(String url, String referer) {
+    private static String get(String url, String referer, long requestGeneration) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -552,17 +603,32 @@ public final class Sky {
             c.setReadTimeout(6000);
             c.setRequestProperty("User-Agent", "Git.App/Android");
             if (referer != null) c.setRequestProperty("Referer", referer);
+            synchronized (Sky.class) {
+                if (generation != requestGeneration || Thread.currentThread().isInterrupted()) {
+                    return null;
+                }
+                activeConnection = c;
+            }
             if (c.getResponseCode() / 100 != 2) return null;
             BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
             StringBuilder sb = new StringBuilder();
             String l;
-            while ((l = r.readLine()) != null) sb.append(l);
+            while ((l = r.readLine()) != null) {
+                if (Thread.currentThread().isInterrupted()
+                        || !isCurrentGeneration(requestGeneration)) return null;
+                sb.append(l);
+            }
             r.close();
             return sb.toString();
         } catch (Throwable e) {
             return null;
         } finally {
-            if (c != null) c.disconnect();
+            if (c != null) {
+                synchronized (Sky.class) {
+                    if (activeConnection == c) activeConnection = null;
+                }
+                c.disconnect();
+            }
         }
     }
 

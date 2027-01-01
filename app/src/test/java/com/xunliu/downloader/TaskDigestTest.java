@@ -4,26 +4,26 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.UUID;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-@RunWith(AndroidJUnit4.class)
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
 public class TaskDigestTest {
 
     private File testFile;
 
     @Before
     public void setUp() throws Exception {
-        File testDir = InstrumentationRegistry.getInstrumentation()
-                .getTargetContext().getCacheDir();
+        File testDir = RuntimeEnvironment.getApplication().getCacheDir();
         testFile = new File(testDir, "digest-test-" + UUID.randomUUID());
         try (FileOutputStream out = new FileOutputStream(testFile)) {
             out.write("hello".getBytes("UTF-8"));

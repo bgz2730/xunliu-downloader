@@ -93,7 +93,9 @@ cp "$APK" "$STAGE/$NAME"
 # 否则以后想复现某个版本就得去翻 tag 的历史（GitHub 自动生成的 Source code 只是快照，不带版本号）。
 # 打包前先删构建产物，避免把 app/build 里的 class、中间 jar 塞进去。
 SRC_NAME="xunliu-${VN}-source.zip"
-rm -rf app/build build .gradle
+# 2.30.419：删不掉不算错 —— gradle daemon 还攥着 dex 的 fuse 临时文件时 rm 会报
+# Device or resource busy，原样会让整个发版脚本中断（release 还没建）。构建产物本来就不进源码包（zip 已 -x 排除）。
+rm -rf app/build build .gradle 2>/dev/null || true
 # 2.30.419：源码包也要排除敏感/冗余 —— Release 资产是公开可下载的，
 # 以前这里只删了 build，结果是内置会员 Cookie 和签名 jks 一起被打进源码包。
 ( cd .. && rm -f "$SRC_NAME" && zip -qr "$SRC_NAME" "$(basename "$ROOT")" \

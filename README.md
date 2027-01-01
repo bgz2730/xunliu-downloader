@@ -41,10 +41,10 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ./gradlew assembleRelease          # 产物：app/build/outputs/apk/release/app-release.apk
 ./gradlew compileReleaseJavaWithJavac   # 只编 Java，改逻辑时最快
-./gradlew connectedDebugAndroidTest    # 运行 Android 设备/模拟器上的下载、存档与脱敏回归测试
+./gradlew testDebugUnitTest        # 使用 Robolectric 在 API 34 环境运行下载、存档与脱敏回归测试
 ```
 
-依赖只有 `androidx.appcompat` 与 `androidx.recyclerview`，AGP 7.4.2 / Gradle 7.6，**不引入任何重型框架**（无 Compose、无 Lottie、无 ConstraintLayout）。
+运行依赖为 `androidx.appcompat` 与 `androidx.recyclerview`，测试依赖为 JUnit 4 与 Robolectric；AGP 7.4.2 / Gradle 7.6，**不引入任何重型运行时框架**（无 Compose、无 Lottie、无 ConstraintLayout）。
 
 ## Android 兼容性回归矩阵
 
@@ -110,7 +110,7 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ## 签名说明
 
-`keystore/xunliu.jks`（alias `xunliu`，口令见 `app/build.gradle` 的环境变量回落值）是**共存版公开测试签名**，随源码一起分发，方便任何人自行编译出可直接覆盖升级的包。介意的话，构建时用环境变量换成你自己的：
+Release 签名只接受下面四个环境变量；未完整提供时不会注入签名配置：
 
 ```bash
 XUNLIU_KEYSTORE=/abs/path/your.jks \

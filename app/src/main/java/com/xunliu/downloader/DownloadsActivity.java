@@ -399,6 +399,20 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
      * 2.30.217：已完成的任务从主列挪到下面的「已完成」小区，用小卡显示。
      */
     private void rebuild() {
+        try {
+            rebuildInner();
+        } catch (Throwable e) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                        "dl.page.rebuild", "下载页重建抛异常（已兜住）", e);
+            } catch (Throwable ignored) {
+            }
+        } finally {
+            building = false;   // 出错也要复位，否则整页再不刷新（以前会一直卡在「building」里）
+        }
+    }
+
+    private void rebuildInner() {
         if (isFinishing() || list == null) return;
         building = true;
         list.removeAllViews();
@@ -632,6 +646,18 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
      * 集合变了（新增、删除、状态迁移、完成被清掉）才重建。
      */
     private void sync() {
+        try {
+            syncInner();
+        } catch (Throwable e) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                        "dl.page.sync", "下载页刷新抛异常（已兜住）", e);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void syncInner() {
         if (isFinishing() || list == null) return;
         if (building) return;
         List<Task> all = new ArrayList<>(engine.getTasks());
@@ -685,8 +711,14 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            sync();
-            ui.postDelayed(this, 500);
+            try {
+                sync();
+            } catch (Throwable ignored) {
+            }
+            try {
+                ui.postDelayed(this, 500);
+            } catch (Throwable ignored) {
+            }
         }
     };
 

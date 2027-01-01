@@ -61,7 +61,17 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         TextView action = v.findViewById(R.id.action);
         TextView delete = v.findViewById(R.id.delete);
         RingPct pct = (RingPct) v.findViewById(R.id.pct);
-        fill(ctx, root, name, meta, badge, iconBox, bar, status, action, delete, pct, t);
+        // 2.30.420：bindRow 是下载页 rebuild() 直接调的，fill 里任何一处抛异常以前直接闪退。
+        // update() 早就兜住了，这里补上同样的兜底（行还在，只是字没刷上）。
+        try {
+            fill(ctx, root, name, meta, badge, iconBox, bar, status, action, delete, pct, t);
+        } catch (Throwable e) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                        "dl.row.guard", "下载行绑定抛异常（已兜住）", e);
+            } catch (Throwable ignored) {
+            }
+        }
         // 2.30.18：线程明细展开/收起（跟参考软件一样，默认展开、点一下收起）
         final View threadBox = v.findViewById(R.id.threadBox);
         TextView toggle = v.findViewById(R.id.threadToggle);

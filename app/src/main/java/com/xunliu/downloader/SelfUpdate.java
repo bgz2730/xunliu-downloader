@@ -94,6 +94,16 @@ public final class SelfUpdate {
     private static String watchTaskId = "";
     private static Runnable watchRun = null;
 
+    /**
+     * 2.30.367：强制更新卡上的状态控件。下载跑到哪儿由 {@link #watch} 往这里回写（它跑在主线程）。
+     * 弹窗销毁时清空，不留旧 Activity 的控件引用。
+     */
+    private static TextView liveBtn = null;
+    private static android.widget.ProgressBar liveBar = null;
+    /** 0 = 空闲 / 下载中，1 = 已锁按钮（校验中、拉起安装中），2 = 安装包已就绪可重试安装，-1 = 失败可重下。 */
+    private static int liveState = 0;
+    private static File liveApk = null;
+
     private SelfUpdate() {
     }
 
@@ -295,7 +305,17 @@ public final class SelfUpdate {
 
     // ------------------------------------------------------------ 弹窗
 
-    /** 发现新版本。冰蓝玻璃卡：标题 + 当前→最新 + 大小 + 更新内容 + 立即更新/跳过此版本/去 GitHub 查看。 */
+    /**
+     * 发现新版本。强制更新卡：屏幕居中、不可关、无「稍后」、无「忽略本次更新」，只有「立即更新」一条路。
+     *
+     * <p>2.30.367：重做整张卡 —— 顶部主题色渐变头图（版本号 + ↑ 圆标）、胶囊标签行、更新说明块、
+     * 下载进度条、渐变胶囊主钮、底部小字提示。
+     *
+     * <p>2.30.367 修「点旁边就没了」：以前 new SheetDialog() 的 onStart 会走 {@link Sheet#shell}，
+     * 那里一句 {@code d.setCanceledOnTouchOutside(true)} 把这里设的 false 盖回去了，
+     * 于是点卡片外任意位置/返回键都能把强制更新弹窗点掉。现在 {@code d.locked = true}，
+     * 壳一步都不碰这张卡。
+     */
     public static void show(final Activity act, final UpdateChecker.Info info) {
         if (info == null) return;
         // 一律回主线程再弹：调用点可能是网络回调线程，也可能是 onResume
@@ -311,16 +331,21 @@ public final class SelfUpdate {
         }
         if (!resumed(act) || showing) return;
         showing = true;
-        // 2.30.53：一律强制 —— 用户要求「更新弹窗必须强制更新」，不再有「稍后 / 忽略本次更新」，
-        // 也不看 Release 里有没有 force 标记。弹窗不可关、无忽略框、只有一条更新路。
+        // 一律强制：不看 Release 里有没有 force 标记，也不给任何取消/忽略出口
         final boolean force = true;
-        final Dialog d = new Dialog(act);
+        final boolean dark = Ui.isDark(act);
+        final int accent = Ui.col(act, R.color.accent);
+        final int aFrom = Theme.accentFrom(act);
+        final int aTo = Theme.accentTo(act);
+
+        final SheetDialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.locked = force;                 // 壳不接管：不改卡面、不装下滑关、不打开「点外关闭」
         d.setCancelable(!force);
+        d.setCanceledOnTouchOutside(false);
         if (force) {
             // 双保险：少数 ROM（含 MIUI 手势返回）对 setCancelable(false) 的 Dialog 仍会透传 BACK，
-            // 这里显式吞掉返回键；触摸外部也一并吃掉。
-            d.setCanceledOnTouchOutside(false);
+            // 这里显式吞掉返回键 / ESC。
             d.setOnKeyListener(new DialogInterface.OnKeyListener() {
                 @Override
                 public boolean onKey(DialogInterface dialog, int keyCode, android.view.KeyEvent event) {
@@ -330,184 +355,205 @@ public final class SelfUpdate {
             });
         }
 
-        LinearLayout card = new LinearLayout(act);
+        final LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 20);
-        card.setPadding(p, Ui.dp(act, 20), p, Ui.dp(act, 16));
-        // 目标稿（预览 17）：24dp 圆角玻璃卡 #FFFFFFEB + 1dp #66FFFFFF 高光边 + 轻阴影
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(Ui.dp(act, 24));
-        bg.setColor(Ui.isDark(act) ? 0xF21B2027 : 0xEBFFFFFF);
-        bg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.isDark(act) ? 0x2AFFFFFF : 0x66FFFFFF);
-        card.setBackground(bg);
-        card.setElevation(Ui.dp(act, 8));
+        card.setClipToOutline(true);
+        android.graphics.drawable.GradientDrawable cardBg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1A2130, 0xFF11141B} : new int[]{0xFFFFFFFF, 0xFFF6F7FE});
+        cardBg.setCornerRadius(Ui.dp(act, 24));
+        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)),
+                dark ? Ui.withAlpha(accent, 0x40) : 0x14000000);
+        card.setBackground(cardBg);
+        Ui.elev(card, 8);
 
-        TextView title = new TextView(act);
-        title.setText("必须更新 " + Ver.pretty(info.versionName));
-        title.setTextSize(19f);
-        title.setTextColor(Ui.textPrimary(act));
-        title.getPaint().setFakeBoldText(true);
-        card.addView(title);
+        // ---- 顶部渐变头图：左「发现新版本 / 版本号」，右「↑」圆标 ----
+        LinearLayout hero = new LinearLayout(act);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        int hp = Ui.dp(act, 18);
+        hero.setPadding(hp, Ui.dp(act, 18), hp, Ui.dp(act, 16));
+        android.graphics.drawable.GradientDrawable hbg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{aFrom, aTo});
+        float hr = Ui.dp(act, 24);
+        hbg.setCornerRadii(new float[]{hr, hr, hr, hr, 0, 0, 0, 0});
+        hero.setBackground(hbg);
+        card.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout hl = new LinearLayout(act);
+        hl.setOrientation(LinearLayout.VERTICAL);
+
+        TextView kicker = new TextView(act);
+        kicker.setText("发现新版本");
+        kicker.setTextSize(11.5f);
+        kicker.setTextColor(0xD9FFFFFF);
+        kicker.setLetterSpacing(0.08f);
+        hl.addView(kicker);
+
+        TextView ver = new TextView(act);
+        ver.setText(Ver.pretty(info.versionName));
+        ver.setTextSize(25f);
+        ver.setTextColor(0xFFFFFFFF);
+        ver.getPaint().setFakeBoldText(true);
+        ver.setPadding(0, Ui.dp(act, 2), 0, 0);
+        hl.addView(ver);
+        hero.addView(hl, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView arrow = new TextView(act);
+        arrow.setText("↑");
+        arrow.setTextSize(22f);
+        arrow.setGravity(Gravity.CENTER);
+        arrow.setTextColor(0xFFFFFFFF);
+        arrow.getPaint().setFakeBoldText(true);
+        android.graphics.drawable.GradientDrawable abg = new android.graphics.drawable.GradientDrawable();
+        abg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        abg.setColor(0x33FFFFFF);
+        abg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x4DFFFFFF);
+        arrow.setBackground(abg);
+        hero.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(act, 46), Ui.dp(act, 46)));
+
+        // ---- 内容区 ----
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int bp = Ui.dp(act, 18);
+        body.setPadding(bp, Ui.dp(act, 14), bp, Ui.dp(act, 16));
+        card.addView(body, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout chips = new LinearLayout(act);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.addView(chip(act, "强制更新", Ui.withAlpha(accent, dark ? 0x33 : 0x1F), accent));
+        if (info.size > 0) {
+            chips.addView(chip(act, sizeStr(info.size),
+                    dark ? 0x1AFFFFFF : 0xFFEDF0F8, Ui.textSecondary(act)));
+        }
+        body.addView(chips);
 
         TextView sub = new TextView(act);
         sub.setTextSize(11.5f);
         sub.setTextColor(Ui.textTertiary(act));
-        sub.setPadding(0, Ui.dp(act, 8), 0, 0);
+        sub.setPadding(0, Ui.dp(act, 10), 0, 0);
         StringBuilder sb = new StringBuilder();
-        sb.append("当前 ").append(Ver.show(AppConfig.VERSION_NAME, "?"))
-                .append("（vc").append(AppConfig.VERSION_CODE).append("）");
-        sb.append(" → 新版本 ").append(Ver.pretty(info.versionName));
+        sb.append("当前 ").append(Ver.show(AppConfig.VERSION_NAME, "?"));
+        sb.append("（vc").append(AppConfig.VERSION_CODE).append("）");
+        sb.append("  →  最新 ").append(Ver.pretty(info.versionName));
         if (info.codeFromBody && info.versionCode > 0) {
             sb.append("（vc").append(info.versionCode).append("）");
         }
         sub.setText(sb.toString());
-        card.addView(sub);
-
-        String extra = (info.size > 0 ? sizeStr(info.size) : "")
-                + " · " + (TextUtils.isEmpty(info.channel) ? "GitHub" : info.channel);
-        String extra2 = extra.startsWith(" · ") ? extra.substring(3) : extra;
-        if (!extra2.isEmpty()) {
-            TextView meta = new TextView(act);
-            meta.setText(extra2);
-            meta.setTextSize(10.5f);
-            meta.setTextColor(Ui.textHint(act));
-            meta.setPadding(0, Ui.dp(act, 4), 0, 0);
-            card.addView(meta);
-        }
+        body.addView(sub);
 
         String note = info.note == null ? "" : info.note.trim();
         if (!note.isEmpty()) {
-            // 更新说明：浅色 quote 区（左侧 3dp 强调条 + #F4F7FB 圆角底），限 12 行防把按钮顶出屏幕
             LinearLayout quote = new LinearLayout(act);
             quote.setOrientation(LinearLayout.HORIZONTAL);
             android.graphics.drawable.GradientDrawable qbg = new android.graphics.drawable.GradientDrawable();
             qbg.setCornerRadius(Ui.dp(act, 14));
-            qbg.setColor(0xF4F7FB);
+            qbg.setColor(dark ? 0xFF1F2534 : 0xFFF3F5FC);
             quote.setBackground(qbg);
             quote.setClipToOutline(true);
 
             View bar = new View(act);
             android.graphics.drawable.GradientDrawable bbg = new android.graphics.drawable.GradientDrawable();
-            bbg.setColor(Ui.col(act, R.color.accent));
+            bbg.setColor(accent);
             bar.setBackground(bbg);
             quote.addView(bar, new LinearLayout.LayoutParams(Math.max(2, Ui.dp(act, 3)),
                     ViewGroup.LayoutParams.MATCH_PARENT));
 
-            TextView body = new TextView(act);
-            body.setText(note);
-            body.setTextSize(11.5f);
-            body.setTextColor(Ui.textSecondary(act));
-            body.setLineSpacing(Ui.dp(act, 4), 1.06f);
-            body.setMaxLines(9);
-            body.setEllipsize(TextUtils.TruncateAt.END);
-            body.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
-            quote.addView(body, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView bodyText = new TextView(act);
+            bodyText.setText(note);
+            bodyText.setTextSize(12.5f);
+            bodyText.setTextColor(Ui.textSecondary(act));
+            bodyText.setLineSpacing(Ui.dp(act, 4), 1.08f);
+            bodyText.setMaxLines(9);
+            bodyText.setEllipsize(TextUtils.TruncateAt.END);
+            bodyText.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
+            quote.addView(bodyText, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-            blp.topMargin = Ui.dp(act, 14);
-            card.addView(quote, blp);
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
+            qlp.topMargin = Ui.dp(act, 12);
+            body.addView(quote, qlp);
         }
 
-        // 复选框：默认不勾。「忽略本次更新」只作用于这一个版本，换更高的版本会自己解禁。
-        // 强制更新时整块不出现：这个版本的跳过票无效，给了勾选框等于骗人。
-        final android.widget.CheckBox ignore = force ? null : new android.widget.CheckBox(act);
-        if (!force) {
-            ignore.setText("忽略本次更新（此版本不再提醒）");
-            ignore.setTextSize(12f);
-            ignore.setTextColor(Ui.textSecondary(act));
-            ignore.setButtonTintList(android.content.res.ColorStateList.valueOf(
-                    Ui.col(act, R.color.accent)));
-            ignore.setChecked(false);
-            LinearLayout.LayoutParams iglp = new LinearLayout.LayoutParams(-1, -2);
-            iglp.topMargin = Ui.dp(act, 12);
-            card.addView(ignore, iglp);
-        }
-
-        // 按钮行：稍后（白玻璃次按钮）+ 立即更新（#3B7BF6 蓝胶囊），等宽 44dp
-        LinearLayout btnRow = new LinearLayout(act);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(-1, -2);
-        brlp.topMargin = Ui.dp(act, 16);
-        card.addView(btnRow, brlp);
-
-        // 强制版本没有「稍后」：不留任何关掉弹窗的出口，只有一条更新路
-        TextView later = null;
-        if (!force) {
-            later = new TextView(act);
-            later.setText("稍后");
-            later.setTextSize(13.5f);
-            later.setGravity(Gravity.CENTER);
-            later.setTextColor(Ui.textSecondary(act));
-            later.getPaint().setFakeBoldText(true);
-            android.graphics.drawable.GradientDrawable lbg = new android.graphics.drawable.GradientDrawable();
-            lbg.setCornerRadius(Ui.dp(act, 999));
-            lbg.setColor(0xCCFFFFFF);
-            lbg.setStroke(Math.max(1, Ui.dp(act, 1)), 0x66FFFFFF);
-            later.setBackground(lbg);
-            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f);
-            lp1.rightMargin = Ui.dp(act, 10);
-            btnRow.addView(later, lp1);
-        }
+        // 下载进度条：点「立即更新」之后才露出来，进度由 watch() 回写
+        final android.widget.ProgressBar bar = new android.widget.ProgressBar(
+                act, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setProgress(0);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                dark ? 0x24FFFFFF : 0xFFE3E7F2));
+        bar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 6));
+        plp.topMargin = Ui.dp(act, 14);
+        body.addView(bar, plp);
 
         final TextView go = new TextView(act);
         go.setText("立即更新");
-        go.setTextSize(13f);
+        go.setTextSize(14.5f);
         go.setGravity(Gravity.CENTER);
         go.setTextColor(0xFFFFFFFF);
         go.getPaint().setFakeBoldText(true);
-        go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-        btnRow.addView(go, new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f));
+        go.setBackground(Ui.gradient(act, 16f, aFrom, aTo));
+        Ui.elev(go, 4);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 48));
+        glp.topMargin = Ui.dp(act, 16);
+        body.addView(go, glp);
 
-        // 点「立即更新」但没 APK 资产时，直接把出口转成 Release 页
+        TextView foot = new TextView(act);
+        foot.setText("更新包会自动校验，装好即可使用");
+        foot.setTextSize(10.5f);
+        foot.setTextColor(Ui.textHint(act));
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, Ui.dp(act, 10), 0, 0);
+        body.addView(foot);
+
+        // 进度回写入口：watch() 每 500ms 看一次下载任务，直接改这两个控件
+        liveBtn = go;
+        liveBar = bar;
+        liveState = 0;
+        liveApk = null;
+
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (ignore != null && ignore.isChecked()) {
-                    setIgnored(act, info.versionCode, info.versionName);
-                    logPopupIgnore(act, info, "update");
+                if (liveState == 1) return;                        // 正在校验 / 正在拉起安装：点不动
+                if (liveState == 2 && liveApk != null && liveApk.exists()) {
+                    install(act, info, liveApk);                   // 安装包已就绪：直接再拉一次安装
+                    return;
                 }
-                if (force) {
-                    // 2.30.25：强制版点下去**不关窗**。以前这里 d.dismiss()，等于用户点一下就回到了
-                    // 桌面照常用旧版本 —— 所谓「不能取消」就形同虚设。现在按钮变成进度态，
-                    // 弹窗一直挂着，直到下载完弹安装器；中途没有任何可关的出口。
-                    go.setText("正在下载更新包…");
-                    go.setEnabled(false);
-                    go.setAlpha(0.75f);
-                } else {
-                    d.dismiss();
+                liveState = 0;
+                go.setText("准备下载更新包…");
+                go.setEnabled(false);
+                go.setAlpha(0.75f);
+                try {
+                    bar.setVisibility(View.VISIBLE);
+                    bar.setProgress(0);
+                } catch (Throwable ignored) {
                 }
                 if (info.url == null || info.url.isEmpty()) {
+                    // 没有 APK 资产只能去 Release 页：按钮改成去 Release 页，弹窗留着
                     logDownloadFail(act, info, "", "no_asset", 0);
                     openRelease(act, info);
-                    if (force) {
-                        // 没有 APK 资产只能去 Release 页：弹窗留着，用户回来还得点
-                        go.setText("去 Release 页下载更新包");
-                        go.setEnabled(true);
-                        go.setAlpha(1f);
-                    }
+                    liveReset("去 Release 页下载更新包");
                 } else {
                     startDownload(act, info);
                 }
             }
         });
-        if (later != null) {
-            later.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (ignore != null && ignore.isChecked()) {
-                        setIgnored(act, info.versionCode, info.versionName);
-                        logPopupIgnore(act, info, "later");
-                    }
-                    if (!force) d.dismiss();
-                }
-            });
-        }
+
         d.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface dialog) {
                 showing = false;
-                // 没勾「忽略本次更新」：pending 留着，切回前台/重进会直接重弹；
-                // 勾了的话 skip_vc 已经把 ignored() 置真，pending 弹不出来，等更高的版本自动解禁。
+                if (liveBtn == go) {        // 不让静态引用拽着旧 Activity 的控件
+                    liveBtn = null;
+                    liveBar = null;
+                    liveState = 0;
+                    liveApk = null;
+                }
             }
         });
         d.setContentView(card);
@@ -515,16 +561,18 @@ public final class SelfUpdate {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setWindowAnimations(R.style.DialogAnim);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.45f;
-            // 2.30.53：从底部浮起改成屏幕正中一张小卡（用户要「卡片形式弹在屏幕中间，小一点」）
+            lp.dimAmount = dark ? 0.62f : 0.46f;
             lp.gravity = Gravity.CENTER;
             int screen = act.getResources().getDisplayMetrics().widthPixels;
-            int side = Math.min(Ui.dp(act, 340), screen - Ui.dp(act, 72));
-            // 窄屏兜底：260dp 的底线也不能超过屏宽，否则卡片会被裁掉右边
-            lp.width = Math.min(screen - Ui.dp(act, 24), Math.max(Ui.dp(act, 260), side));
+            int want = Math.min(Ui.dp(act, 348), screen - Ui.dp(act, 56));
+            lp.width = Math.max(Ui.dp(act, 260), Math.min(screen - Ui.dp(act, 24), want));
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             w.setAttributes(lp);
+            // 窗口参数落定后再钉一次关闭规则
+            d.setCancelable(!force);
+            d.setCanceledOnTouchOutside(false);
         }
         try {
             Ui.showSafe(d);
@@ -533,6 +581,92 @@ public final class SelfUpdate {
             logPopupShow(act, info);
         } catch (Throwable e) {
             showing = false;
+            if (liveBtn == go) {
+                liveBtn = null;
+                liveBar = null;
+                liveState = 0;
+                liveApk = null;
+            }
+        }
+    }
+
+    /** 小胶囊标签（强制更新 / 包大小）。 */
+    private static TextView chip(Activity act, String text, int bg, int fg) {
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setTextSize(11f);
+        t.setTextColor(fg);
+        t.getPaint().setFakeBoldText(true);
+        t.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(Ui.dp(act, 999));
+        g.setColor(bg);
+        t.setBackground(g);
+        int px = Ui.dp(act, 10), py = Ui.dp(act, 5);
+        t.setPadding(px, py, px, py);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(act, 8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    // ---- 强制更新卡上的状态回写（全部在主线程调） ----
+
+    /** 下载中：进度条露出并按百分比走，按钮写「正在下载更新包 NN%」。 */
+    private static void liveProgress(int pct) {
+        if (liveBtn == null || liveState != 0) return;
+        try {
+            int p = Math.max(0, Math.min(100, pct));
+            if (liveBar != null) {
+                liveBar.setVisibility(View.VISIBLE);
+                liveBar.setProgress(p);
+            }
+            liveBtn.setText(p > 0 ? "正在下载更新包 " + p + "%" : "正在下载更新包…");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 下载完了在忙（校验 / 拉起安装）：按钮锁住，不给连点。 */
+    private static void liveLock(String text) {
+        liveState = 1;
+        if (liveBtn == null) return;
+        try {
+            if (liveBar != null) {
+                liveBar.setVisibility(View.VISIBLE);
+                liveBar.setProgress(100);
+            }
+            liveBtn.setText(text);
+            liveBtn.setEnabled(false);
+            liveBtn.setAlpha(0.75f);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 安装包已就绪：按钮恢复可点，点了直接再拉一次安装（不重新下）。 */
+    private static void liveReady(File apk, String text) {
+        liveState = 2;
+        liveApk = apk;
+        if (liveBtn == null) return;
+        try {
+            if (liveBar != null) liveBar.setVisibility(View.GONE);
+            liveBtn.setText(text);
+            liveBtn.setEnabled(true);
+            liveBtn.setAlpha(1f);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 失败 / 需要重来：按钮恢复可点，点了重新下载。 */
+    private static void liveReset(String text) {
+        liveState = 0;
+        liveApk = null;
+        if (liveBtn == null) return;
+        try {
+            if (liveBar != null) liveBar.setVisibility(View.GONE);
+            liveBtn.setText(text);
+            liveBtn.setEnabled(true);
+            liveBtn.setAlpha(1f);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -559,6 +693,7 @@ public final class SelfUpdate {
         if (url.isEmpty()) {
             logDownloadFail(act, info, "", "no_asset", 0);
             openRelease(act, info);
+            liveReset("去 Release 页下载更新包");
             return;
         }
         final Context app = act.getApplicationContext();
@@ -569,6 +704,7 @@ public final class SelfUpdate {
             if (t == null) {
                 logDownloadFail(app, info, "", "add_failed", 0);
                 Tip.show(act, "加不了下载任务");
+                liveReset("重新下载更新");
                 return;
             }
             // 自己校验/安装：别让引擎「下完就自动弹安装」抢先（那样没校验就装了）
@@ -589,6 +725,7 @@ public final class SelfUpdate {
         } catch (Throwable e) {
             logDownloadFail(app, info, "", shortMsg(e.getMessage()), 0);
             Tip.show(act, "下载启动失败：" + shortMsg(e.getMessage()));
+            liveReset("重新下载更新");
         }
     }
 
@@ -610,11 +747,13 @@ public final class SelfUpdate {
                 Task t = find(app, taskId);
                 if (t == null) {   // 任务被用户删了：停止盯
                     stopWatch();
+                    liveReset("重新下载更新");
                     return;
                 }
                 if (t.status == Task.DONE) {
                     stopWatch();
                     logDownloadOk(app, info, t, System.currentTimeMillis() - t0);
+                    liveLock("正在校验更新包…");
                     verifyAndInstall(app, info, new File(t.path));
                     return;
                 }
@@ -623,9 +762,11 @@ public final class SelfUpdate {
                     logDownloadFail(app, info, taskId, t.error == null ? "error" : t.error,
                             System.currentTimeMillis() - t0);
                     if (App.isForeground()) Tip.show(app, "更新包下载失败，可在下载页重试", true);
+                    liveReset("重新下载更新");
                     return;
                 }
                 int pct = t.progress();
+                liveProgress(pct);          // 卡片上的进度条 + 按钮百分比，每 500ms 一次
                 if (pct - lastPct >= PROGRESS_STEP || pct >= 99 && lastPct < 99) {
                     lastPct = pct;
                     try {
@@ -743,6 +884,7 @@ public final class SelfUpdate {
                         @Override
                         public void run() {
                             Tip.show(app, "更新包校验失败：" + why + "，已删除", true);
+                            liveReset("重新下载更新");
                         }
                     });
                     return;
@@ -767,11 +909,13 @@ public final class SelfUpdate {
                 c.startActivity(Installer.settingsIntent(c));
             } catch (Throwable ignored) {
             }
+            liveReady(apk, "开启安装权限后点此安装");
             return;
         }
         try {
             if (Installer.open(c, apk)) {
                 clearPending();   // 拉起安装成功：这次的「待弹」作废，装完就是最新版
+                liveReady(apk, "已拉起安装器 · 点此重试");
                 return;
             }
             Tip.show(c, "拉起安装失败，已打开设置页", true);
@@ -779,8 +923,10 @@ public final class SelfUpdate {
                 c.startActivity(Installer.settingsIntent(c));
             } catch (Throwable ignored) {
             }
+            liveReady(apk, "重新安装");
         } catch (Throwable e) {
             logInstall(c, info, "error", shortMsg(e.getMessage()));
+            liveReady(apk, "重新安装");
         }
     }
 

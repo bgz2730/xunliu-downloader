@@ -100,7 +100,7 @@ public final class PerfWatch {
     private static long prevFrame = 0;
     private static long winStart = 0;
     private static int winFrames = 0;
-    private static int winSlow = 0;
+    // private static int winSlow：2.30.150 删除。慢帧数统一由直方图后三桶相加，不再单独计数。
     private static int winBgGap = 0;           // 5 秒窗口里「跨后台」的间隔段数（不计入任何分桶）
     private static long winBgGapMs = 0;        // 这些跨后台间隔一共多少毫秒
     private static int winFrozenFrames = 0;    // 真正的前台冻帧数：单帧间隔 ≥ FROZEN_FRAME_MS（2.16.5）
@@ -384,14 +384,19 @@ public final class PerfWatch {
         } else {
             winFrames++;
             if (dt >= FROZEN_FRAME_MS) winFrozenFrames++;   // 前台单帧 ≥700ms = 冻帧（和 frame.stall 同门槛）
-            if (dt >= slowMs()) winSlow++;              // 动态门槛：2 × 帧预算
             if (dt > winWorst) winWorst = dt;
             winFgMs += dt - bg;                         // 这一帧间隔里的前台部分
             // 分布样本（算 p95/p99），和直方图分桶互不影响
             if (winSampleN < SAMPLE_MAX) winSamples[winSampleN++] = (int) dt;
-            // 毫秒桶：闭区间上界（≤8 / ≤16 / ≤32 / ≤50 / >50），和上面的倍数桶用同一个 dt、同一套边界
+            // 毫秒桶：左开右闭（(0,8] / (8,16] / (16,32] / (32,50] / (50,+∞)），
+            // 和上面的倍数桶用同一个 dt、同一套边界。
+            // 2.30.150 修：原来是「b == 最后 || dt <= EDGE[b]」的纯闭区间，dt 恰好等于 8/16/32/50 时
+            // 会先命中上界那一桶，比如 dt=16 进 h8_16，可 slow 的判据是 dt >= 16 也算 —— 结果
+            // h16_32 + h32_50 + h50 永远比 slow 少几个（差的就是那些刚好 16ms 的帧）。
+            // 现在改成左开右闭，边界帧只有一个归属，slow 直接由三桶相加得出，两边不可能再对不上。
             for (int b = 0; b < HIST_N; b++) {
-                if (b == HIST_N - 1 || dt <= HIST_EDGE[b]) {
+                long lo = b == 0 ? 0 : HIST_EDGE[b - 1];
+                if (b == HIST_N - 1 || (dt > lo && dt <= HIST_EDGE[b])) {
                     winHist[b]++;
                     break;
                 }
@@ -436,7 +441,6 @@ public final class PerfWatch {
 
         if (nowMs - winStart >= WINDOW_MS) {
             int frames = winFrames;
-            int slow = winSlow;
             int bgGap = winBgGap;
             long bgGapMs = winBgGapMs;
             int frozenFrames = winFrozenFrames;
@@ -446,13 +450,16 @@ public final class PerfWatch {
             long span = nowMs - winStart;
             final int[] hist = new int[HIST_N];
             System.arraycopy(winHist, 0, hist, 0, HIST_N);
+            // 2.30.150：慢帧数一律由直方图的后三桶相加，不再用独立的 winSlow 计数器。
+            // 以前两个口径并存（winSlow 是 dt >= 2×budget，桶是闭区间），边界帧一重叠就永远对不上账
+            // （日志里 h16_32(8) + h32_50(8) + h50(1) = 17，slow 却写 20）。现在只有一份数据、一个来源。
+            int slow = hist[2] + hist[3] + hist[4];
             // 窗口被后台/息屏拉长了（切出去 10 秒再回来，第一帧才发现该结算）：
             // 这种窗口里的帧只代表「切后台之前那几秒」，不能当成完整 5 秒的性能结论。
             boolean partial = span > WINDOW_MS * 3 / 2;
             winFgMs = 0;
             winStart = nowMs;
             winFrames = 0;
-            winSlow = 0;
             winBgGap = 0;
             winBgGapMs = 0;
             winFrozenFrames = 0;
@@ -465,7 +472,8 @@ public final class PerfWatch {
             long p95 = pct(sampleN, 0.95);
             long p99 = pct(sampleN, 0.99);
             long budget = budgetMs();
-            long slowLine = slowMs();
+            // 慢帧门槛固定为直方图 h16_32 的下界（> HIST_EDGE[1] = 16ms），和 slow 的三桶同源。
+            long slowLine = HIST_EDGE[1];
 
             // ① frame.histogram：分布形状（走 Logx 异步队列，不占帧）。
             // 2.16.4 起**有门槛**：只有窗口里真的出现慢帧（slow>0）、跨后台间隔（bg_gap_segments>0）、
@@ -491,38 +499,38 @@ public final class PerfWatch {
                 h.put("h50", hist[4]);                         // >50ms（卡死级）
                 h.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10f);  // 这块屏当前刷新率
                 h.put("budget_ms", budget);                    // 一帧预算
-                h.put("slow_ms", slowLine);                    // 本窗口的慢帧门槛（动态）
+                h.put("slow_ms", slowLine);                    // 慢帧门槛（毫秒，= 16；和 h16_32 的下界同一个数）
                 // 预算倍数桶：同一个 dt、闭区间 —— r1 = ≤1×budget、r2 = 1~2×、r3 = 2~3×、r4 = 3~6×、r5 = >6×。
                 // budget 是整数毫秒时 r1 恒等于 h8（同一份数据、同一套边界），两套桶不会再互相矛盾。
                 // 2.16.1：删掉 r1..r5（预算倍数桶）。
                 // 为什么删：倍数桶的区间是 (2×,3×] = 17~24ms，而毫秒桶 h16_32 是 17~32ms —— 边界不同却
                 // 长得像同一件事，日志里就出现「r3:2 但 h16_32:3」这种看着矛盾的数。留一套就够：
-                // 毫秒桶描述形状，slow 描述「有几帧超了 2×budget」，两者由同一份 dt 一次判完，可对账。
-                h.put("slow", slow);                           // 超 2×budget 的帧数（== h16_32 + h32_50 + h50）
+                // 毫秒桶描述形状，slow 描述「有几帧超了门槛」，两者由同一份 dt 一次判完，可对账。
+                h.put("slow", slow);                           // 慢帧数（恒 == h16_32 + h32_50 + h50，2.30.150）
                 h.put("fg_ms", fgMs);                          // 窗口内真正在前台的毫秒
                 h.put("span_ms", span);                        // 窗口总跨度（跨后台时会远大于 5000）
                 if (partial) h.put("partial", 1);              // 1 = 这个窗口跨了后台/息屏，结论只看形状别当整窗
                 // 2.16.5：原来叫 frozen / frozen_ms，含义是「跨后台被排除的间隔段数」，
                 // 和「冻帧」这个词天然冲突（frozen:27 + h50:0 像是「27 帧卡死却一帧没记」）。
-                // 现在拆成两组，名字和含义一一对应：
-                //   bg_gap_segments / bg_gap_ms  —— 跨后台的间隔（**不计入任何分桶**，日程是切到后台）
-                //   frozen_frames                —— 真的冻帧：前台单帧 ≥700ms（会计入 h50）
+                // 2.30.150：那对旧别名正式删掉，只剩下面两组，名字、含义、阈值一一对应：
+                //   bg_gap_segments / bg_gap_ms  —— 跨后台的间隔（**不计入任何分桶**，是切到后台了）
+                //   frozen_frames / frozen_ms_min —— 真的冻帧：前台单帧 ≥ frozen_ms_min，计入 h50
                 if (bgGap > 0) {
                     h.put("bg_gap_segments", bgGap);            // 跨后台间隔段数（已从帧统计里剔除）
                     h.put("bg_gap_ms", bgGapMs);                // 这些段合计多少毫秒
-                    // 兼容旧版本读法（2.16.5 保留一版别名，2.17 删）：值等于 bg_gap_segments
-                    h.put("frozen", bgGap);
-                    h.put("frozen_ms", bgGapMs);
                 }
-                if (frozenFrames > 0) h.put("frozen_frames", frozenFrames);   // 前台 ≥700ms 的帧数（计入 h50）
+                if (frozenFrames > 0) {
+                    h.put("frozen_frames", frozenFrames);       // 前台 ≥700ms 的帧数（已计入 h50）
+                    h.put("frozen_ms_min", FROZEN_FRAME_MS);    // 冻帧阈值，毫秒 —— 光看数不知道门槛会误读
+                }
                 if (logHist)
                 Logx.perf(Logx.INFO, LogEvents.FRAME_HISTOGRAM,
-                        // msg 只写「毫秒闭区间」，单位写死在数字旁边：
+                        // msg 只写「毫秒区间」，单位写死在数字旁边：
                         // 以前写「≤1×」不带数值，120Hz 上配 h8=0 看会以为两套桶对不上。
                         "帧分布（预算 " + budget + "ms）≤8ms:" + hist[0] + " ≤16ms:" + hist[1]
                                 + " ≤32ms:" + hist[2] + " ≤50ms:" + hist[3] + " >50ms:" + hist[4]
-                                + " · 慢 " + slow + " 帧"
-                                + (frozenFrames > 0 ? " · 冻帧(≥700ms) " + frozenFrames : "")
+                                + " · 慢 " + slow + " 帧(>" + slowLine + "ms)"
+                                + (frozenFrames > 0 ? " · 冻帧(≥" + FROZEN_FRAME_MS + "ms) " + frozenFrames : "")
                                 + (bgGap > 0 ? " · 另排除 " + bgGap + " 段跨后台间隔(" + bgGapMs + "ms)" : "")
                                 + (partial ? "（跨后台残缺窗）" : ""), h);
             } catch (Throwable ignored) {
@@ -552,17 +560,19 @@ public final class PerfWatch {
                 d.put("avg_ms", Math.round(WINDOW_MS * 1.0 / Math.max(1, frames)));  // 平均帧间隔（按窗口时长算）
                 d.put("refresh_hz", Math.round(DisplayWatch.hz() * 10) / 10f);  // 判定依据：屏幕刷新率
                 d.put("budget_ms", budget);                  // 一帧预算 = 1000/refresh_hz
-                d.put("slow_ms", slowLine);                  // 慢帧门槛 = 2×预算（不再固定 32）
+                d.put("slow_ms", slowLine);                  // 慢帧门槛（毫秒，= h16_32 的下界 16）
                 d.put("p95_ms", p95);                        // 95% 的帧都在这个时长以内
                 d.put("p99_ms", p99);                        // 99% 的帧都在这个时长以内（看长尾）
                 d.put("samples", sampleN);                   // 分位数用了多少帧样本
-                // 2.16.5：see frame.histogram —— 跨后台段数与冻帧数分开，旧名 frozen/frozen_ms 保留一版别名
+                // 2.30.150：see frame.histogram —— 跨后台段数与冻帧数分开，旧名 frozen/frozen_ms 已删
                 if (bgGap > 0) {
                     d.put("bg_gap_segments", bgGap);         // 这 5 秒里有几段跨后台间隔（已从帧统计剔除）
                     d.put("bg_gap_ms", bgGapMs);             // 这些段合计多少毫秒
-                    d.put("frozen", bgGap);                  // 旧字段名（= bg_gap_segments），2.17 删
                 }
-                if (frozenFrames > 0) d.put("frozen_frames", frozenFrames);   // 前台 ≥700ms 的帧数
+                if (frozenFrames > 0) {
+                    d.put("frozen_frames", frozenFrames);    // 前台 ≥700ms 的帧数（已计入 h50）
+                    d.put("frozen_ms_min", FROZEN_FRAME_MS); // 冻帧阈值
+                }
                 Logx.perf(LogEvents.JANK_WINDOW, (WINDOW_MS / 1000) + " 秒内 " + frames + " 帧（" + d.opt("refresh_hz") + "Hz，预算 "
                         + budget + "ms），" + slow + " 帧超 " + slowLine + "ms，最慢 " + worst
                         + "ms，p95 " + p95 + "ms", d);

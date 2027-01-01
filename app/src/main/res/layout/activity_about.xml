@@ -56,9 +56,9 @@
                 android:layout_height="96dp"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="10dp"
-                android:contentDescription="gitapp"
+                android:contentDescription="Git .App"
                 android:scaleType="fitCenter"
-                android:src="@drawable/art_logo" />
+                android:src="@mipmap/ic_launcher" />
 
             <TextView
                 android:id="@+id/brandName"
@@ -67,10 +67,10 @@
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="14dp"
                 android:includeFontPadding="false"
-                android:letterSpacing="-0.01"
-                android:text="gitapp"
+                android:letterSpacing="-0.02"
+                android:text="Git .App"
                 android:textColor="@color/ink"
-                android:textSize="40sp"
+                android:textSize="31sp"
                 android:textStyle="bold" />
 
             <TextView

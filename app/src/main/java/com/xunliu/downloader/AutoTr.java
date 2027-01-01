@@ -71,6 +71,35 @@ public final class AutoTr {
         enqueue(s);
     }
 
+    /**
+     * 2.30.163：预翻译入口（照 GitApps 1.8 的
+     * `preloaded card descriptions are translated ahead at low priority`）。
+     *
+     * <p>和 {@link #into} 的区别：into 是「这个 TextView 要显示这句」，一屏一屏地翻；
+     * 这里是「这批卡片的描述先翻好放着」，等用户滚到那儿直接命中 {@code DONE}，不再等网络。
+     * 走同一个 pump 队列，所以天然是低优先级、串行、去重，不会跟正在显示的翻译抢。
+     */
+    public static void prewarm(Context c, String s) {
+        if (s == null) return;
+        String v = s.trim();
+        if (v.isEmpty() || v.length() < 6) return;        // 太短的多半是「v1.2.3」这种，翻了也是它
+        if (appCtx == null && c != null) appCtx = c.getApplicationContext();
+        if (!enabled(c) || Tr.isChinese(v) || Tr.looksLikeCredential(v)) return;
+        if (DONE.containsKey(v)) return;
+        enqueue(v);
+    }
+
+    /** 批量预热（首屏卡片描述一次灌进去，内部自己去重）。 */
+    public static void prewarmAll(Context c, java.util.List<String> list, int cap) {
+        if (list == null || list.isEmpty()) return;
+        int n = 0;
+        for (String s : list) {
+            if (n >= cap) break;
+            prewarm(c, s);
+            n++;
+        }
+    }
+
     private static void enqueue(String s) {
         boolean added;
         synchronized (WANT) {

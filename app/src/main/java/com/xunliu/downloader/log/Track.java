@@ -426,9 +426,10 @@ public final class Track {
                 return 1;   // 8.0 以下默认允许，无需单独授权
             }
             if ("storage".equals(what)) {
-                if (Build.VERSION.SDK_INT >= 29) return 1;   // 分区存储，写自己的 Download 不需要权限
-                return c.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        == android.content.pm.PackageManager.PERMISSION_GRANTED ? 1 : 0;
+                // 2.30.160：下载一律落在 getExternalFilesDir(DIRECTORY_DOWNLOADS)（app 私有目录），
+                // 任何版本都不需要存储权限。以前 <29 去查 WRITE_EXTERNAL_STORAGE，而清单从没声明过它，
+                // 结果永远记成 storage:0 —— 排查「下载失败」时这条假数据会把方向带偏。现在直接记 1。
+                return 1;
             }
         } catch (Throwable ignored) {
         }

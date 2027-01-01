@@ -40,9 +40,27 @@ public final class Ui {
         return true;
     }
 
+    /** 主题色主描边（卡片、面板、输入框的边）：跟着强调色走，不再写死白边/灰边。 */
+    public static int rimLine(Context c) {
+        return withAlpha(Theme.accent(c), isDark(c) ? 0x4D : 0x38);
+    }
+
+    /** 更淡一层（外发光、次级边），有玻璃厚度但不抢眼。 */
+    public static int rimSoft(Context c) {
+        return withAlpha(Theme.accent(c), isDark(c) ? 0x24 : 0x1C);
+    }
+
+    /** 更亮一层（玻璃顶边高光）。 */
+    public static int rimBright(Context c) {
+        return withAlpha(Theme.accent(c), isDark(c) ? 0x5E : 0x4D);
+    }
+
     private static android.graphics.drawable.Drawable cached(Context c, String key, Builder b) {
         // 风格切换会换掉同一批 Drawable 的填充色，key 必须带上风格标记，否则切完还是旧缓存
-        key = (isLiquid(c) ? "liq_" : "aur_") + key;
+        // 2.30.123：key 里带上主题 id。以前只有部分调用自己拼了 Theme.id，
+        // auroraCard / navCapsule 这些没拼 → 切主题后拿到的还是旧描边色的 ConstantState，
+        // 表现就是「边框不跟主题切」。
+        key = Theme.id(c) + "_" + (isLiquid(c) ? "liq_" : "aur_") + key;
         android.graphics.drawable.Drawable.ConstantState cs = SHAPES.get(key);
         if (cs == null) {
             try {
@@ -106,7 +124,12 @@ public final class Ui {
             if (resId == R.color.accent_2) return Theme.accent2(c);
         } catch (Throwable ignored) {
         }
-        return c.getResources().getColor(resId);
+        try {
+            return c.getResources().getColor(resId);
+        } catch (Throwable e) {
+            // 三星等 ROM 会把资源重新主题化，个别 id 拿不到就抛 NotFound —— 取色不该把界面带崩
+            return 0xFF3B7BF6;
+        }
     }
 
     /** 卡片/弹层的圆角：全站一个数，不再有 18/20/22/26 混着摆。 */
@@ -118,8 +141,9 @@ public final class Ui {
     }
 
     /** 玻璃描边：浅色冷灰，深色 16% 白 */
+    /** 面板/输入框的一条细边：2.30.123 起跟主题强调色走，不再写死白/灰。 */
     public static int glassLine(Context c) {
-        return isDark(c) ? 0x2AFFFFFF : 0x33B4C6D7;
+        return rimLine(c);
     }
 
     public static boolean isDark(Context c) {
@@ -322,7 +346,7 @@ public final class Ui {
         GradientDrawable glow = new GradientDrawable();
         glow.setCornerRadius(rad + dp(c, 2));
         glow.setColor(Color.TRANSPARENT);
-        glow.setStroke(dp(c, 2.5f), dark ? 0x14FFFFFF : 0x1FFFFFFF);
+        glow.setStroke(dp(c, 2.5f), rimSoft(c));
 
         GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{withAlpha(Theme.cardTop(c), 0xF2), withAlpha(Theme.cardMid(c), 0xEE),
@@ -342,7 +366,7 @@ public final class Ui {
         GradientDrawable rim = new GradientDrawable();
         rim.setCornerRadius(rad);
         rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), dark ? 0x33FFFFFF : withAlpha(Theme.accent(c), 0x2A));
+        rim.setStroke(dp(c, 1f), rimLine(c));
 
         LayerDrawable l = new LayerDrawable(new Drawable[]{glow, body, gloss, rim});
         l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
@@ -374,13 +398,13 @@ public final class Ui {
                     g.setCornerRadius(dp(c, radiusDp >= 999f ? 999f
                             : (radiusDp >= 18f ? 22f : radiusDp)));
                     g.setColor(dark ? 0xFF171A20 : 0xFFFFFFFF);
-                    g.setStroke(dp(c, 1f), dark ? 0xFF2A2F38 : 0xFFEDEFF3);
+                    g.setStroke(dp(c, 1f), rimLine(c));
                     return g;
                 }
                 // 轻玻璃：一层半透明白 + 1dp 白色高光边（HyperGO 风），仍只占一层，不堆 LayerDrawable
                 g.setCornerRadius(dp(c, cardRadius(radiusDp)));
                 g.setColor(dark ? 0xCC1B2027 : 0xCCFFFFFF);
-                g.setStroke(dp(c, 1f), dark ? 0x33FFFFFF : 0x66FFFFFF);
+                g.setStroke(dp(c, 1f), rimLine(c));
                 return g;
             }
         });
@@ -412,11 +436,11 @@ public final class Ui {
                     g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
                     g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
                     // 顶边一条更亮的线 = 玻璃的高光，底边收暗一点，像一块有厚度的玻璃
-                    g.setStroke(dp(c, 1f), isDark(c) ? 0x3DFFFFFF : 0x8AFFFFFF);
+                    g.setStroke(dp(c, 1f), rimBright(c));
                     return g;
                 }
                 g.setColor(isDark(c) ? 0xE81B2027 : 0xE8FFFFFF);
-                g.setStroke(dp(c, 1f), isDark(c) ? 0x22FFFFFF : 0x55FFFFFF);
+                g.setStroke(dp(c, 1f), rimLine(c));
                 return g;
             }
         });
@@ -432,6 +456,25 @@ public final class Ui {
     /** 2.30.84：整页背景按「主题 + 明暗」缓存一份，切主题立刻整页换色 */
     private static android.graphics.drawable.Drawable BG_THEME;
     private static int BG_THEME_KEY = -999;
+
+    /**
+     * 2.30.156：整页层（面板 / 设置页）的「实底 + 主题背景」。
+     *
+     * <p>主题背景（pageBg）的渐变本身可能是半透明的（粉主题就是），面板一旦用它当底，
+     * 底下那些常驻层（吸顶带里的搜索框 / 快捷入口、商店列表）就会从半透明底里透上来 ——
+     * 表现就是「切到 GitHub / 关注页，背景里还压着商店的下载任务那排图标」。
+     * 这里在最下面垫一层不透明纯色（取主题背景的底端色，去掉 alpha），上面的渐变照旧。
+     */
+    public static android.graphics.drawable.Drawable opaquePageBg(Context c) {
+        try {
+            int bottom = Theme.bgBottom(c);
+            int solid = (bottom & 0x00FFFFFF) | 0xFF000000;
+            return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    new android.graphics.drawable.ColorDrawable(solid), pageBg(c)});
+        } catch (Throwable t) {
+            return pageBg(c);
+        }
+    }
 
     public static android.graphics.drawable.Drawable pageBg(Context c) {
         try {
@@ -526,7 +569,7 @@ public final class Ui {
         GradientDrawable rim = new GradientDrawable();
         rim.setCornerRadius(rad);
         rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), col(c, R.color.glass_rim));
+        rim.setStroke(dp(c, 1f), rimLine(c));
 
         LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
         l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
@@ -560,6 +603,25 @@ public final class Ui {
         });
     }
 
+    /**
+     * 2.30.210：不带强调色描边的面板底。
+     *
+     * <p>同 {@link #sheetBg} 的白底和圆角，但边换成 6% 黑 —— 内容多、子块也靠底色分层的大面板用它，
+     * 面板边不再跟子块边撞成一个颜色。
+     */
+    public static Drawable sheetFlat(final Context c, final float radiusDp) {
+        return cached(c, "sf" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
+            @Override
+            public Drawable build() {
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(c, radiusDp));
+                g.setColor(isDark(c) ? 0xFF14171C : 0xFFFFFFFF);
+                g.setStroke(Math.max(1, dp(c, 1f)), isDark(c) ? 0x1AFFFFFF : 0x0F111827);
+                return g;
+            }
+        });
+    }
+
     public static Drawable sheetBg(final Context c, final float radiusDp) {
         // 弹窗也用柔光玻璃，但要更实一点，否则底下列表会透上来
         return cached(c, "b" + radiusDp + (isDark(c) ? "d" : "l") + Theme.id(c), new Builder() {
@@ -576,7 +638,7 @@ public final class Ui {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(rad);
             g.setColor(isDark(c) ? 0xFF14171C : 0xFFFFFFFF);
-            g.setStroke(dp(c, 1f), isDark(c) ? 0xFF2A2F38 : 0xFFE4E6EB);
+            g.setStroke(dp(c, 1f), rimLine(c));
             return g;
         }
         int base = Theme.windowBg(c);
@@ -593,7 +655,7 @@ public final class Ui {
         GradientDrawable rim = new GradientDrawable();
         rim.setCornerRadius(rad);
         rim.setColor(Color.TRANSPARENT);
-        rim.setStroke(dp(c, 1f), col(c, R.color.glass_rim));
+        rim.setStroke(dp(c, 1f), rimLine(c));
 
         LayerDrawable l = new LayerDrawable(new Drawable[]{body, gloss, rim});
         l.setLayerInset(1, dp(c, 1), dp(c, 1), dp(c, 1), dp(c, 1));
@@ -620,7 +682,7 @@ public final class Ui {
         if (isLiquid(c)) {
             // 液态玻璃：更实的白 + 一条极浅描边，压在灰底上才有「玻璃片」的边
             body.setColor(isDark(c) ? 0xFF20242C : 0xF2FFFFFF);
-            body.setStroke(dp(c, 1f), isDark(c) ? 0xFF2C3139 : 0xFFEDEFF3);
+            body.setStroke(dp(c, 1f), rimLine(c));
             return body;
         }
         // 次级面（输入框、小按钮、未选 chip）：一层浅灰蓝，不加描边

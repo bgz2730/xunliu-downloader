@@ -87,7 +87,7 @@ public final class LocalScan {
         try {
             JSONObject o = new JSONObject();
             for (Map.Entry<String, String> e : BIND.entrySet()) o.put(e.getKey(), e.getValue());
-            c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).commit();
+            c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply();
         } catch (Throwable ignored) {
         }
         invalidate();
@@ -101,7 +101,7 @@ public final class LocalScan {
         try {
             JSONObject o = new JSONObject();
             for (Map.Entry<String, String> e : BIND.entrySet()) o.put(e.getKey(), e.getValue());
-            c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).commit();
+            c.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply();
         } catch (Throwable ignored) {
         }
         invalidate();

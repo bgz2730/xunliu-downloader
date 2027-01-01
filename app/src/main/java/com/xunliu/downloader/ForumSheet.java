@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -47,24 +48,55 @@ public final class ForumSheet {
 
     public static void open(final Activity a, final String login, final String repoFull) {
         if (a == null || a.isFinishing()) return;
-        final String owner = login == null ? "" : login.trim();
         final Dialog d = new Dialog(a);
+        View root = build(a, login, repoFull, new Runnable() {
+            @Override
+            public void run() {
+                d.dismiss();
+            }
+        }, true);
+        if (root == null) return;
+        // 2.30.369：原来手抄一遍穿透卡的窗口参数，现在直接走 Sheet.pierce ——
+        // 宽高/贴底/圆角/把手只认 Sheet 里那一份常量，改一处全应用跟着变
+        root.setId(R.id.card);
+        d.setContentView(root);
+        Sheet.pierce(d, a, R.id.card);
+        Ui.showSafe(d);
+        Anim.popIn(root);
+    }
+
+    /**
+     * 2.30.338：把讨论区整块做成一枚 View，交给外层的卡去换内容 —— 外卡（宽度/圆角/描边/把手）
+     * 一点不动，只是卡里从作者页换成了讨论区。cardSkin=false 时自己不画卡皮，因为外层那张卡
+     * 已经画过一遍了，再画就是双层描边。
+     */
+    public static View build(final Activity a, final String login, final String repoFull,
+                             final Runnable onClose) {
+        return build(a, login, repoFull, onClose, false);
+    }
+
+    static View build(final Activity a, final String login, final String repoFull,
+                      final Runnable onClose, final boolean cardSkin) {
+        if (a == null || a.isFinishing()) return null;
+        final String owner = login == null ? "" : login.trim();
         final LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Ui.sheetBg(a, Ui.R_CARD));
-        int p = Ui.dp(a, 16);
-        root.setPadding(p, Ui.dp(a, 14), p, Ui.dp(a, 10));
+        // 2.30.219：照稿换 32dp 圆角白卡 + 1px 淡紫描边
+        // 2.30.288：卡皮换成全应用那一份 —— 上两角 28dp 圆弧、下两角直角、跟搜索卡同色同描边
+        if (cardSkin) Sheet.pierceCard(a, root);
+        root.setPadding(0, 0, 0, 0);
 
         // ---------- 顶部 ----------
         LinearLayout bar = new LinearLayout(a);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(a, 20), Ui.dp(a, 10), Ui.dp(a, 20), Ui.dp(a, 14));
         root.addView(bar);
 
         FrameLayout ava = new FrameLayout(a);
-        int as = Ui.dp(a, 34);
+        int as = Ui.dp(a, 44);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(as, as);
-        alp.rightMargin = Ui.dp(a, 10);
+        alp.rightMargin = Ui.dp(a, 12);
         bar.addView(ava, alp);
         avatar(ava, "", owner.isEmpty() ? "?" : owner);
 
@@ -75,41 +107,52 @@ public final class ForumSheet {
 
         final TextView title = new TextView(a);
         title.setText("讨论区");
-        title.setTextSize(16f);
-        title.setTextColor(Ui.textPrimary(a));
+        title.setTextSize(18f);
+        title.setTextColor(0xFF1B1630);
+        title.setIncludeFontPadding(false);
         title.getPaint().setFakeBoldText(true);
         titles.addView(title);
 
         final TextView sub = new TextView(a);
         sub.setText(owner.isEmpty() ? "" : "@" + owner);
-        sub.setTextSize(10.5f);
-        sub.setTextColor(Ui.textTertiary(a));
+        sub.setTextSize(12f);
+        sub.setTextColor(0xFF7C7492);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
         sub.setPadding(0, Ui.dp(a, 2), 0, 0);
         titles.addView(sub);
 
         TextView close = new TextView(a);
         close.setText("✕");
-        close.setTextSize(13f);
+        close.setTextSize(15f);
         close.setGravity(Gravity.CENTER);
-        close.setTextColor(Ui.textSecondary(a));
-        int cs = Ui.dp(a, 30);
+        close.setIncludeFontPadding(false);
+        close.setTextColor(0xFF6E6390);
+        int cs = Ui.dp(a, 32);
         close.setLayoutParams(new LinearLayout.LayoutParams(cs, cs));
-        close.setBackground(Ui.subtle(a, Ui.R_BTN));
+        GradientDrawable cb = new GradientDrawable();
+        cb.setShape(GradientDrawable.OVAL);
+        cb.setColor(0xFFF5F2FF);
+        close.setBackground(cb);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                d.dismiss();
+                if (onClose != null) onClose.run();
             }
         });
         bar.addView(close);
+
+        // 头部下的 1px 分隔（稿：border-bottom #F2EFFA）
+        View headLine = new View(a);
+        headLine.setBackgroundColor(0xFFF2EFFA);
+        root.addView(headLine, new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(a, 1))));
 
         // ---------- 工具条 ----------
         LinearLayout tools = new LinearLayout(a);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-        tlp.topMargin = Ui.dp(a, 12);
-        root.addView(tools, tlp);
+        tools.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12));
+        root.addView(tools, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView backChip = new TextView(a);
         backChip.setText("‹ 话题");
@@ -122,18 +165,21 @@ public final class ForumSheet {
 
         final TextView tabChip = new TextView(a);
         tabChip.setText("正在读取话题…");
-        tabChip.setTextSize(10.5f);
-        tabChip.setTextColor(Ui.textTertiary(a));
-        tabChip.setPadding(Ui.dp(a, 8), 0, 0, 0);
+        tabChip.setTextSize(12.5f);
+        tabChip.setTextColor(0xFF7C7492);
+        tabChip.setPadding(0, 0, 0, 0);
         tabChip.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         tools.addView(tabChip);
 
         final TextView newBtn = new TextView(a);
         newBtn.setText("＋ 发起话题");
-        newBtn.setTextSize(11f);
+        newBtn.setTextSize(12.5f);
+        newBtn.setIncludeFontPadding(false);
+        newBtn.getPaint().setFakeBoldText(true);
         newBtn.setTextColor(Color.WHITE);
-        newBtn.setPadding(Ui.dp(a, 12), Ui.dp(a, 7), Ui.dp(a, 12), Ui.dp(a, 7));
-        newBtn.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+        newBtn.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 14), Ui.dp(a, 8));
+        newBtn.setBackground(Ui.gradient(a, 999f, 0xFF7C5CFF, 0xFF9D7FFF));
+        Ui.elev(newBtn, 3);
         Anim.press(newBtn, 0.94f);
         tools.addView(newBtn);
 
@@ -142,16 +188,17 @@ public final class ForumSheet {
         sc.setVerticalScrollBarEnabled(false);
         final LinearLayout body = new LinearLayout(a);
         body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), Ui.dp(a, 16));
         sc.addView(body, new ScrollView.LayoutParams(-1, -2));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        slp.topMargin = Ui.dp(a, 10);
+        slp.topMargin = Ui.dp(a, 4);
         root.addView(sc, slp);
 
         // ---------- 底部输入 ----------
         final LinearLayout composer = new LinearLayout(a);
         composer.setOrientation(LinearLayout.HORIZONTAL);
         composer.setGravity(Gravity.BOTTOM);
-        composer.setPadding(0, Ui.dp(a, 8), 0, 0);
+        composer.setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 12));
         composer.setVisibility(View.GONE);
         root.addView(composer);
 
@@ -178,15 +225,6 @@ public final class ForumSheet {
         composer.addView(send, snd);
         Anim.press(send, 0.94f);
 
-        d.setContentView(root);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            int w = Math.min(Ui.dp(a, 420), a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24));
-            int h = (int) (Ui.usableHeight(a) * 0.82f);
-            d.getWindow().setLayout(w, h);
-        }
-        Ui.showSafe(d);
-        Anim.popIn(root);
 
         // 有 token 但还不知道自己是谁：先问一次 /user，自己发的气泡才能靠右
         if (GithubApi.hasToken(a) && TextUtils.isEmpty(Prefs.loginOf(a))) {
@@ -255,7 +293,7 @@ public final class ForumSheet {
                                     }
                                 } catch (Throwable ignored) {
                                 }
-                                tabChip.setText(list.size() + " 个话题 · 讨论区就在软件里");
+                                tabChip.setText(list.size() + " 个话题 · 内置社区");
                                 if (list.isEmpty()) {
                                     body.addView(empty(a, "这个仓库还没有讨论",
                                             "点右上「发起话题」开第一贴", null));
@@ -359,6 +397,7 @@ public final class ForumSheet {
         });
 
         loadThreads[0].run();
+        return root;
     }
 
     // ------------------------------------------------------------------ 话题详情
@@ -423,14 +462,16 @@ public final class ForumSheet {
                                     if (arr.length() == 0) {
                                         body.addView(note(a, "还没有人回复 · 在下面说第一句"));
                                     }
+                                    // 2.30.340：自己的登录名一次取好。以前每读一条评论就 myLogin(a) 两遍，
+                                    // 一个 100 条的帖子往 SharedPreferences 里读 200 次，滚起来发涩。
+                                    final String me = myLogin(a);
                                     for (int i = 0; i < arr.length(); i++) {
                                         JSONObject o = arr.optJSONObject(i);
                                         if (o == null) continue;
                                         JSONObject u = o.optJSONObject("user");
                                         String login = u == null ? "" : u.optString("login");
                                         String avatar = u == null ? "" : u.optString("avatar_url");
-                                        boolean mine = !TextUtils.isEmpty(myLogin(a))
-                                                && myLogin(a).equalsIgnoreCase(login);
+                                        boolean mine = !TextUtils.isEmpty(me) && me.equalsIgnoreCase(login);
                                         View b = bubble(a, login, avatar, o.optString("body"),
                                                 parse(o.optString("created_at")), mine, false);
                                         body.addView(b);
@@ -523,92 +564,125 @@ public final class ForumSheet {
     private static View threadCard(Activity a, JSONObject o, String full, View.OnClickListener click) {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.glass(a, Ui.R_CARD));
-        int p = Ui.dp(a, 12);
-        card.setPadding(p, p, p, p);
+        // 稿：18dp 圆角 + 淡紫描边 + #FAF9FF 底
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setShape(GradientDrawable.RECTANGLE);
+        cardBg.setCornerRadius(Ui.dp(a, 18));
+        cardBg.setColor(0xFFFAF9FF);
+        cardBg.setStroke(Math.max(1, Ui.dp(a, 1.5f)), 0xFFECE7FC);
+        card.setBackground(cardBg);
+        card.setPadding(Ui.dp(a, 14), Ui.dp(a, 14), Ui.dp(a, 14), Ui.dp(a, 14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(a, 9);
+        lp.bottomMargin = Ui.dp(a, 10);
         card.setLayoutParams(lp);
         Anim.press(card, 0.99f);
         card.setTag(o.optInt("number"));
         card.setOnClickListener(click);
 
-        LinearLayout head = new LinearLayout(a);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(head);
+        final int n = o.optInt("number");
+        final boolean open = "open".equals(o.optString("state"));
+
+        // 顶行：编号胶囊 + 右侧状态胶囊（稿：状态 margin-left:auto）
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         TextView num = new TextView(a);
-        int n = o.optInt("number");
-        boolean open = "open".equals(o.optString("state"));
         num.setText("#" + n);
-        num.setTextSize(10f);
-        num.setTextColor(open ? Ui.col(a, R.color.accent) : Ui.textTertiary(a));
-        num.setTypeface(Typeface.MONOSPACE);
-        num.setPadding(0, 0, Ui.dp(a, 8), 0);
-        head.addView(num);
+        num.setTextSize(12f);
+        num.setIncludeFontPadding(false);
+        num.getPaint().setFakeBoldText(true);
+        num.setTextColor(0xFF7C5CFF);
+        GradientDrawable numBg = new GradientDrawable();
+        numBg.setShape(GradientDrawable.RECTANGLE);
+        numBg.setCornerRadius(Ui.dp(a, 6));
+        numBg.setColor(0xFFEFEAFF);
+        num.setBackground(numBg);
+        num.setPadding(Ui.dp(a, 7), Ui.dp(a, 2), Ui.dp(a, 7), Ui.dp(a, 2));
+        top.addView(num, new LinearLayout.LayoutParams(-2, -2));
 
-        TextView t = new TextView(a);
-        t.setText(o.optString("title", "（无标题）"));
-        t.setTextSize(12.5f);
-        t.setTextColor(Ui.textPrimary(a));
-        t.getPaint().setFakeBoldText(true);
-        t.setMaxLines(2);
-        t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        head.addView(t);
+        View spacer = new View(a);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
         TextView state = new TextView(a);
         state.setText(open ? "进行中" : "已关闭");
-        state.setTextSize(9f);
-        state.setPadding(Ui.dp(a, 7), Ui.dp(a, 3), Ui.dp(a, 7), Ui.dp(a, 3));
-        state.setTextColor(open ? Ui.col(a, R.color.accent) : Ui.textTertiary(a));
-        state.setBackground(Ui.chip(a, Ui.R_BTN));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
-        slp.leftMargin = Ui.dp(a, 6);
-        head.addView(state, slp);
+        state.setTextSize(11f);
+        state.setIncludeFontPadding(false);
+        state.getPaint().setFakeBoldText(true);
+        state.setTextColor(open ? 0xFF178A4C : 0xFF7D7691);
+        GradientDrawable stBg = new GradientDrawable();
+        stBg.setShape(GradientDrawable.RECTANGLE);
+        stBg.setCornerRadius(Ui.dp(a, 999));
+        stBg.setColor(open ? 0xFFE8F8EE : 0xFFF0EEF6);
+        state.setBackground(stBg);
+        state.setPadding(Ui.dp(a, 9), Ui.dp(a, 3), Ui.dp(a, 9), Ui.dp(a, 3));
+        top.addView(state, new LinearLayout.LayoutParams(-2, -2));
+
+        // 标题：整行独占（稿里不再和编号挤一行）
+        String titleText = o.optString("title", "");
+        boolean hasTitle = !TextUtils.isEmpty(titleText);
+        TextView t = new TextView(a);
+        t.setText(hasTitle ? titleText : "（这条话题没有标题）");
+        t.setTextSize(14.5f);
+        t.setTextColor(hasTitle ? 0xFF1B1630 : 0xFF8E87A3);
+        t.getPaint().setFakeBoldText(true);
+        t.setMaxLines(3);
+        t.setLineSpacing(Ui.dp(a, 2), 1.35f);
+        t.setPadding(0, Ui.dp(a, 6), 0, 0);
+        card.addView(t);
 
         String bodyText = o.optString("body", "").replace("\r", "").replace("\n", " ").trim();
         if (!bodyText.isEmpty()) {
             TextView preview = new TextView(a);
-            preview.setText(bodyText.length() > 96 ? bodyText.substring(0, 96) + "…" : bodyText);
-            preview.setTextSize(11f);
-            preview.setTextColor(Ui.textSecondary(a));
+            preview.setText(bodyText);
+            preview.setTextSize(12.5f);
+            preview.setTextColor(0xFF6C6580);
             preview.setMaxLines(2);
-            preview.setPadding(0, Ui.dp(a, 6), 0, 0);
+            preview.setEllipsize(TextUtils.TruncateAt.END);
+            preview.setLineSpacing(Ui.dp(a, 2), 1.45f);
+            preview.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 10));
             card.addView(preview);
         }
 
         LinearLayout foot = new LinearLayout(a);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        foot.setPadding(0, Ui.dp(a, 7), 0, 0);
-        card.addView(foot);
+        foot.setPadding(0, bodyText.isEmpty() ? Ui.dp(a, 10) : 0, 0, 0);
+        card.addView(foot, new LinearLayout.LayoutParams(-1, -2));
 
         TextView meta = new TextView(a);
         JSONObject u = o.optJSONObject("user");
         String login = u == null ? "" : u.optString("login");
-        meta.setText((login.isEmpty() ? "" : login + " · ")
-                + o.optInt("comments", 0) + " 条回复 · " + ago(parse(o.optString("updated_at"))));
-        meta.setTextSize(9.5f);
-        meta.setTextColor(Ui.textTertiary(a));
+        String who = login.isEmpty() ? "匿名" : login;
+        int replies = o.optInt("comments", 0);
+        meta.setText(who + " · " + replies + " 条回复 · " + ago(parse(o.optString("updated_at"))));
+        meta.setTextSize(12f);
+        meta.setTextColor(0xFF8E87A3);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
         meta.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         foot.addView(meta);
 
         TextView enter = new TextView(a);
         enter.setText("进入讨论 ›");
-        enter.setTextSize(10f);
-        enter.setTextColor(Ui.col(a, R.color.accent));
-        foot.addView(enter);
+        enter.setTextSize(12f);
+        enter.setIncludeFontPadding(false);
+        enter.getPaint().setFakeBoldText(true);
+        enter.setTextColor(0xFF7C5CFF);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
+        elp.leftMargin = Ui.dp(a, 8);
+        foot.addView(enter, elp);
         return card;
     }
 
     // ------------------------------------------------------------------ 发新贴
 
     private static void newThreadDialog(final Activity a, final String full, final Runnable done) {
-        final Dialog d = new Dialog(a);
+        final Dialog d = new SheetDialog(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(a, Ui.R_CARD));
+        box.setBackground(Ui.sheetBg(a, SheetKit.R));
         int p = Ui.dp(a, 18);
         box.setPadding(p, Ui.dp(a, 16), p, Ui.dp(a, 14));
 
@@ -780,10 +854,13 @@ public final class ForumSheet {
         final TextView letter = new TextView(box.getContext());
         String ch = TextUtils.isEmpty(name) ? "?" : name.substring(0, 1).toUpperCase(Locale.US);
         letter.setText(ch);
-        letter.setTextSize(12f);
+        letter.setTextSize(18f);
+        letter.setIncludeFontPadding(false);
+        letter.getPaint().setFakeBoldText(true);
         letter.setTextColor(Color.WHITE);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.bubble(box.getContext(), 999,
+        // 稿：44dp 头像位，14dp 圆角方块（不再用正圆）
+        letter.setBackground(Ui.bubble(box.getContext(), 14,
                 Theme.accentFrom(box.getContext()), Theme.accentTo(box.getContext())));
         box.addView(letter, new FrameLayout.LayoutParams(-1, -1));
         if (TextUtils.isEmpty(url)) return;
@@ -791,7 +868,7 @@ public final class ForumSheet {
         if (cached != null) {
             ImageView iv = new ImageView(box.getContext());
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setImageDrawable(RepoSheet.circle(act, cached));
+            iv.setImageDrawable(squareAvatar(act, cached));
             box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
             return;
         }
@@ -801,11 +878,22 @@ public final class ForumSheet {
                 if (bmp == null) return;
                 ImageView iv = new ImageView(box.getContext());
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setImageDrawable(RepoSheet.circle(act, bmp));
+                iv.setImageDrawable(squareAvatar(act, bmp));
                 box.removeAllViews();
                 box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
             }
         });
+    }
+
+    /** 头像按 14dp 圆角裁（稿里的 .avatar 是方角块，不是圆）。 */
+    private static android.graphics.drawable.Drawable squareAvatar(Activity act, Bitmap bmp) {
+        if (act == null || bmp == null) return null;
+        androidx.core.graphics.drawable.RoundedBitmapDrawable d =
+                androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
+                        act.getResources(), bmp);
+        d.setCornerRadius(Ui.dp(act, 14));
+        d.setAntiAlias(true);
+        return d;
     }
 
     private static String ownerOf(String full) {

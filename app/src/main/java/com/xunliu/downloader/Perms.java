@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
-import androidx.appcompat.app.AlertDialog;
 
 /**
  * 软件真正要用到的几项系统授权，一次说清楚并引导开启：
@@ -52,20 +51,18 @@ public final class Perms {
         final boolean needInstall = !canInstall(a);
         if (!needInstall) return;
         try {
-            new AlertDialog.Builder(a)
-                    .setTitle("还差一项授权")
-                    .setMessage("「安装未知应用」没开，下载完的安装包点了也没法装。\n\n"
+            // 2.30.369：统一玻璃确认小窗
+            MenuSheet.confirm(a, "还差一项授权",
+                    "「安装未知应用」没开，下载完的安装包点了也没法装。\n\n"
                             + "另外两项已经在用了：\n"
                             + "· 通知 —— 下载进度、关注资源发新版提醒\n"
-                            + "· 查询已安装应用 —— 判断本机装的是哪个版本，好显示「更新」还是「下载」")
-                    .setNegativeButton("稍后", null)
-                    .setPositiveButton("去开启", new android.content.DialogInterface.OnClickListener() {
+                            + "· 查询已安装应用 —— 判断本机装的是哪个版本，好显示「更新」还是「下载」",
+                    "去开启", new Runnable() {
                         @Override
-                        public void onClick(android.content.DialogInterface d, int w) {
+                        public void run() {
                             openInstallSetting(a);
                         }
-                    })
-                    .show();
+                    }, "稍后", null);
         } catch (Throwable ignored) {
         }
     }

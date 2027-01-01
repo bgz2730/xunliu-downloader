@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2027 元旦 · 羊年大吉</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #05061A;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+                 "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #stage {
+    position: fixed; inset: 0;
+    background: linear-gradient(180deg,
+      #05061A 0%,
+      #0A0E2E 45%,
+      #150A28 78%,
+      #1E0C33 100%);
+    overflow: hidden;
+  }
+
+  #fx {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+  }
+
+  #blessing {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+    /* 2.30.363：默认就可见 —— JS 万一没跑，祝福语也不能丢 */
+    opacity: 1;
+    will-change: opacity, transform;
+  }
+
+  .year {
+    font-size: clamp(72px, 17vw, 168px);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 0.06em;
+    color: #FFD86B;
+    text-shadow:
+      0 0 18px rgba(255, 200, 60, 0.85),
+      0 0 48px rgba(255, 170, 40, 0.55),
+      0 0 96px rgba(255, 140, 30, 0.35),
+      0 4px 0 rgba(120, 70, 0, 0.35);
+  }
+
+  .line {
+    width: clamp(90px, 22vw, 200px);
+    height: 1px;
+    margin: 18px 0 22px;
+    background: linear-gradient(90deg,
+      transparent,
+      rgba(255, 216, 107, 0.9),
+      transparent);
+  }
+
+  /* 方案 D：4+4 对仗，字号放大、字距加宽 */
+  .sub {
+    /* 2.30.365：文案换成整句，字距从 0.5em 收到 0.16em，免得撑到屏外去 */
+    font-size: clamp(19px, 4.6vw, 26px);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    padding-left: 0.16em;
+    color: #FFFFFF;
+    text-shadow:
+      0 0 18px rgba(255, 216, 107, 0.7),
+      0 0 40px rgba(255, 170, 60, 0.35);
+  }
+
+  .desc {
+    margin-top: 16px;
+    font-size: clamp(17px, 3.4vw, 22px);
+    font-weight: 700;
+    letter-spacing: 0.32em;
+    padding-left: 0.32em;
+    color: #FFD86B;
+    text-shadow:
+      0 0 14px rgba(255, 216, 107, 0.8),
+      0 0 34px rgba(255, 170, 60, 0.4);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="fx"></canvas>
+  <div id="blessing">
+    <div class="year">2027</div>
+    <div class="line"></div>
+    <div class="sub">祝大家 2027 年快乐</div>
+    <div class="desc">喜气羊羊</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('fx');
+  const ctx = canvas.getContext('2d');
+  const blessing = document.getElementById('blessing');
+
+  /* ========== 可调参数 ========== */
+  const CYCLE = 7.0;
+  const MAX_PARTICLES = 1200;
+  const TRAIL_FADE = 0.86;
+  const MAX_DPR = 2;
+
+  const LAUNCHES = [
+    { t: 0.25, x: 0.28, y: 0.30, hue: 45,  type: 'sphere' },
+    { t: 0.72, x: 0.68, y: 0.24, hue: 300, type: 'ring'   },
+    { t: 1.18, x: 0.50, y: 0.36, hue: 190, type: 'sphere' },
+    { t: 1.62, x: 0.18, y: 0.22, hue: 0,   type: 'willow' },
+    { t: 2.05, x: 0.82, y: 0.28, hue: 120, type: 'sphere' },
+    { t: 2.50, x: 0.38, y: 0.18, hue: 50,  type: 'dual'   },
+    { t: 2.95, x: 0.62, y: 0.34, hue: 265, type: 'ring'   },
+    { t: 3.45, x: 0.50, y: 0.26, hue: 210, type: 'sphere' }
+  ];
+
+  let W = 0, H = 0, DPR = 1;
+  let stars = [];
+  const rockets = [];
+  const particles = [];
+  const flashes = [];
+  let lastFrame = performance.now();
+  let startTime = performance.now();
+  let prevT = 0;
+  let launchIdx = 0;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const easeOut = x => 1 - Math.pow(1 - x, 3);
+  const easeIn  = x => x * x * x;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    W = stage.clientWidth;
+    H = stage.clientHeight;
+    canvas.width  = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    initStars();
+  }
+
+  function initStars() {
+    stars = [];
+    const count = Math.round((W * H) / 14000);
+    const n = Math.max(40, Math.min(110, count));
+    for (let i = 0; i < n; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.72,
+        r: rand(0.4, 1.4),
+        a: rand(0.25, 0.85),
+        tw: rand(0, Math.PI * 2),
+        sp: rand(0.6, 1.9)
+      });
+    }
+  }
+
+  function launch(L) {
+    const y0 = H + 20;
+    const y1 = H * L.y;
+    const dur = rand(0.75, 0.95);
+    rockets.push({
+      x: W * L.x,
+      y: y0,
+      vx: rand(-15, 15),
+      vy: -(y0 - y1) / dur,
+      targetY: y1,
+      hue: L.hue,
+      type: L.type,
+      wobble: rand(0, Math.PI * 2)
+    });
+  }
+
+  function updateAndDrawRockets(dt) {
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i];
+      r.wobble += dt * 8;
+      r.x += (r.vx + Math.sin(r.wobble) * 10) * dt;
+      r.y += r.vy * dt;
+
+      if (r.y <= r.targetY) {
+        explode(r.x, r.y, r.hue, r.type);
+        rockets.splice(i, 1);
+        continue;
+      }
+
+      const g = ctx.createLinearGradient(r.x, r.y, r.x, r.y + 30);
+      g.addColorStop(0.0, `hsla(${r.hue}, 100%, 85%, 0.95)`);
+      g.addColorStop(0.5, `hsla(${r.hue}, 100%, 65%, 0.40)`);
+      g.addColorStop(1.0, `hsla(${r.hue}, 100%, 60%, 0)`);
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(r.x, r.y);
+      ctx.lineTo(r.x, r.y + 30);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function mk(x, y, vx, vy, hue, gravity, decay, size) {
+    const h = ((hue % 360) + 360) % 360;
+    return {
+      x, y, vx, vy,
+      color: `hsl(${h.toFixed(0)}, ${rand(90, 100).toFixed(0)}%, ${rand(60, 78).toFixed(0)}%)`,
+      life: 1,
+      decay,
+      size,
+      gravity
+    };
+  }
+
+  function explode(x, y, hue, type) {
+    const room = MAX_PARTICLES - particles.length;
+    if (room <= 20) return;
+
+    flashes.push({ x, y, life: 1, max: rand(90, 150) });
+
+    if (type === 'ring') {
+      const n = Math.min(72, room);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const s = 185 * rand(0.94, 1.06);
+        particles.push(mk(
+          x, y, Math.cos(a) * s, Math.sin(a) * s,
+          hue + rand(-6, 6), 140, rand(0.50, 0.62), rand(1.8, 2.6)
+        ));
+      }
+    } else if (type === 'willow') {
+      const n = Math.min(96, room);
+      for (let i = 0; i < n; i++) {
+        const a = rand(0, Math.PI * 2);
+        const s = rand(45, 130);
+        particles.push(mk(
+          x, y, Math.cos(a) * s, Math.sin(a) * s,
+          hue + rand(-12, 12), 300, rand(0.28, 0.42), rand(1.6, 2.4)
+        ));
+      }
+    } else if (type === 'dual') {
+      const n1 = Math.min(44, room);
+      for (let i = 0; i < n1; i++) {
+        const a = rand(0, Math.PI * 2);
+        const s = rand(35, 80);
+        particles.push(mk(
+          x, y, Math.cos(a) * s, Math.sin(a) * s,
+          hue + 180, 180, rand(0.50, 0.70), rand(1.4, 2.0)
+        ));
+      }
+      const n2 = Math.min(78, room - n1);
+      for (let i = 0; i < n2; i++) {
+        const a = (i / n2) * Math.PI * 2 + rand(-0.05, 0.05);
+        const s = rand(130, 215);
+        particles.push(mk(
+          x, y, Math.cos(a) * s, Math.sin(a) * s,
+          hue, 170, rand(0.45, 0.60), rand(1.6, 2.4)
+        ));
+      }
+    } else {
+      const n = Math.min(88, room);
+      const base = rand(95, 175);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rand(-0.08, 0.08);
+        const s = base * rand(0.72, 1.18);
+        particles.push(mk(
+          x, y, Math.cos(a) * s, Math.sin(a) * s,
+          hue + rand(-10, 10), rand(150, 200), rand(0.42, 0.62), rand(1.5, 2.4)
+        ));
+      }
+    }
+  }
+
+  function updateAndDrawParticles(dt) {
+    const damp = Math.pow(0.985, dt * 60);
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vx *= damp;
+      p.vy = p.vy * damp + p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= p.decay * dt;
+
+      if (p.life <= 0 || p.y > H + 40) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      const a = p.life < 0 ? 0 : p.life;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (0.35 + a * 0.75), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateAndDrawFlashes(dt) {
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const f = flashes[i];
+      f.life -= dt * 4;
+      if (f.life <= 0) {
+        flashes.splice(i, 1);
+        continue;
+      }
+      const r = f.max * (1 - f.life * 0.6);
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      g.addColorStop(0.0, `rgba(255,255,255,${(f.life * 0.75).toFixed(3)})`);
+      g.addColorStop(0.4, `rgba(255,220,150,${(f.life * 0.35).toFixed(3)})`);
+      g.addColorStop(1.0, 'rgba(255,200,100,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawStars(now) {
+    ctx.globalCompositeOperation = 'source-over';
+    for (const s of stars) {
+      const tw = 0.5 + 0.5 * Math.sin(now / 1000 * s.sp + s.tw);
+      ctx.globalAlpha = s.a * (0.35 + 0.65 * tw);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* 2.30.363：只做入场，不再按轮次淡出。
+     原来用 %CYCLE 后的 t 去算，一轮 7 秒里文字只在 0.95~3.60 秒挂着，
+     开屏要停 5 秒以上等人点确认 —— 正好卡在文字已经消失的空档，看着就是「没有祝福语」。
+     现在改用整段 elapsed：入场之后一直挂在屏幕中间，烟花照样一轮一轮炸。 */
+  function updateText(e) {
+    let op = 1, ty = 0, sc = 1;
+    if (e < 0.35) {
+      op = 0;
+    } else if (e < 0.95) {
+      const p = easeOut((e - 0.35) / 0.6);
+      op = p;
+      ty = (1 - p) * 20;
+      sc = 0.94 + p * 0.06;
+    }
+    blessing.style.opacity = op.toFixed(3);
+    blessing.style.transform =
+      `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(4)})`;
+  }
+
+  function frame(now) {
+    const dt = Math.min((now - lastFrame) / 1000, 0.05);
+    lastFrame = now;
+
+    const elapsed = (now - startTime) / 1000;
+    const t = elapsed % CYCLE;
+
+    if (t < prevT) launchIdx = 0;
+
+    while (launchIdx < LAUNCHES.length && t >= LAUNCHES[launchIdx].t) {
+      launch(LAUNCHES[launchIdx]);
+      launchIdx++;
+    }
+    prevT = t;
+
+    ctx.globalCompositeOperation = 'destination-out';
+    const fade = 1 - Math.pow(TRAIL_FADE, dt * 60);
+    ctx.fillStyle = `rgba(0,0,0,${fade.toFixed(4)})`;
+    ctx.fillRect(0, 0, W, H);
+
+    drawStars(now);
+
+    ctx.globalCompositeOperation = 'lighter';
+    updateAndDrawFlashes(dt);
+    updateAndDrawRockets(dt);
+    updateAndDrawParticles(dt);
+
+    updateText(elapsed);
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  lastFrame = performance.now();
+  startTime = performance.now();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

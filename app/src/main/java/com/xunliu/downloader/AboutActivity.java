@@ -57,7 +57,7 @@ public class AboutActivity extends AppCompatActivity {
         // 卡片统一用轻玻璃（目标稿：#CCFFFFFF + 26dp 圆角 + 1dp 白色高光边）
         for (int id : new int[]{R.id.deviceCard, R.id.linksCard, R.id.updateCard}) {
             View v = findViewById(id);
-            if (v != null) v.setBackground(Ui.auroraCard(this, 26f));
+            if (v != null) v.setBackground(Ui.auroraCard(this, SheetKit.R));
         }
 
         checkBtn.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
@@ -304,7 +304,7 @@ public class AboutActivity extends AppCompatActivity {
     }
 
     private void askUpdateUrl() {
-        final Dialog d = new Dialog(this);
+        final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);

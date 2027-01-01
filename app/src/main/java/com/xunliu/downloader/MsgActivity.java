@@ -29,8 +29,7 @@ public class MsgActivity extends AppCompatActivity {
     private LinearLayout list;
     private View empty;
     private TextView summary;
-    private LinearLayout chipRow;
-    private HorizontalScrollView chipScroll;
+    private android.widget.GridLayout chipRow;
 
     /** 当前分类：空 = 全部。 */
     private String filter = "";
@@ -64,44 +63,53 @@ public class MsgActivity extends AppCompatActivity {
                 });
 
         list = findViewById(R.id.list);
-        // 目标稿：整个列表是一张玻璃卡，行与行之间靠留白和分割线，不再「一行一张卡」
-        list.setBackgroundResource(R.drawable.bg_glass_card);
-        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        // 2.30.220：照稿 —— 一行一张独立卡（18dp 圆角 + 淡紫描边），列表自己不再套一张大玻璃卡
+        list.setBackgroundColor(0x00000000);
         list.setClipToPadding(false);
         empty = findViewById(R.id.empty);
         summary = findViewById(R.id.summary);
         chipRow = findViewById(R.id.msgChips);
-        chipScroll = findViewById(R.id.msgChipScroll);
         findViewById(R.id.back).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Anim.back(MsgActivity.this);
             }
         });
-        findViewById(R.id.clear).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                MenuSheet.confirm(MsgActivity.this, "清空消息列表？",
-                        "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
-                        "清空", new Runnable() {
-                            @Override
-                            public void run() {
-                                Msgs.clear(MsgActivity.this);
-                                build();
-                                Tip.show(MsgActivity.this, "消息已清空");
-                            }
-                        }, "取消", null);
-            }
-        });
-        // 全部标已读：不想看但又要清掉红点的时候用
-        View allRead = findViewById(R.id.allRead);
-        if (allRead != null) {
-            allRead.setOnClickListener(new View.OnClickListener() {
+        // 2.30.220：页头两枚小字（已读 / 清空）收进「⋯ → 消息管理」弹层，动作与后果写在同一行
+        View more = findViewById(R.id.more);
+        if (more != null) {
+            more.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    Msgs.markAllRead(MsgActivity.this);
-                    build();
-                    Tip.show(MsgActivity.this, "已全部标为已读");
+                    List<Msgs.M> all = Msgs.of(MsgActivity.this, "");
+                    int unread = 0;
+                    for (Msgs.M mm : all) if (!mm.read) unread++;
+                    MsgAdminSheet.show(MsgActivity.this, unread, all.size(),
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    Msgs.markAllRead(MsgActivity.this);
+                                    lastSig = "";
+                                    build();
+                                    Tip.show(MsgActivity.this, "已全部标为已读");
+                                }
+                            },
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    MenuSheet.confirm(MsgActivity.this, "清空消息列表？",
+                                            "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
+                                            "清空", new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    Msgs.clear(MsgActivity.this);
+                                                    lastSig = "";
+                                                    build();
+                                                    Tip.show(MsgActivity.this, "消息已清空");
+                                                }
+                                            }, "取消", null);
+                                }
+                            });
                 }
             });
         }
@@ -215,19 +223,34 @@ public class MsgActivity extends AppCompatActivity {
     }
 
     private String lastSig = "";
+    /** 2.30.339：入场动画只在新一轮列表（进页 / 切分类 / 清空重画）播一次；轮询重建不再重播，免得列表往下掉一格。 */
+    private boolean animateIn = true;
+    /** 切分类时滚回顶部，不保留上一个分类的滚动位置。 */
+    private boolean resetScroll = false;
+    /** 一次最多画多少条，其余点「显示更多」再补 —— 200 条一次全建会顿一下。 */
+    private int pageSize = 60;
+    /** 筛选胶囊的计数签名：数字没变就不拆了重拼。 */
+    private String chipSig = "";
 
     private void build() {
         buildChips();
         List<Msgs.M> items = Msgs.of(this, filter);
         int[] c = Msgs.counts(this);
-        StringBuilder sig = new StringBuilder(filter).append('|').append(items.size());
-        for (int k = 0; k < Math.min(items.size(), 3); k++) {
-            sig.append(':').append(items.get(k).id).append(items.get(k).read ? "1" : "0");
+        // 2.30.339：签名把每一条的 id + 读没读都算进去。以前只盯前 3 条 ——
+        // 点开第 5 条（read 由 false 变 true），签名一点没变，列表不重建，「未读」还赖在那。
+        int h = 31;
+        for (Msgs.M m : items) {
+            h = 31 * h + (m.id == null ? 0 : m.id.hashCode()) + (m.read ? 7 : 3);
         }
-        String s = sig.toString();
+        String s = filter + "|" + items.size() + "|" + h + "|" + Math.min(pageSize, items.size());
         if (s.equals(lastSig) && list.getChildCount() > 0) return;
         lastSig = s;
-        int keep = scrollY();
+        int keep = resetScroll ? 0 : scrollY();
+        if (resetScroll) {
+            resetScroll = false;
+            View sv = scroller();
+            if (sv != null) sv.scrollTo(0, 0);
+        }
         list.removeAllViews();
         if (items.isEmpty()) {
             empty.setVisibility(View.VISIBLE);
@@ -239,19 +262,122 @@ public class MsgActivity extends AppCompatActivity {
         empty.setVisibility(View.GONE);
         int unread = 0;
         for (Msgs.M mm : items) if (!mm.read) unread++;
-        summary.setText(items.size() + " 条" + (unread > 0 ? " · 新 " + unread + " 条" : "")
-                + " · " + watchText() + " · 点开查看对应版本与更新内容");
+        // 稿的副行：48 条 · 5 条没看 · 每 6 小时自动检查
+        summary.setText(items.size() + " 条"
+                + (unread > 0 ? " · " + unread + " 条没看" : " · 都看过了")
+                + " · " + watchText());
 
+        // 分组头（稿 .group-bar）：左边一枚橙点 + 「要你动手 · N」，右边「全部标为已读 ›」
+        list.addView(groupBar(unread));
         SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
+        int show = Math.min(pageSize, items.size());
         int i = 0;
-        for (final Msgs.M m : items) {
-            View r = Msgs.AUTHOR.equals(m.kind) ? authorCard(m) : row(m, fmt);
-            if (i < 8) Anim.riseIn(r, 35L * i);
-            if (i > 0) list.addView(Ui.hairline(this));
+        for (int k = 0; k < show; k++) {
+            final Msgs.M m = items.get(k);
+            View r = Msgs.AUTHOR.equals(m.kind) ? authorCard(m)
+                    : Msgs.CHAT.equals(m.kind) ? chatCard(m, fmt) : row(m, fmt);
+            if (animateIn && i < 8) Anim.riseIn(r, 35L * i);
             list.addView(r);
             i++;
         }
+        if (show < items.size()) list.addView(moreRow(items.size() - show));
+        animateIn = false;
         restoreScroll(keep);
+    }
+
+    /** 长列表尾巴：剩下多少条、点一下再补一页。 */
+    private View moreRow(final int left) {
+        TextView t = new TextView(this);
+        t.setText("显示更多（还有 " + left + " 条）");
+        t.setTextSize(12f);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.getPaint().setFakeBoldText(true);
+        t.setTextColor(0xFF6C4DFF);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, 999));
+        g.setColor(Ui.isDark(this) ? 0xFF262B33 : 0xFFF3EFFF);
+        t.setBackground(g);
+        t.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(this, 2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        t.setLayoutParams(lp);
+        Anim.press(t, 0.98f);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pageSize += 60;
+                lastSig = "";
+                animateIn = false;
+                build();
+            }
+        });
+        return t;
+    }
+
+    /** 长按一条消息：问一句再删这一条，只删记录，不碰关注和已装。 */
+    private void askDelete(final Msgs.M m) {
+        MenuSheet.confirm(MsgActivity.this, "删除这条消息？",
+                "只删这一条记录，其它消息、关注列表、已装记录都不动。",
+                "删除", new Runnable() {
+                    @Override
+                    public void run() {
+                        Msgs.remove(MsgActivity.this, m.id);
+                        lastSig = "";
+                        animateIn = false;
+                        build();
+                        Tip.show(MsgActivity.this, "已删除这条消息");
+                    }
+                }, "取消", null);
+    }
+
+    /** 列表顶上的分组条：橙点 + 「要你动手 · N」，右侧一键全读。 */
+    private View groupBar(int unread) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 6));
+
+        View dot = new View(this);
+        android.graphics.drawable.GradientDrawable dg =
+                new android.graphics.drawable.GradientDrawable();
+        dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dg.setColor(0xFFFF7A59);
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 7), Ui.dp(this, 7));
+        dlp.rightMargin = Ui.dp(this, 6);
+        bar.addView(dot, dlp);
+
+        TextView title = new TextView(this);
+        title.setText("要你动手 · " + unread);
+        title.setTextSize(12f);
+        title.setIncludeFontPadding(false);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(0xFF6E6590);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView all = new TextView(this);
+        all.setText(unread > 0 ? "全部标为已读 ›" : "都读完了");
+        all.setTextSize(11.5f);
+        all.setIncludeFontPadding(false);
+        all.getPaint().setFakeBoldText(true);
+        all.setTextColor(unread > 0 ? 0xFF6C4DFF : 0xFFA39BB8);
+        all.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        bar.addView(all);
+        if (unread > 0) {
+            all.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Msgs.markAllRead(MsgActivity.this);
+                    lastSig = "";
+                    build();
+                    Tip.show(MsgActivity.this, "已全部标为已读");
+                }
+            });
+        }
+        return bar;
     }
 
     /** list 是 ScrollView 里的 LinearLayout，滚动量得问外层 ScrollView 要。 */
@@ -386,6 +512,10 @@ public class MsgActivity extends AppCompatActivity {
     }
 
     private void openAuthor(Msgs.M m) {
+        if (m == null || TextUtils.isEmpty(m.installed)) {
+            Tip.show(MsgActivity.this, "这条动态里没带作者名，打不开主页");
+            return;
+        }
         try {
             Intent i = new Intent(MsgActivity.this, AuthorActivity.class);
             i.putExtra(AuthorActivity.EXTRA_LOGIN, m.installed);
@@ -407,9 +537,16 @@ public class MsgActivity extends AppCompatActivity {
     /** 分类胶囊：全部 / 新版本 / 可更新 / 系统，带条数。 */
     private void buildChips() {
         if (chipRow == null) return;
+        int[] n0 = Msgs.counts(this);
+        String csig = n0[0] + "," + n0[1] + "," + n0[2] + "," + n0[3] + "," + n0[4] + "," + n0[5]
+                + "|" + filter;
+        // 2.30.339：每 8 秒轮询都会走到 build()，以前这里每次把 6 枚胶囊拆了重拼 ——
+        // 正在按的那枚被换掉，按下去的手感也断。数字没变、选中没变就直接跳过。
+        if (csig.equals(chipSig) && chipRow.getChildCount() > 0) return;
+        chipSig = csig;
         chipRow.removeAllViews();
         chips.clear();
-        int[] n = Msgs.counts(this);
+        int[] n = n0;
         addChip("", "全部", n[0]);
         addChip(Msgs.OLD, "可更新", n[1]);
         addChip(Msgs.NEW, "新版本", n[2]);
@@ -421,13 +558,28 @@ public class MsgActivity extends AppCompatActivity {
 
     private void addChip(final String kind, String name, int count) {
         final TextView chip = new TextView(this);
-        chip.setText(count > 0 ? name + " " + count : name);
+        android.text.SpannableString text = new android.text.SpannableString(
+                count > 0 ? name + " " + count : name);
+        if (count > 0) {
+            int from = name.length();
+            text.setSpan(new android.text.style.RelativeSizeSpan(0.88f), from, text.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        chip.setText(text);
         chip.setTextSize(12f);
         chip.setGravity(Gravity.CENTER);
-        chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 8);
+        chip.setSingleLine(true);
+        chip.setIncludeFontPadding(false);
+        chip.getPaint().setFakeBoldText(true);
+        chip.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+
+        android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
+        lp.width = 0;
+        lp.height = Ui.dp(this, 32);
+        lp.rightMargin = Ui.dp(this, 6);
+        lp.bottomMargin = Ui.dp(this, 6);
         chip.setLayoutParams(lp);
         chip.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -436,6 +588,10 @@ public class MsgActivity extends AppCompatActivity {
                 filter = kind;
                 styleChips();
                 Anim.bounce(chip);
+                lastSig = "";
+                animateIn = true;
+                resetScroll = true;
+                pageSize = 60;
                 build();
             }
         });
@@ -443,38 +599,48 @@ public class MsgActivity extends AppCompatActivity {
         chips.put(kind, chip);
     }
 
+    /** 未选：白底 1px 淡紫边；选中：紫渐变 + 白字（照稿 .filter-chip / .active）。 */
     private void styleChips() {
         for (java.util.Map.Entry<String, TextView> e : chips.entrySet()) {
             boolean on = e.getKey().equals(filter);
             TextView v = e.getValue();
-            v.setBackground(on
-                    ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.subtle(this, Ui.R_BTN));
-            v.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(this));
-            v.getPaint().setFakeBoldText(on);
+            if (on) {
+                v.setBackground(Ui.gradient(this, 999f, 0xFF7C5CFF, 0xFF9B7EFF));
+                v.setTextColor(0xFFFFFFFF);
+                Ui.elev(v, 3);
+            } else {
+                v.setBackground(getDrawable(R.drawable.bg_msg_chip));
+                v.setTextColor(0xFF5D5578);
+                Ui.elev(v, 0);
+            }
         }
     }
 
-    /** 交流行的头像：先铺字母色块，图下到再换圆头像。 */
-    private void fillRowAvatar(android.widget.FrameLayout box, String url, String name) {
+    /** 头像：先铺字母色块（颜色按消息类型），有真头像时换成 13dp 圆角图。 */
+    private void fillRowAvatar(android.widget.FrameLayout box, String url, String name,
+                               int from, int to, int letterColor, int strokeColor) {
         box.removeAllViews();
         TextView letter = new TextView(this);
-        String t = TextUtils.isEmpty(name) ? "G" : name.substring(0, 1).toUpperCase();
+        String t = TextUtils.isEmpty(name) ? "?" : name.substring(0, 1).toUpperCase();
         letter.setText(t);
-        letter.setTextSize(13f);
-        letter.setTextColor(0xFFFFFFFF);
+        letter.setTextSize(16f);
+        letter.setIncludeFontPadding(false);
+        letter.setTextColor(letterColor);
         letter.getPaint().setFakeBoldText(true);
         letter.setGravity(Gravity.CENTER);
-        letter.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFC6DBFF, 0xFF3B7BF6));
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, 12));
+        g.setOrientation(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM);
+        g.setColors(new int[]{from, to});
+        g.setStroke(Math.max(1, Ui.dp(this, 1)), strokeColor);
+        letter.setBackground(g);
         box.addView(letter, new android.widget.FrameLayout.LayoutParams(-1, -1));
         if (TextUtils.isEmpty(url)) return;
         android.graphics.Bitmap bmp = ImageLoader.cached(url);
         if (bmp != null) {
-            android.widget.ImageView iv = new android.widget.ImageView(this);
-            iv.setImageBitmap(bmp);
-            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            iv.setBackground(Ui.subtle(this, Ui.R_BTN));
-            box.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            putAvatar(box, bmp);
             return;
         }
         ImageLoader.load(url, new ImageLoader.Callback() {
@@ -484,187 +650,572 @@ public class MsgActivity extends AppCompatActivity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        android.widget.ImageView iv = new android.widget.ImageView(MsgActivity.this);
-                        iv.setImageBitmap(b);
-                        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                        box.removeAllViews();
-                        box.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                        // 2.30.339：列表已重建、这个格子早被换掉了，就别再往里塞
+                        if (!box.isAttachedToWindow()) return;
+                        putAvatar(box, b);
                     }
                 });
             }
         });
     }
 
-    private View row(final Msgs.M m, SimpleDateFormat fmt) {
+    private void putAvatar(android.widget.FrameLayout box, android.graphics.Bitmap bmp) {
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        androidx.core.graphics.drawable.RoundedBitmapDrawable d =
+                androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(
+                        getResources(), bmp);
+        d.setCornerRadius(Ui.dp(this, 12));
+        d.setAntiAlias(true);
+        iv.setImageDrawable(d);
+        box.removeAllViews();
+        box.addView(iv, new android.widget.FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** 头像配色：交流类按说话人轮 5 色（紫 / 蓝 / 绿 / 琥珀 / 粉），其它按消息类型。返回 {from,to,字色,描边}。 */
+    private int[] avatarTone(Msgs.M m) {
+        if (Msgs.CHAT.equals(m.kind)) {
+            String who = TextUtils.isEmpty(m.speaker) ? m.id : m.speaker;
+            // & 0x7fffffff：Math.abs(Integer.MIN_VALUE) 还是负数，取模会掉出 switch
+            int h = (who == null ? 0 : who.hashCode() & 0x7fffffff) % 4;
+            switch (h) {
+                case 1:
+                    return new int[]{0xFFE7F2FF, 0xFFD6E8FF, 0xFF256CD6, 0xFFD2E4FF};
+                case 2:
+                    return new int[]{0xFFE7F8EE, 0xFFD7F2E2, 0xFF16864A, 0xFFD2EFDF};
+                case 3:
+                    return new int[]{0xFFFFEBF3, 0xFFFFD9E8, 0xFFC83E7A, 0xFFFFD2E3};
+                default:
+                    return new int[]{0xFFEFEAFF, 0xFFE3DBFF, 0xFF6C4DFF, 0xFFE2D9FF};
+            }
+        }
+        if (Msgs.AUTHOR.equals(m.kind)) {
+            return new int[]{0xFFEFEAFF, 0xFFE3DBFF, 0xFF6C4DFF, 0xFFE2D9FF};
+        }
+        if (Msgs.BOT.equals(m.kind)) {
+            return new int[]{0xFFE7F8EE, 0xFFD7F2E2, 0xFF16864A, 0xFFD2EFDF};
+        }
+        if (Msgs.OLD.equals(m.kind)) {
+            return new int[]{0xFFFFF4E2, 0xFFFFE9C7, 0xFFB96B06, 0xFFFFE3BA};
+        }
+        return new int[]{0xFFEFEAFF, 0xFFE3DBFF, 0xFF6C4DFF, 0xFFE2D9FF};
+    }
+
+    /**
+     * 交流卡（稿 .card + .quote-block）：头像 + 用户名（作者挂徽标）+ 讨论区上下文，
+     * 中间一块左边带紫条的引用块，底部「去讨论区看 ›」+ 翻译 / 复制。
+     */
+    /** 从 GitHub 链接里取 issue / discussion / pull 的真号，取不到返回空串 —— 绝不编一个号。 */
+    private static String postNo(String link) {
+        if (TextUtils.isEmpty(link)) return "";
+        java.util.regex.Matcher mm = java.util.regex.Pattern
+                .compile("/(?:issues|discussions|pull)/(\\d+)").matcher(link);
+        if (mm.find()) return "#" + mm.group(1);
+        return "";
+    }
+
+    /** 把正文里形如 v2.3.0+12230019 的版本串包成等宽胶囊（照稿 .code-chip）。 */
+    private static CharSequence codeChip(String s) {
+        if (TextUtils.isEmpty(s)) return s;
+        android.text.SpannableString ss = new android.text.SpannableString(s);
+        java.util.regex.Matcher mm = java.util.regex.Pattern
+                .compile("v\\d+\\.\\d+(?:\\.\\d+)?(?:\\+[A-Za-z0-9]+)?").matcher(s);
+        int n = 0;
+        while (mm.find() && n < 3) {
+            int a = mm.start(), b = mm.end();
+            ss.setSpan(new android.text.style.TypefaceSpan("monospace"), a, b,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF5B45D6), a, b,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.BackgroundColorSpan(0xFFECE7FF), a, b,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.RelativeSizeSpan(0.92f), a, b,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            n++;
+        }
+        return ss;
+    }
+
+    private View chatCard(final Msgs.M m, SimpleDateFormat fmt) {
+        final String owner = ownerOf(m.full);
+        final String repo = shortName(m.full);
+        final String speaker = TextUtils.isEmpty(m.speaker) ? "GitHub 用户" : m.speaker;
+        final boolean isAuthor = !TextUtils.isEmpty(owner) && owner.equalsIgnoreCase(speaker);
+
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundColor(0x00000000);   // Aurora Clean：白卡 + 细边
-        int pad = Ui.dp(this, 11);
-        card.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = Ui.dp(this, 7);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        android.graphics.drawable.GradientDrawable cbg =
+                new android.graphics.drawable.GradientDrawable();
+        cbg.setColor(0xFFFFFFFF);
+        cbg.setCornerRadius(Ui.dp(this, 17));
+        cbg.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFFECE6FB);
+        card.setBackground(cbg);
+        card.setPadding(Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.bottomMargin = Ui.dp(this, 9);
+        card.setLayoutParams(clp);
+        card.setClickable(true);
+        Ui.elev(card, 1);
+
+        android.widget.FrameLayout ava = new android.widget.FrameLayout(this);
+        LinearLayout.LayoutParams alp =
+                new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38));
+        alp.rightMargin = Ui.dp(this, 10);
+        card.addView(ava, alp);
+        int[] tone = avatarTone(m);
+        fillRowAvatar(ava, m.avatar, speaker, tone[0], tone[1], tone[2], tone[3]);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(body);
+
+        // 顶行：用户名（+作者徽标）/ 讨论区上下文 · 右侧时间
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.TOP);
+        body.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout nameWrap = new LinearLayout(this);
+        nameWrap.setOrientation(LinearLayout.VERTICAL);
+        nameWrap.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(nameWrap);
+
+        LinearLayout userLine = new LinearLayout(this);
+        userLine.setOrientation(LinearLayout.HORIZONTAL);
+        userLine.setGravity(Gravity.CENTER_VERTICAL);
+        nameWrap.addView(userLine);
+
+        TextView uname = new TextView(this);
+        uname.setText(speaker);
+        uname.setTextSize(14.5f);
+        uname.setIncludeFontPadding(false);
+        uname.getPaint().setFakeBoldText(true);
+        uname.setSingleLine(true);
+        uname.setEllipsize(TextUtils.TruncateAt.END);
+        uname.setTextColor(0xFF1B1630);
+        uname.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        userLine.addView(uname);
+
+        if (isAuthor) {
+            TextView badge = new TextView(this);
+            badge.setText("作者");
+            badge.setTextSize(10f);
+            badge.setIncludeFontPadding(false);
+            badge.setSingleLine(true);
+            badge.getPaint().setFakeBoldText(true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setTextColor(0xFF6C4DFF);
+            badge.setBackground(Ui.chip(this, 999f));
+            badge.setPadding(Ui.dp(this, 6), Ui.dp(this, 1), Ui.dp(this, 6), Ui.dp(this, 1));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.leftMargin = Ui.dp(this, 6);
+            userLine.addView(badge, blp);
+        }
+
+        TextView ctx = new TextView(this);
+        // 2.30.225：照稿 —— 「在 #4642 交流 · 仓库名」，帖号紫加粗、仓库名保持灰。
+        // 帖号不编：从这条交流的 GitHub 链接里取真号，取不到就退回「在讨论区交流」。
+        final String repoText = TextUtils.isEmpty(repo) ? "资源" : repo;
+        final String no = postNo(m.link);
+        android.text.SpannableString cs = new android.text.SpannableString(
+                no.isEmpty() ? "在讨论区交流 · " + repoText : "在 " + no + " 交流 · " + repoText);
+        if (!no.isEmpty()) {
+            cs.setSpan(new android.text.style.ForegroundColorSpan(0xFF6C4DFF), 2, 2 + no.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            cs.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    2, 2 + no.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        ctx.setText(cs);
+        ctx.setTextSize(11.5f);
+        ctx.setSingleLine(true);
+        ctx.setEllipsize(TextUtils.TruncateAt.END);
+        ctx.setTextColor(0xFF817996);
+        ctx.setPadding(0, Ui.dp(this, 2), 0, 0);
+        nameWrap.addView(ctx);
+
+        TextView when = new TextView(this);
+        when.setText(m.time > 0 ? fmt.format(new Date(m.time)) : "");
+        when.setTextSize(10.5f);
+        when.setTypeface(android.graphics.Typeface.MONOSPACE);
+        when.setIncludeFontPadding(false);
+        when.setSingleLine(true);
+        when.setTextColor(0xFFA098B6);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
+        wlp.leftMargin = Ui.dp(this, 8);
+        top.addView(when, wlp);
+
+        // 引用块：左 3dp 紫条 + 浅紫底
+        LinearLayout quote = new LinearLayout(this);
+        quote.setOrientation(LinearLayout.HORIZONTAL);
+        android.graphics.drawable.GradientDrawable qbg =
+                new android.graphics.drawable.GradientDrawable();
+        qbg.setColor(0xFFF8F6FF);
+        qbg.setCornerRadius(Ui.dp(this, 10));
+        qbg.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFFECE6FC);
+        quote.setBackground(qbg);
+        quote.setClipToOutline(true);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
+        qlp.topMargin = Ui.dp(this, 8);
+        body.addView(quote, qlp);
+
+        View bar = new View(this);
+        android.graphics.drawable.GradientDrawable bgd =
+                new android.graphics.drawable.GradientDrawable();
+        bgd.setColor(0xFF8B6DFF);
+        bgd.setCornerRadii(new float[]{Ui.dp(this, 10), Ui.dp(this, 10), 0, 0, 0, 0,
+                Ui.dp(this, 10), Ui.dp(this, 10)});
+        bar.setBackground(bgd);
+        quote.addView(bar, new LinearLayout.LayoutParams(Ui.dp(this, 3), -1));
+
+        LinearLayout qbody = new LinearLayout(this);
+        qbody.setOrientation(LinearLayout.VERTICAL);
+        qbody.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        qbody.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        quote.addView(qbody);
+
+        final String raw = Html.plain(TextUtils.isEmpty(m.text) ? m.title : m.text);
+        final TextView[] quoteTv = new TextView[1];
+        java.util.List<String> qs = splitLines(raw);
+        if (qs.isEmpty()) qs.add("（这条交流没有正文，点开原帖看）");
+        if (qs.size() >= 2) {
+            TextView qt = new TextView(this);
+            qt.setText(qs.get(0));
+            qt.setTextSize(13f);
+            qt.getPaint().setFakeBoldText(true);
+            qt.setMaxLines(2);
+            qt.setEllipsize(TextUtils.TruncateAt.END);
+            qt.setTextColor(0xFF1B1630);
+            qt.setLineSpacing(Ui.dp(this, 2), 1.4f);
+            qbody.addView(qt);
+
+            TextView qm = new TextView(this);
+            quoteTv[0] = qm;
+            qm.setText(codeChip(qs.get(1)));
+            qm.setTextSize(12.5f);
+            qm.setMaxLines(2);
+            qm.setEllipsize(TextUtils.TruncateAt.END);
+            qm.setTextColor(0xFF2B2445);
+            qm.setLineSpacing(Ui.dp(this, 2), 1.45f);
+            qm.setPadding(0, Ui.dp(this, 3), 0, 0);
+            qbody.addView(qm);
+
+            if (qs.size() >= 3) {
+                TextView mute = new TextView(this);
+                mute.setText(qs.get(2));
+                mute.setTextSize(11.5f);
+                mute.setSingleLine(true);
+                mute.setEllipsize(TextUtils.TruncateAt.END);
+                mute.setTextColor(0xFF7E7694);
+                mute.setPadding(0, Ui.dp(this, 3), 0, 0);
+                qbody.addView(mute);
+            }
+        } else {
+            final TextView only = new TextView(this);
+            quoteTv[0] = only;
+            only.setText(codeChip(qs.get(0)));
+            only.setTextSize(12.5f);
+            only.setTextColor(0xFF2B2445);
+            only.setLineSpacing(Ui.dp(this, 2), 1.45f);
+            only.setMaxLines(3);
+            only.setEllipsize(TextUtils.TruncateAt.END);
+            qbody.addView(only);
+        }
+
+        // 底部：去讨论区看 › | 翻译 · 复制
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.topMargin = Ui.dp(this, 8);
+        body.addView(foot, flp);
+
+        TextView go = new TextView(this);
+        go.setText("查看原帖 ›");
+        go.setTextSize(12f);
+        go.getPaint().setFakeBoldText(true);
+        go.setTextColor(0xFF6C4DFF);
+        go.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    ForumSheet.open(MsgActivity.this, owner, m.full);
+                } catch (Throwable e) {
+                    Tip.show(MsgActivity.this, "打开讨论区出错，稍后再试");
+                }
+            }
+        });
+        foot.addView(go);
+
+        if (AutoTr.enabled(this)) {
+            foot.addView(miniBtn("翻译", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (quoteTv[0] == null) return;
+                    AutoTr.into(MsgActivity.this, quoteTv[0], raw);
+                    Tip.show(MsgActivity.this, "正在翻译这条交流…");
+                }
+            }), miniLp(true));
+        }
+        TextView copyBtn = miniBtn("复制", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                "xunliu-chat", Html.plain(TextUtils.isEmpty(m.text) ? m.title : m.text)));
+                        Tip.show(MsgActivity.this, "这条交流已复制");
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        foot.addView(copyBtn, miniLp(false));
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!m.read) {
+                    m.read = true;
+                    Msgs.markRead(MsgActivity.this, m.id);
+                }
+                try {
+                    ForumSheet.open(MsgActivity.this, owner, m.full);
+                } catch (Throwable e) {
+                    Tip.show(MsgActivity.this, "打开讨论区出错，稍后再试");
+                }
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                askDelete(m);
+                return true;
+            }
+        });
+        return card;
+    }
+
+    /** 交流卡底部的小胶囊按钮。 */
+    private TextView miniBtn(String text, View.OnClickListener l) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(11f);
+        t.setIncludeFontPadding(false);
+        t.setSingleLine(true);
+        t.getPaint().setFakeBoldText(true);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(0xFF655D82);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFFF4F2FA);
+        g.setCornerRadius(Ui.dp(this, 999));
+        g.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFFE5DFF7);
+        t.setBackground(g);
+        t.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private LinearLayout.LayoutParams miniLp(boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = Ui.dp(this, first ? 0 : 6);
+        return lp;
+    }
+
+    private View row(final Msgs.M m, SimpleDateFormat fmt) {
+        // 稿 .msg-card：白底 18dp 圆角 + 1px 淡紫边 + 13dp 内边距，左 40dp 方角头像
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        android.graphics.drawable.GradientDrawable cardBg =
+                new android.graphics.drawable.GradientDrawable();
+        cardBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cardBg.setCornerRadius(Ui.dp(this, 17));
+        cardBg.setColor(0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Ui.dp(this, 1)), 0xFFECE6FB);
+        card.setBackground(cardBg);
+        card.setPadding(Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.bottomMargin = Ui.dp(this, 9);
         card.setLayoutParams(clp);
         card.setClickable(true);
         Anim.press(card, 0.985f);
+        Ui.elev(card, 1);
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        final boolean isChat = Msgs.CHAT.equals(m.kind);
+        final boolean isAuthor = Msgs.AUTHOR.equals(m.kind);
+        final boolean isBot = Msgs.BOT.equals(m.kind);
+        final String owner = ownerOf(m.full);
+        final String repoName = shortName(m.full);
+        final String shown = TextUtils.isEmpty(repoName) ? Html.plain(m.title) : repoName;
 
-        if (Msgs.CHAT.equals(m.kind)) {
-            android.widget.FrameLayout ava = new android.widget.FrameLayout(this);
-            int sz = Ui.dp(this, 30);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(sz, sz);
-            alp.rightMargin = Ui.dp(this, 8);
-            head.addView(ava, alp);
-            fillRowAvatar(ava, m.avatar, m.speaker);
-        }
+        // 左：40dp 13dp 圆角头像（交流类走真实头像，其余按类型上色 + 首字母）
+        android.widget.FrameLayout ava = new android.widget.FrameLayout(this);
+        LinearLayout.LayoutParams alp =
+                new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38));
+        alp.rightMargin = Ui.dp(this, 10);
+        card.addView(ava, alp);
+        int[] tone = avatarTone(m);
+        fillRowAvatar(ava, isChat ? m.avatar : "", isChat ? m.speaker : shown,
+                tone[0], tone[1], tone[2], tone[3]);
 
-        TextView dot = new TextView(this);
-        dot.setText("●");
-        dot.setTextSize(8f);
-        dot.setTextColor(!m.read ? Ui.col(this, R.color.accent) : Ui.textHint(this));
-        dot.setPadding(0, 0, Ui.dp(this, 7), 0);
-        head.addView(dot);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(body);
 
-        TextView title = new TextView(this);
-        String sender = TextUtils.isEmpty(m.speaker) ? "GitHub 用户" : m.speaker;
-        if (m.full != null && m.speaker != null && m.full.toLowerCase().startsWith(
-                m.speaker.toLowerCase() + "/")) sender = m.speaker + " · 作者";
-        title.setText(Html.plain(Msgs.CHAT.equals(m.kind)
-                ? sender + " · " + m.title : m.title));
-        title.setTextSize(13f);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setTextColor(Ui.textPrimary(this));
-        title.getPaint().setFakeBoldText(true);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(title);
+        // 顶行：左「仓库名 + 作者/发布时间」，右列「状态胶囊 + 收到时间」
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.TOP);
+        body.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        if (m.isOld()) {
-            TextView star = new TextView(this);
-            star.setText("重点关注");
-            star.setTextSize(9f);
-            star.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-            star.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFFF7A6B, 0xFFE8443A));
-            star.setTextColor(0xFFFFFFFF);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            slp.leftMargin = Ui.dp(this, 6);
-            head.addView(star, slp);
-        }
+        LinearLayout nameWrap = new LinearLayout(this);
+        nameWrap.setOrientation(LinearLayout.VERTICAL);
+        nameWrap.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(nameWrap);
 
-        // 类型徽章：新版本（蓝）/ 可更新（橙）/ 系统（灰）
-        TextView badge = new TextView(this);
-        badge.setText(m.kindName());
-        badge.setTextSize(9.5f);
-        badge.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
-        int from, to;
-        if (m.isOld()) {
-            from = 0xFFFFC978;
-            to = 0xFFF08A2C;
-        } else if (Msgs.AUTHOR.equals(m.kind)) {
-            from = 0xFFB79BFF;
-            to = 0xFF7B5CE5;
-        } else if (Msgs.BOT.equals(m.kind)) {
-            from = 0xFF8CEBA1;
-            to = 0xFF35B36A;
-        } else if (m.isSystem()) {
-            from = 0xFFB6C4DA;
-            to = 0xFF8B9AAF;
+        TextView name = new TextView(this);
+        name.setText(shown);
+        name.setTextSize(15.5f);
+        name.setIncludeFontPadding(false);
+        name.setTextColor(0xFF1B1630);
+        name.setLetterSpacing(-0.01f);
+        name.getPaint().setFakeBoldText(true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        nameWrap.addView(name);
+
+        TextView who = new TextView(this);
+        String authorLine;
+        if (isChat) {
+            String sp = TextUtils.isEmpty(m.speaker) ? "GitHub 用户" : m.speaker;
+            authorLine = sp + " 在 " + (TextUtils.isEmpty(repoName) ? "仓库" : repoName) + " 发言"
+                    + (m.time > 0 ? " · " + fmt.format(new Date(m.time)) : "");
+        } else if (isAuthor) {
+            authorLine = "作者 " + (TextUtils.isEmpty(m.installed) ? owner : m.installed)
+                    + (m.time > 0 ? " · " + fmt.format(new Date(m.time)) + " 发布" : "");
+        } else if (isBot) {
+            authorLine = "机器人为你汇总" + (m.time > 0 ? " · " + fmt.format(new Date(m.time)) : "");
         } else {
-            from = 0xFF5B93F8;
-            to = 0xFF3B7BF6;
+            authorLine = "作者 " + (TextUtils.isEmpty(owner) ? "未知" : owner)
+                    + (m.time > 0 ? " · " + fmt.format(new Date(m.time)) + " 发布" : "");
         }
-        badge.setBackground(Ui.gradient(this, Ui.R_BTN, from, to));
-        badge.setTextColor(0xFFFFFFFF);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.leftMargin = Ui.dp(this, 6);
-        head.addView(badge, blp);
+        who.setText(authorLine);
+        who.setTextSize(11.5f);
+        who.setTextColor(0xFF857D9B);
+        who.setSingleLine(true);
+        who.setEllipsize(TextUtils.TruncateAt.END);
+        who.setPadding(0, Ui.dp(this, 2), 0, 0);
+        nameWrap.addView(who);
 
-        final TextView fresh = new TextView(this);
-        fresh.setText("新消息");
-        fresh.setTextSize(9f);
-        fresh.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2));
-        fresh.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF8CEBA1, 0xFF35B36A));
-        fresh.setTextColor(0xFFFFFFFF);
-        fresh.setVisibility(m.read ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        flp.leftMargin = Ui.dp(this, 6);
-        head.addView(fresh, flp);
-        card.addView(head);
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.leftMargin = Ui.dp(this, 8);
+        top.addView(right, rlp);
 
-        LinearLayout meta = new LinearLayout(this);
-        meta.setOrientation(LinearLayout.HORIZONTAL);
-        meta.setGravity(Gravity.CENTER_VERTICAL);
-        meta.setPadding(0, Ui.dp(this, 4), 0, 0);
+        TextView pill = new TextView(this);
+        pill.setText(m.kindName());
+        pill.setTextSize(10.5f);
+        pill.setIncludeFontPadding(false);
+        pill.setSingleLine(true);
+        pill.getPaint().setFakeBoldText(true);
+        boolean green = isBot || Msgs.CHAT.equals(m.kind) || Msgs.NEW.equals(m.kind);
+        android.graphics.drawable.GradientDrawable pbg =
+                new android.graphics.drawable.GradientDrawable();
+        pbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        pbg.setCornerRadius(Ui.dp(this, 999));
+        pbg.setColor(green ? 0xFFE8F7EE : 0xFFEFEAFF);
+        pbg.setStroke(Math.max(1, Ui.dp(this, 1)), green ? 0xFFCFF0DC : 0xFFDDD3FF);
+        pill.setBackground(pbg);
+        pill.setTextColor(green ? 0xFF16864A : 0xFF6C4DFF);
+        pill.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
+        right.addView(pill);
 
-        TextView body = new TextView(this);
-        body.setText(Html.plain(m.text));
-        body.setTextSize(11f);
-        body.setMaxLines(3);                     // 一条消息最多三行，剩下的点开看
-        body.setEllipsize(TextUtils.TruncateAt.END);
-        body.setTextColor(Ui.textSecondary(this));
-        body.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        meta.addView(body);
+        if (!m.read) {
+            TextView unreadTag = new TextView(this);
+            unreadTag.setText("未读");
+            unreadTag.setTextSize(10.5f);
+            unreadTag.setIncludeFontPadding(false);
+            unreadTag.getPaint().setFakeBoldText(true);
+            unreadTag.setTextColor(0xFFA39BB8);
+            unreadTag.setPadding(0, Ui.dp(this, 4), 0, 0);
+            right.addView(unreadTag);
+        } else if (m.time > 0) {
+            TextView when = new TextView(this);
+            when.setText(fmt.format(new Date(m.time)));
+            when.setTextSize(10.5f);
+            when.setTypeface(android.graphics.Typeface.MONOSPACE);
+            when.setIncludeFontPadding(false);
+            when.setTextColor(0xFFA098B6);
+            when.setPadding(0, Ui.dp(this, 3), 0, 0);
+            right.addView(when);
+        }
 
-        TextView time = new TextView(this);
-        time.setText(m.time > 0 ? fmt.format(new Date(m.time)) : "");
-        time.setTextSize(9.5f);
-        time.setTextColor(Ui.textHint(this));
-        meta.addView(time);
-        card.addView(meta);
-
-        // 更新内容介绍：作者这次写了什么（Markdown 抽成纯文本的摘要）
-        final TextView[] noteRef = new TextView[1];
-        final TextView[] foldRef = new TextView[1];
-        if (!TextUtils.isEmpty(m.note)) {
-            TextView note = new TextView(this);
-            note.setText(Html.plain(m.note));
-            note.setTextSize(10.5f);
-            note.setTextColor(Ui.textTertiary(this));
-            note.setLineSpacing(Ui.dp(this, 3), 1f);
-            note.setMaxLines(3);
-            note.setEllipsize(TextUtils.TruncateAt.END);
-            note.setPadding(Ui.dp(this, 9), Ui.dp(this, 7), Ui.dp(this, 9), Ui.dp(this, 7));
-            note.setBackground(Ui.subtle(this, Ui.R_BTN));
-            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            nlp.topMargin = Ui.dp(this, 8);
-            card.addView(note, nlp);
-            noteRef[0] = note;
-            if (Msgs.BOT.equals(m.kind)) {
-                TextView fold = new TextView(this);
-                fold.setText("展开全文 ▾");
-                fold.setTextSize(10f);
-                fold.setTextColor(Ui.col(this, R.color.accent));
-                fold.setPadding(0, Ui.dp(this, 5), 0, 0);
-                fold.getPaint().setFakeBoldText(true);
-                card.addView(fold);
-                foldRef[0] = fold;
+        // 版本行：本机 vX → 最新 vY（稿 .version-row）。作者动态/播报类没有本机版本，不出这一行。
+        String inst = isAuthor || isBot || isChat ? "" : Ver.pretty(m.installed);
+        String latest = Ver.pretty(m.ver);
+        if (!TextUtils.isEmpty(inst) || !TextUtils.isEmpty(latest)) {
+            LinearLayout verRow = new LinearLayout(this);
+            verRow.setOrientation(LinearLayout.HORIZONTAL);
+            verRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
+            vlp.topMargin = Ui.dp(this, 8);
+            body.addView(verRow, vlp);
+            if (!TextUtils.isEmpty(inst)) {
+                verRow.addView(tinyChip(inst, 0xFF7C7494, 0xFFF4F2FA, 6));
+                TextView arrow = new TextView(this);
+                arrow.setText("→");
+                arrow.setTextSize(11f);
+                arrow.setIncludeFontPadding(false);
+                arrow.setTextColor(0xFFB0A8C6);
+                arrow.setPadding(Ui.dp(this, 5), 0, Ui.dp(this, 5), 0);
+                verRow.addView(arrow);
+            }
+            if (!TextUtils.isEmpty(latest)) {
+                verRow.addView(tinyChip(latest, 0xFF6C4DFF, 0xFFEFEAFF, 6));
             }
         }
 
-        final boolean[] open = {false};
-        final View.OnClickListener foldToggle = new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                open[0] = !open[0];
-                if (noteRef[0] != null) {
-                    noteRef[0].setMaxLines(open[0] ? 300 : 3);
-                    noteRef[0].setEllipsize(open[0] ? null : TextUtils.TruncateAt.END);
-                }
-                if (foldRef[0] != null) foldRef[0].setText(open[0] ? "收起 ▴" : "展开全文 ▾");
+        // 更新内容：两行带小圆点（稿 .changelog）
+        String raw = TextUtils.isEmpty(m.note) ? Html.plain(m.text) : Html.plain(m.note);
+        java.util.List<String> lines = splitLines(raw);
+        if (!lines.isEmpty()) {
+            LinearLayout logs = new LinearLayout(this);
+            logs.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+            llp.topMargin = Ui.dp(this, 7);
+            body.addView(logs, llp);
+            for (int k = 0; k < Math.min(lines.size(), 2); k++) {
+                LinearLayout line = new LinearLayout(this);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                View dotView = new View(this);
+                android.graphics.drawable.GradientDrawable dg =
+                        new android.graphics.drawable.GradientDrawable();
+                dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dg.setColor(0xFFA79EC2);
+                dotView.setBackground(dg);
+                LinearLayout.LayoutParams dlp =
+                        new LinearLayout.LayoutParams(Ui.dp(this, 4), Ui.dp(this, 4));
+                dlp.rightMargin = Ui.dp(this, 5);
+                line.addView(dotView, dlp);
+                TextView lt = new TextView(this);
+                lt.setText(lines.get(k));
+                lt.setTextSize(11.5f);
+                lt.setLineSpacing(Ui.dp(this, 1), 1.38f);
+                lt.setSingleLine(true);
+                lt.setEllipsize(TextUtils.TruncateAt.END);
+                lt.setTextColor(0xFF68607E);
+                line.addView(lt, new LinearLayout.LayoutParams(0, -2, 1f));
+                logs.addView(line);
             }
-        };
-        if (foldRef[0] != null) foldRef[0].setOnClickListener(foldToggle);
+        }
 
         card.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -673,14 +1224,13 @@ public class MsgActivity extends AppCompatActivity {
                     if (!m.read) {
                         m.read = true;
                         Msgs.markRead(MsgActivity.this, m.id);
-                        fresh.setVisibility(View.GONE);
-                        dot.setTextColor(Ui.textHint(MsgActivity.this));
                     }
-                    if (Msgs.BOT.equals(m.kind)) {
-                        foldToggle.onClick(v);   // 播报类不跳页，点一下就是展开/收起
-                        return;
+                    if (isBot) {
+                        lastSig = "";
+                        build();
+                        return;   // 播报类不跳页，点一下就是看全文（列表里已展开两行）
                     }
-                    if (Msgs.AUTHOR.equals(m.kind)) {
+                    if (isAuthor) {
                         Intent i = new Intent(MsgActivity.this, AuthorActivity.class);
                         i.putExtra(AuthorActivity.EXTRA_LOGIN, m.installed);
                         i.putExtra(AuthorActivity.EXTRA_REPO, m.full);
@@ -698,6 +1248,62 @@ public class MsgActivity extends AppCompatActivity {
                 }
             }
         });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                askDelete(m);
+                return true;
+            }
+        });
         return card;
+    }
+
+    /** 版本行的小胶囊。 */
+    private TextView tinyChip(String text, int color, int bg, int radiusDp) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(11.5f);
+        t.setIncludeFontPadding(false);
+        t.setSingleLine(true);
+        t.getPaint().setFakeBoldText(true);
+        t.setTextColor(color);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, radiusDp));
+        g.setColor(bg);
+        t.setBackground(g);
+        t.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
+        return t;
+    }
+
+    /** 把更新说明拆成一行行的短句（AUTO：按换行 / 句号 / 分号切，去掉 markdown 标记）。 */
+    private static java.util.List<String> splitLines(String raw) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (TextUtils.isEmpty(raw)) return out;
+        String t = raw.replace("\r", "\n");
+        String[] blocks = t.split("\n");
+        for (String b : blocks) {
+            String line = b.trim();
+            if (line.isEmpty()) continue;
+            line = line.replaceAll("^[#>*\\-•\\s]+", "").trim();
+            if (line.isEmpty()) continue;
+            if (line.length() > 46) line = line.substring(0, 46) + "…";
+            out.add(line);
+            if (out.size() >= 4) break;
+        }
+        return out;
+    }
+
+    private static String shortName(String full) {
+        if (TextUtils.isEmpty(full)) return "";
+        int i = full.indexOf('/');
+        return i >= 0 && i + 1 < full.length() ? full.substring(i + 1) : full;
+    }
+
+    private static String ownerOf(String full) {
+        if (TextUtils.isEmpty(full)) return "";
+        int i = full.indexOf('/');
+        return i > 0 ? full.substring(0, i) : full;
     }
 }

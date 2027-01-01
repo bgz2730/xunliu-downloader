@@ -70,6 +70,7 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
 
         content = findViewById(R.id.content);
         scroll = findViewById(R.id.scroll);
+        hookScrollGlass();   // 2.30.163：滚动时暂停背景极光
         repoList = findViewById(R.id.repoList);
         searchInput = findViewById(R.id.searchInput);
         label = findViewById(R.id.label);
@@ -149,6 +150,27 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         });
     }
 
+    /** 2.30.163：滚动时暂停背景极光动画（同首页那套）。 */
+    private void hookScrollGlass() {
+        if (scroll == null) return;
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                if (y == oy) return;
+                Backdrop.setScrolling(true);
+                scroll.removeCallbacks(glassResume);
+                scroll.postDelayed(glassResume, 140);
+            }
+        });
+    }
+
+    private final Runnable glassResume = new Runnable() {
+        @Override
+        public void run() {
+            Backdrop.setScrolling(false);
+        }
+    };
+
     private void applyInsets() {
         View rootView = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(rootView, new OnApplyWindowInsetsListener() {
@@ -176,7 +198,15 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         label.setText("玩机资源");
         clearSearch.setVisibility(View.GONE);
         hint.setText("root / LSPosed 共 " + items.size() + " 个项目 · 点开看版本更新摘要，站内直接下");
-        scroll.smoothScrollTo(0, 0);
+        // 2.30.150：这条在 onCreate 里被调用，此时列表还没 measure 完，
+        // smoothScrollTo 会起一个 OverScroller 动画，和转场首帧抢同一个 draw 周期（draw 22ms）。
+        // 改成下一帧瞬时归位：转场那帧只做窗口动画，滚动不掺进来。
+        scroll.post(new Runnable() {
+            @Override
+            public void run() {
+                scroll.scrollTo(0, 0);
+            }
+        });
     }
 
     /** 玩机专区：root / KernelSU / LSPosed 相关的真实仓库（版本和文件名实时取 Release）。 */
@@ -204,28 +234,61 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         }
         hideKeyboard();
         hint.setText("正在搜索 “" + q + "” …");
+        runSearch(q, android.os.SystemClock.uptimeMillis(), 0);
+    }
+
+    /**
+     * 搜索 + **静默重试窗口**（2.30.163）。
+     *
+     * <p>以前网络抖一下就把红字糊到用户脸上（「搜索失败：… 再点一次」），用户的第一反应是
+     * 「这软件不行」而不是「网不行」。GitApps 1.8 的做法是
+     * `wait until it is full before displaying the loading failure` —— 失败不立刻报，
+     * 在窗口内自己再试，等窗口跑满才承认失败。
+     *
+     * <p>窗口 2.5 秒 / 最多 3 次，每次间隔 700ms（够一次 DNS + 握手，又不至于让用户觉得卡住）。
+     * 窗口内的界面文案保持「正在搜索」，不是「失败」。
+     *
+     * <p>窗口跑满仍然失败时**不动列表**：旧结果留在屏幕上，比清空成一片白好得多。
+     */
+    private void runSearch(final String q, final long t0, final int attempt) {
         GithubClient.search(q, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
-                if (error != null) {
-                    hint.setText("搜索失败：" + error + "\n再点一次「搜索」可重试");
+                if (isFinishing() || isDestroyed()) return;
+                if (error == null) {
+                    applySearchResult(q, data);
                     return;
                 }
-                items.clear();
-                items.addAll(data);
-                adapter.notifyDataSetChanged();
-                label.setText("搜索结果");
-                label.setBackground(Ui.chip(BotActivity.class == null ? StoreActivity.this : StoreActivity.this, Ui.R_BTN));
-                clearSearch.setVisibility(View.VISIBLE);
-                if (data.isEmpty()) {
-                    hint.setText("没搜到 “" + q + "”，换个关键词试试");
-                } else {
-                    hint.setText("“" + q + "” 共 " + data.size()
-                            + " 个结果 · 点开有版本摘要，可直接下");
+                long elapsed = android.os.SystemClock.uptimeMillis() - t0;
+                if (attempt < 2 && elapsed < 2500) {
+                    hint.setText("正在搜索 “" + q + "” …");
+                    scroll.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            runSearch(q, t0, attempt + 1);
+                        }
+                    }, 700);
+                    return;
                 }
-                scroll.smoothScrollTo(0, 0);
+                hint.setText("搜索失败：" + error + "\n再点一次「搜索」可重试");
             }
         });
+    }
+
+    private void applySearchResult(String q, List<Repo> data) {
+        items.clear();
+        if (data != null) items.addAll(data);
+        adapter.notifyDataSetChanged();
+        label.setText("搜索结果");
+        label.setBackground(Ui.chip(StoreActivity.this, Ui.R_BTN));
+        clearSearch.setVisibility(View.VISIBLE);
+        if (items.isEmpty()) {
+            hint.setText("没搜到 “" + q + "”，换个关键词试试");
+        } else {
+            hint.setText("“" + q + "” 共 " + items.size()
+                    + " 个结果 · 点开有版本摘要，可直接下");
+        }
+        scroll.smoothScrollTo(0, 0);
     }
 
     // ------------------------------------------------------------ 下载

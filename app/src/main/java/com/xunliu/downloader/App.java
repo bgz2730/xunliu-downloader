@@ -30,6 +30,9 @@ import com.xunliu.downloader.log.Track;
  */
 public class App extends Application {
 
+    /** 全局 Context：取源链要查本机音频库（酷狗下载目录里的歌），这些地方拿不到 Activity。 */
+    public static Context CTX;
+
     private static int started = 0;
     private static boolean foreground = false;
     private static java.lang.ref.WeakReference<Activity> current =
@@ -100,9 +103,29 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        CTX = this;
+        // 2.30.145：第一件事先把 SharedPreferences 体检一遍 —— 换机/恢复备份后类型错位会
+        // 崩在启动路径上（表现出来就是「打开就闪退」），坏文件备份后重建，功能回默认但能开。
+        try {
+            Prefs.sanitize(this);
+        } catch (Throwable ignored) {
+        }
+        // 2.30.379：酷狗个人账号 Cookie 读进内存（没填就是空，公开搜索照旧）
+        try {
+            KgNet.init();
+            Kugou.load(this);
+            Netease.load(this);
+            Netease.refreshPool(this);
+        } catch (Throwable ignored) {
+        }
         // 缓存自动治理（2.28.0）：后台线程、20 小时最多一次，不占启动关键路径
         try {
             CacheCleaner.maybeRun(this);
+        } catch (Throwable ignored) {
+        }
+        // 2.30.162：把后台更新检查排上（幂等）。以前只在关注页可见时查，App 不在前台永远不知道有新版。
+        try {
+            UpdateJob.schedule(this);
         } catch (Throwable ignored) {
         }
         APP_ONCREATE_START = android.os.SystemClock.uptimeMillis();   // 启动分解：App 段从这里起算
@@ -117,6 +140,14 @@ public class App extends Application {
             // 崩溃捕获：装 handler 的同一步里先检查「上次是不是异常结束」（native crash / 被杀），
             // 记一条 crash.prev，然后再装本次的 handler。
             CrashLog.install(this);
+            // 2.30.419：跑过 20 秒没崩，说明这次是真起来了 —— 把「连崩计数」清零，
+            // 免得偶发一次崩溃叠加历史次数误判成「坏机」
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    com.xunliu.downloader.log.CrashLog.streakReset();
+                }
+            }, 20000L);
             // 环境快照：版本 / 机型 / 系统 / 网络 / 存储 / 内存 / 省电 / 权限，只记一次
             Track.envSnapshot(this);
             // 内存压力：系统在被杀之前会回调 onTrimMemory / onLowMemory，这里是最后的说话机会
@@ -181,7 +212,6 @@ public class App extends Application {
             public void onActivityResumed(Activity a) {
                 foreground = true;
                 current = new java.lang.ref.WeakReference<>(a);
-                IslandCenter.onResume(a);
                 String name = a.getClass().getSimpleName();
                 Logx.page(name);
                 long costMs = -1;
@@ -217,6 +247,11 @@ public class App extends Application {
                     FloatHub.attach(a);
                 } catch (Throwable ignored) {
                 }
+                // 2.30.384：播放条常驻 —— 进哪个页面就贴到哪个页面，播放不随页面走
+                try {
+                    MediaBar.onResumed(a);
+                } catch (Throwable ignored) {
+                }
                 PAGE_NOW = name;
                 PAGE_NOW_AT = android.os.SystemClock.uptimeMillis();
             }
@@ -226,12 +261,14 @@ public class App extends Application {
                 PAGE_T0.put(a.getClass().getSimpleName(), System.currentTimeMillis());
                 // 记下「这个页面是几点新建的」，onResume 时 ResumeTrace 用它算 cold_ms（冷启动更慢要能区分）
                 ResumeTrace.created(a.getClass().getSimpleName());
-                IslandCenter.onCreate(a);
             }
 
             @Override
             public void onActivityPaused(Activity a) {
-                IslandCenter.onPause(a);
+                try {
+                    MediaBar.onPaused(a);   // 只摘视图，音乐继续放
+                } catch (Throwable ignored) {
+                }
                 // page.exit（INFO）：离开了哪个页面、这次停留了多少毫秒
                 if (!PAGE_NOW.isEmpty()) {
                     long stay = android.os.SystemClock.uptimeMillis() - PAGE_NOW_AT;
@@ -262,7 +299,27 @@ public class App extends Application {
 
             @Override
             public void onActivityDestroyed(Activity a) {
-                IslandCenter.onDestroy(a);
+                // 2.30.417：右下角下载进度胶囊下线；原来挂在 IslandCenter.onDestroy 里的
+                // Tip 清理搬到这里，页面销毁照样收干净
+                try {
+                    Tip.release(a);
+                } catch (Throwable ignored) {
+                }
+                // 2.30.368：静态弹层/预烘视图都是拿 Activity 当 Context 建的，页面销毁必须跟着收 ——
+                // 原来只有 IslandCenter 一处收尾，授权码兜底 Dialog、播放条、资源面板预烘缓存没人关，
+                // 页面关了还挂在静态字段里（lint StaticFieldLeak 18 条里真正会钉住页面的是这三处）
+                try {
+                    GhPin.onActivityDestroyed(a);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    MediaBar.onActivityDestroyed(a);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    RepoSheet.onActivityDestroyed(a);
+                } catch (Throwable ignored) {
+                }
                 if (current.get() == a) current = new java.lang.ref.WeakReference<>(null);
                 // 用户主动退出（最后一个页面 finish）→ 标记本次运行「正常结束」，
                 // 下次启动就不会把它误判成 native crash / 被杀。

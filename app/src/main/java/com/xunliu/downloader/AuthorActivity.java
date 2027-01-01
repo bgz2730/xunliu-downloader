@@ -25,11 +25,19 @@ public class AuthorActivity extends AppCompatActivity {
     /** 作者头像地址：主页小窗的标题位置也显示同一张头像。 */
     private String avaUrl = "";
 
+    /** 2.30.338：卡壳内叠层 —— 外卡（窗口宽高 / 圆角 / 描边 / 把手）一点不动，
+     *  点「GitHub 主页」「讨论区」只把卡里的内容换掉，关上再换回作者页。 */
+    private android.widget.FrameLayout innerPane;
+    private ProfileSheet.Embed innerWeb;
+
 
     public static final String EXTRA_LOGIN = "login";
     public static final String EXTRA_REPO = "repo";
     /** 作者来自哪个平台："gh"（默认）或 "ge"。页内所有请求、外链、按钮都按它分流。 */
     public static final String EXTRA_SOURCE = "source";
+    /** 2.30.268：从资源详情里点作者进来 —— 不带自己的标题条，直接当一层内容卡盖上去。 */
+    public static final String EXTRA_EMBED = "embed";
+    private boolean embed = false;
 
     /** 这位作者是 Gitee 上的：资料/仓库走 Gitee 接口，链接指向 gitee.com。 */
     private boolean ge;
@@ -48,6 +56,9 @@ public class AuthorActivity extends AppCompatActivity {
     /** 正在逐帧塞行；还有新一批要画就记个脏标记，塞完再重画一次。 */
     private final java.util.concurrent.atomic.AtomicBoolean rendering =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 2.30.340：行对象池。以前每次重画都 onCreateViewHolder 重新 inflate + 重载头像，
+     *  打一个字、补一次 tag、1.2 秒后的补刷各重建一遍 51 行 —— 卡，而且头像会跟着重来。 */
+    private final java.util.List<StoreAdapter.VH> rowPool = new java.util.ArrayList<>();
     private volatile boolean renderDirty = false;
     private volatile int renderGen = 0;
 
@@ -62,9 +73,73 @@ public class AuthorActivity extends AppCompatActivity {
         Ui.bars(this, Prefs.dark(this));
         Backdrop.install(this);
         setupAsCard();
+        setupInnerPane();
+
+        // 2.30.268：嵌入模式 = 外层不动（还是底下那张资源详情），只把作者内容换上来。
+        // 所以自己那套标题条（返回/关闭/分隔线）整条不画，不然就是「翻了一页」。
+        embed = getIntent().getBooleanExtra(EXTRA_EMBED, false);
+        if (embed) {
+            // 页头不整条拿掉：留一枚 ✕ 收这一层，但去掉「‹ 作者主页」这套独立页面的样子，
+            // 高度压到 40dp、分隔线不画 —— 看着就是底下那张卡自己长出来的一块内容。
+            View h = findViewById(R.id.header);
+            if (h != null) {
+                View backV = findViewById(R.id.back);
+                if (backV != null) backV.setVisibility(View.GONE);
+                if (h instanceof android.view.ViewGroup
+                        && ((android.view.ViewGroup) h).getChildCount() > 1) {
+                    View titleV = ((android.view.ViewGroup) h).getChildAt(1);
+                    if (titleV instanceof TextView) {
+                        ((TextView) titleV).setText("");
+                        ((TextView) titleV).setTextSize(0f);
+                    }
+                }
+                android.view.ViewGroup.LayoutParams hlp = h.getLayoutParams();
+                if (hlp != null) {
+                    hlp.height = Ui.dp(this, 40);
+                    h.setLayoutParams(hlp);
+                }
+            }
+            View hl = findViewById(R.id.headerLine);
+            if (hl != null) hl.setVisibility(View.GONE);
+            // 统计格从两排（3+2）收成一排，关注/正在关注并进下面那行小字 —— 卡片矮一截
+            View r2 = findViewById(R.id.statsRow2);
+            if (r2 != null) r2.setVisibility(View.GONE);
+            // 关这一层已经由 setupAsCard 的「点卡外暗区」兜着，卡内点击必须保持不冒泡
+            // （这里再挂个 finish 会把整张卡变成关闭按钮）
+            // 卡宽/卡位交给 setupAsCard 那套（2.30.269 已照资源详情卡对齐），这里不再改 padding
+        }
 
         content = findViewById(R.id.content);
-        findViewById(R.id.profileCard).setBackground(Ui.glass(this, Ui.R_CARD));
+        // 2.30.215：照稿的 .profile-card —— 纯白 + 1px 淡粉边 + 20dp 圆角，不再用玻璃底
+        // 2.30.270：作者卡外面那层 20dp 大框去掉 —— 资源详情卡里没有「卡中卡」，
+        // 多这一层框，两张卡摆一起就是两个不同的东西。
+        findViewById(R.id.profileCard).setBackground(null);
+        findViewById(R.id.profileCard).setPadding(0, Ui.dp(this, 6), 0, 0);
+        // 头像：稿里是 68dp 圆 + 3dp 白边，白边用 padding 让出
+        View av0 = findViewById(R.id.avatar);
+        if (av0 != null) {
+            av0.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+            av0.setBackground(Ui.solid(this, 99f, Ui.isDark(this) ? 0xFF262B33 : 0xFFFFFFFF));
+        }
+        // 顶栏：返回与关闭都是圆底字钮，底下一根 1px 淡粉分隔
+        View backV = findViewById(R.id.back);
+        if (backV != null) {
+            backV.setBackground(Ui.solid(this, 99f, Ui.isDark(this) ? 0xFF262B33 : 0xFFF5EFF3));
+        }
+        View closeV = findViewById(R.id.closeBtn);
+        if (closeV != null) {
+            closeV.setBackground(Ui.solid(this, 99f, Ui.isDark(this) ? 0xFF262B33 : 0xFFF5EFF3));
+            closeV.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    finish();
+                }
+            });
+        }
+        View line = findViewById(R.id.headerLine);
+        if (line != null) {
+            line.setBackgroundColor(Ui.isDark(this) ? 0x14FFFFFF : 0xFFF2E8EE);
+        }
 
         login = getIntent().getStringExtra(EXTRA_LOGIN);
         if (TextUtils.isEmpty(login)) {
@@ -77,9 +152,16 @@ public class AuthorActivity extends AppCompatActivity {
         // 51 个仓库也只画 3 个 —— 改成往 LinearLayout 里逐行塞 View，行本身还是 StoreAdapter 造的，
         // 样式/点击/图标加载全复用，滚动交给外层 ScrollView。
         repoBox = findViewById(R.id.repoBox);
+        // 2.30.287：content 内距已经统一到 13dp，这里不再靠负 margin 找平
         adapter = new StoreAdapter(this, items, new StoreAdapter.Callback() {
             @Override
             public void onRepoClick(Repo repo) {
+                // 已经在作者主页：无资源的仓库不再下层版本面板（点进去只会弹「没有可下载的文件」）
+                if (repo != null && RepoVer.noRes(vkey(repo))) {
+                    String who = repo.owner == null || repo.owner.isEmpty() ? login : repo.owner;
+                    Tip.show(AuthorActivity.this, "你已经在 " + who + " 的主页了，没有可以下载的资源");
+                    return;
+                }
                 RepoSheet.open(AuthorActivity.this, repo, null);
             }
 
@@ -88,6 +170,11 @@ public class AuthorActivity extends AppCompatActivity {
                 // 已经在作者主页，点自己的头像不再跳
             }
         });
+        adapter.inAuthorPage = true;      // 这份列表就在作者主页里：无资源时原地提示，不再叠窗
+        // 2.30.285：作者资源列表直接用搜索那张卡片 —— 同一个 searchStyle 分支，
+        // 卡片底、圆角、描边、胶囊、字号全部照搜索命中那行画，不再走商店/关注那套行样式。
+        adapter.searchStyle = true;
+        adapter.setShowCategory(false);
         // 首次进页先把空态画出来（数据回来后会再画一次）
         renderRows();
 
@@ -117,7 +204,6 @@ public class AuthorActivity extends AppCompatActivity {
         View followers = findViewById(R.id.cellFollowers);
         styleStatCells(R.id.statsRow);
 
-        followers.setBackground(Ui.subtle(this, Ui.R_BTN));
         followers.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -130,7 +216,6 @@ public class AuthorActivity extends AppCompatActivity {
             }
         });
         View following = findViewById(R.id.cellFollowing);
-        following.setBackground(Ui.subtle(this, Ui.R_BTN));
         following.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -146,7 +231,7 @@ public class AuthorActivity extends AppCompatActivity {
         View discuss = findViewById(R.id.btnDiscuss);
         // 讨论区读的是 GitHub 仓库的 issues/讨论，Gitee 条目下没有对应物，直接收起这个入口
         if (ge) discuss.setVisibility(View.GONE);
-        discuss.setBackground(Ui.subtle(this, Ui.R_BTN));
+        discuss.setBackground(softActionBg());            // 2.30.215：稿里二号钮 = 白底 + 1px 淡粉边
         discuss.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -156,7 +241,7 @@ public class AuthorActivity extends AppCompatActivity {
         });
 
         View github = findViewById(R.id.btnGithub);
-        github.setBackground(Ui.subtle(this, Ui.R_BTN));
+        github.setBackground(Ui.gradient(this, 12f, Theme.accent(this), Theme.accentDeep(this)));
         github.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -166,8 +251,22 @@ public class AuthorActivity extends AppCompatActivity {
                     WebActivity.open(AuthorActivity.this, "https://gitee.com/" + login, "Gitee 主页");
                     return;
                 }
-                // 不跳浏览器、也不压整屏：就在当前页面弹一张小窗（和讨论区同款）
-                ProfileSheet.open(AuthorActivity.this, login, avaUrl);
+                // 2.30.338：不再另起一层窗。外卡不动，卡里的内容换成 GitHub 主页
+                if (innerPane == null) {
+                    ProfileSheet.open(AuthorActivity.this, login, avaUrl);
+                    return;
+                }
+                closeInner();
+                ProfileSheet.Embed em = ProfileSheet.build(AuthorActivity.this, login, avaUrl,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                closeInner();
+                            }
+                        });
+                if (em == null || em.view == null) return;
+                innerWeb = em;
+                showInner(em.view);
             }
         });
 
@@ -175,6 +274,7 @@ public class AuthorActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.name)).setText("@" + login);
         ((TextView) findViewById(R.id.login)).setText(TextUtils.isEmpty(repoHint) ? "" : repoHint);
         ((TextView) findViewById(R.id.bio)).setText("加载中…");
+        styleBio(true);
 
         bindSearch();
         buildTypeRow();
@@ -189,21 +289,9 @@ public class AuthorActivity extends AppCompatActivity {
             android.view.Window w = getWindow();
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
             w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.45f;
-            lp.gravity = android.view.Gravity.BOTTOM;
-            int margin = Ui.dp(this, 12);
-            lp.width = getResources().getDisplayMetrics().widthPixels - margin * 2;
-            lp.height = (int) (Ui.usableHeight(AuthorActivity.this) * 0.9f);
-            lp.y = Ui.dp(this, 12);
-            w.setAttributes(lp);
             w.setWindowAnimations(R.style.SheetAnim);
-
-            View root = findViewById(R.id.root);
-            if (root != null) {
-                root.setBackground(Ui.sheetBg(this, Ui.R_CARD));
-                Ui.clipRound(root, 26f);
-            }
+            // 2.30.282：窗口的宽高/位置/暗度整套由 Sheet.pierceScreen 来钉（跟搜索卡同一份数据），
+            // 这里不再自己算 0.9 可用高和 12dp 底距 —— 那正是卡底留一条黑缝的来源。
             View sc = findViewById(R.id.scroll);
             if (sc != null) sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         } catch (Throwable ignored) {
@@ -222,48 +310,7 @@ public class AuthorActivity extends AppCompatActivity {
         GithubClient.user(login, new GithubClient.Callback<Owner>() {
             @Override
             public void onResult(Owner o, String error) {
-                if (o == null) {
-                    ((TextView) findViewById(R.id.bio)).setText(
-                            error == null ? "作者信息取不到" : error);
-                    return;
-                }
-                ((TextView) findViewById(R.id.name)).setText(o.display());
-                ((TextView) findViewById(R.id.login)).setText("@" + o.login);
-                TextView bio = findViewById(R.id.bio);
-                String b = o.bio == null ? "" : o.bio.trim();
-                bio.setText(b.isEmpty() ? "这位作者还没写简介" : b);
-                ((TextView) findViewById(R.id.statRepos)).setText(Fmt.count(o.repos));
-                ((TextView) findViewById(R.id.statFollowers)).setText(Fmt.count(o.followers));
-                ((TextView) findViewById(R.id.statFollowing)).setText(Fmt.count(o.following));
-
-                TextView extra = findViewById(R.id.extra);
-                StringBuilder sb = new StringBuilder();
-                if (o.location != null && !o.location.trim().isEmpty()) sb.append("📍 ").append(o.location.trim());
-                if (o.created != null && o.created.length() >= 10) {
-                    if (sb.length() > 0) sb.append("   ");
-                    sb.append("加入于 ").append(o.created.substring(0, 10));
-                }
-                if (sb.length() > 0) {
-                    extra.setText(sb.toString());
-                    extra.setVisibility(View.VISIBLE);
-                }
-
-                final ImageView av = findViewById(R.id.avatar);
-                final String url = o.avatarUrl;
-                avaUrl = url == null ? "" : url;
-                Bitmap cached = ImageLoader.cached(url);
-                if (cached != null) {
-                    av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, cached));
-                } else if (!TextUtils.isEmpty(url)) {
-                    av.setTag(url);
-                    ImageLoader.load(url, new ImageLoader.Callback() {
-                        @Override
-                        public void onLoaded(Bitmap bmp) {
-                            if (bmp == null || av.getTag() == null || !av.getTag().equals(url)) return;
-                            av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, bmp));
-                        }
-                    });
-                }
+                applyOwner(o, error);
             }
         });
     }
@@ -272,48 +319,75 @@ public class AuthorActivity extends AppCompatActivity {
         GiteeClient.user(login, new GithubClient.Callback<Owner>() {
             @Override
             public void onResult(Owner o, String error) {
-                if (o == null) {
-                    ((TextView) findViewById(R.id.bio)).setText(
-                            error == null ? "作者信息取不到" : error);
-                    return;
-                }
-                ((TextView) findViewById(R.id.name)).setText(o.display());
-                ((TextView) findViewById(R.id.login)).setText("@" + o.login);
-                TextView bio = findViewById(R.id.bio);
-                String b = o.bio == null ? "" : o.bio.trim();
-                bio.setText(b.isEmpty() ? "这位作者还没写简介" : b);
-                ((TextView) findViewById(R.id.statRepos)).setText(Fmt.count(o.repos));
-                ((TextView) findViewById(R.id.statFollowers)).setText(Fmt.count(o.followers));
-                ((TextView) findViewById(R.id.statFollowing)).setText(Fmt.count(o.following));
+                applyOwner(o, error);
+            }
+        });
+    }
 
-                TextView extra = findViewById(R.id.extra);
-                StringBuilder sb = new StringBuilder();
-                if (o.location != null && !o.location.trim().isEmpty()) sb.append("📍 ").append(o.location.trim());
-                if (o.created != null && o.created.length() >= 10) {
-                    if (sb.length() > 0) sb.append("   ");
-                    sb.append("加入于 ").append(o.created.substring(0, 10));
-                }
-                if (sb.length() > 0) {
-                    extra.setText(sb.toString());
-                    extra.setVisibility(View.VISIBLE);
-                }
+    /**
+     * 2.30.340：GitHub 和 Gitee 的 Owner 落到界面上本来就该一模一样。
+     * 以前是两份 60 行几乎逐字重复的代码，改一处漏一处（头像占位、简介空态、embed 小字都在两处各写一遍）。
+     * 现在只有这一份，两个入口只负责取数据。
+     */
+    private void applyOwner(Owner o, String error) {
+        if (o == null) {
+            ((TextView) findViewById(R.id.bio)).setText(
+                    error == null ? "作者信息取不到" : error);
+            return;
+        }
+        ((TextView) findViewById(R.id.name)).setText(o.display());
+        ((TextView) findViewById(R.id.login)).setText("@" + o.login);
+        TextView bio = findViewById(R.id.bio);
+        String b = o.bio == null ? "" : o.bio.trim();
+        bio.setText(b.isEmpty() ? "这位作者还没写简介" : b);
+        styleBio(b.isEmpty());
+        // 2.30.166：作者简介接自动翻译（先上原文，译文回来原地换）
+        if (!b.isEmpty()) AutoTr.into(AuthorActivity.this, bio, b);
+        ((TextView) findViewById(R.id.statRepos)).setText(Fmt.count(o.repos));
+        ((TextView) findViewById(R.id.statFollowers)).setText(Fmt.count(o.followers));
+        ((TextView) findViewById(R.id.statFollowing)).setText(Fmt.count(o.following));
 
-                final ImageView av = findViewById(R.id.avatar);
-                final String url = o.avatarUrl;
-                avaUrl = url == null ? "" : url;
-                Bitmap cached = ImageLoader.cached(url);
-                if (cached != null) {
-                    av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, cached));
-                } else if (!TextUtils.isEmpty(url)) {
-                    av.setTag(url);
-                    ImageLoader.load(url, new ImageLoader.Callback() {
-                        @Override
-                        public void onLoaded(Bitmap bmp) {
-                            if (bmp == null || av.getTag() == null || !av.getTag().equals(url)) return;
-                            av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, bmp));
-                        }
-                    });
-                }
+        TextView extra = findViewById(R.id.extra);
+        StringBuilder sb = new StringBuilder();
+        if (o.location != null && !o.location.trim().isEmpty()) sb.append("📍 ").append(o.location.trim());
+        if (o.created != null && o.created.length() >= 10) {
+            if (sb.length() > 0) sb.append(" · ");   // 2.30.215：稿里地区与加入时间用圆点分隔
+            sb.append("加入于 ").append(o.created.substring(0, 10));
+        }
+        if (embed) {
+            // 2.30.268：第二排统计收掉后，这两个数改走小字，信息不丢、卡不臃肿
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(Fmt.count(o.followers)).append(" 关注者")
+                    .append(" · ").append(Fmt.count(o.following)).append(" 正在关注");
+        }
+        if (sb.length() > 0) {
+            extra.setText(sb.toString());
+            extra.setVisibility(View.VISIBLE);
+        }
+
+        final ImageView av = findViewById(R.id.avatar);
+        final String url = o.avatarUrl == null ? "" : o.avatarUrl;
+        avaUrl = url;
+        // 2.30.340：按归一化后的地址认「同一张脸」。以前拿原始串比，
+        // 同一个人的头像换了尺寸参数就判成换了人，重画一次就闪一下。
+        final String key = ImageLoader.normalize(url);
+        if (TextUtils.isEmpty(key)) {
+            av.setTag(null);
+            av.setImageDrawable(null);   // 没头像就清干净，别留着上一位作者的图
+            return;
+        }
+        if (key.equals(av.getTag())) return;   // 已经是这张，不重画
+        av.setTag(key);
+        Bitmap cached = ImageLoader.cached(key);
+        if (cached != null) {
+            av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, cached));
+            return;
+        }
+        ImageLoader.load(key, new ImageLoader.Callback() {
+            @Override
+            public void onLoaded(Bitmap bmp) {
+                if (bmp == null || !key.equals(av.getTag())) return;
+                av.setImageDrawable(RepoSheet.circle(AuthorActivity.this, bmp));
             }
         });
     }
@@ -326,6 +400,9 @@ public class AuthorActivity extends AppCompatActivity {
      * 这正是「只搜索作者上传的资源」最省事也最准的做法。
      * 匹配范围：名字、描述、topics、owner/name 全名；多个关键词按空格分开，要求全部命中。
      */
+    /** 2.30.166：上一次预热时的 item 数（变了才重新灌一次，别每次重画都刷队列）。 */
+    private int prewarmedFor = -1;
+
     private void bindSearch() {
         android.widget.EditText box = findViewById(R.id.repoSearch);
         if (box == null) return;
@@ -374,19 +451,7 @@ public class AuthorActivity extends AppCompatActivity {
         GithubClient.userRepos(login, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
-                allItems.clear();
-                if (data != null) allItems.addAll(data);
-                applyType();
-
-                long stars = 0;
-                long forks = 0;
-                for (Repo r : allItems) {
-                    stars += r.stars;
-                    forks += r.forks;
-                }
-                ((TextView) findViewById(R.id.statStars)).setText(Fmt.count(stars));
-                ((TextView) findViewById(R.id.statForks)).setText(Fmt.count(forks));
-                prefetchTags();
+                applyRepos(data);
             }
         });
     }
@@ -395,21 +460,26 @@ public class AuthorActivity extends AppCompatActivity {
         GiteeClient.userRepos(login, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
-                allItems.clear();
-                if (data != null) allItems.addAll(data);
-                applyType();
-
-                long stars = 0;
-                long forks = 0;
-                for (Repo r : allItems) {
-                    stars += r.stars;
-                    forks += r.forks;
-                }
-                ((TextView) findViewById(R.id.statStars)).setText(Fmt.count(stars));
-                ((TextView) findViewById(R.id.statForks)).setText(Fmt.count(forks));
-                prefetchTags();
+                applyRepos(data);
             }
         });
+    }
+
+    /** 2.30.340：同上，仓库列表的回填口径也只有一份。 */
+    private void applyRepos(List<Repo> data) {
+        allItems.clear();
+        if (data != null) allItems.addAll(data);
+        applyType();
+
+        long stars = 0;
+        long forks = 0;
+        for (Repo r : allItems) {
+            stars += r.stars;
+            forks += r.forks;
+        }
+        ((TextView) findViewById(R.id.statStars)).setText(Fmt.count(stars));
+        ((TextView) findViewById(R.id.statForks)).setText(Fmt.count(forks));
+        prefetchTags();
     }
 
     /**
@@ -450,9 +520,11 @@ public class AuthorActivity extends AppCompatActivity {
         for (final String t : types) {
             TextView chip = new TextView(this);
             chip.setText(t);
-            chip.setTextSize(11.5f);
+            // 2.30.215：照稿的 .chip —— 11sp、内距 5/11、99 圆角
+            chip.setTextSize(11f);
             chip.setGravity(android.view.Gravity.CENTER);
-            chip.setPadding(Ui.dp(this, 13), Ui.dp(this, 7), Ui.dp(this, 13), Ui.dp(this, 7));
+            chip.setIncludeFontPadding(false);
+            chip.setPadding(Ui.dp(this, 11), Ui.dp(this, 5), Ui.dp(this, 11), Ui.dp(this, 5));
             android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -480,9 +552,10 @@ public class AuthorActivity extends AppCompatActivity {
             TextView chip = (TextView) row.getChildAt(i);
             String t = String.valueOf(chip.getTag());
             boolean on = t.equals(typeFilter);
-            chip.setBackground(on ? Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
-                    : Ui.subtle(this, Ui.R_BTN));
-            chip.setTextColor(on ? android.graphics.Color.WHITE : Ui.textSecondary(this));
+            chip.setBackground(on ? Ui.solid(this, 99f, Theme.accent(this))
+                    : Ui.solid(this, 99f, Ui.isDark(this) ? 0xFF262B33 : 0xFFF4EDF1));
+            chip.setTextColor(on ? android.graphics.Color.WHITE
+                    : (Ui.isDark(this) ? 0xFFB0A6AC : 0xFF7B6D74));
             chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
     }
@@ -528,13 +601,17 @@ public class AuthorActivity extends AppCompatActivity {
         TextView label = findViewById(R.id.repoCount);
         if (label != null) {
             // 「全部」时直接报实际拉到多少个（不再上限 30、不再丢 fork），分类时才显示 x/总数
-            if (!keyword.isEmpty()) {
-                // 搜索中：报「命中几条 / 共几条」，用户一眼知道是不是关键词太窄
-                label.setText("搜「" + keyword + "」· " + items.size() + "/" + allItems.size());
-            } else if ("全部".equals(typeFilter)) {
-                label.setText("TA 的仓库（" + allItems.size() + "）");
-            } else {
-                label.setText("TA 的仓库（" + items.size() + "/" + allItems.size() + "）");
+            // 2.30.215：照稿 —— 左边标题固定「TA 的仓库」，右边一枚小字「共 N 个」
+            label.setText("TA 的仓库");
+            TextView total = findViewById(R.id.repoTotal);
+            if (total != null) {
+                if (!keyword.isEmpty()) {
+                    total.setText("命中 " + items.size() + " / 共 " + allItems.size() + " 个");
+                } else if ("全部".equals(typeFilter)) {
+                    total.setText("共 " + allItems.size() + " 个");
+                } else {
+                    total.setText(items.size() + " / 共 " + allItems.size() + " 个");
+                }
             }
         }
     }
@@ -550,6 +627,20 @@ public class AuthorActivity extends AppCompatActivity {
      */
     private void renderRows() {
         if (repoBox == null || adapter == null) return;
+        // 2.30.166：作者名下几十个仓库的英文描述，先按前 20 条灌进翻译队列（低优先级、去重），
+        // 用户往下滚时直接命中译文，不用一行一行等回包。
+        if (items.size() != prewarmedFor) {
+            prewarmedFor = items.size();
+            java.util.List<String> ds = new ArrayList<>();
+            for (int k = 0; k < items.size() && k < 40; k++) {
+                try {
+                    final String d = items.get(k).desc;
+                    if (d != null && !d.isEmpty()) ds.add(d);
+                } catch (Throwable ignored) {
+                }
+            }
+            AutoTr.prewarmAll(this, ds, 20);
+        }
         if (!rendering.compareAndSet(false, true)) {
             renderDirty = true;   // 正在画：记一笔，画完再画一次
             return;
@@ -569,7 +660,13 @@ public class AuthorActivity extends AppCompatActivity {
                 int n = 0;
                 while (i[0] < items.size() && n < 8) {
                     try {
-                        StoreAdapter.VH vh = adapter.onCreateViewHolder(repoBox, 0);
+                        StoreAdapter.VH vh;
+                        if (i[0] < rowPool.size()) {
+                            vh = rowPool.get(i[0]);
+                        } else {
+                            vh = adapter.onCreateViewHolder(repoBox, 0);
+                            rowPool.add(vh);
+                        }
                         adapter.onBindViewHolder(vh, i[0]);
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                         repoBox.addView(vh.itemView, lp);
@@ -581,13 +678,57 @@ public class AuthorActivity extends AppCompatActivity {
                 if (i[0] < items.size()) {
                     repoBox.postDelayed(step[0], 8);
                 } else {
+                    // 多出来的行对象放掉，下次行数变少时不占内存
+                    while (rowPool.size() > items.size()) {
+                        rowPool.remove(rowPool.size() - 1);
+                    }
                     if (items.isEmpty()) showEmpty();
+                    else showAllNoResTip();
                     rendering.set(false);
                     if (renderDirty) renderRows();
                 }
             }
         };
         step[0].run();
+    }
+
+    /** 「无资源」缓存键：跟 RepoSheet/StoreAdapter 保持同一套（Gitee 带平台前缀）。 */
+    private static String vkey(Repo r) {
+        return r == null ? "" : (r.isGitee() ? ("gitee.com/" + r.fullName) : (r.fullName == null ? "" : r.fullName));
+    }
+
+    /**
+     * 2.30.143：这一屏的仓库里一个能下的都没有 —— 顶部先摆一句话，
+     * 省得用户一个个点过去才发现全是「暂无安装包」。
+     */
+    private void showAllNoResTip() {
+        if (repoBox == null || items.isEmpty()) return;
+        boolean anyOk = false;
+        for (Repo r : items) {
+            if (!RepoVer.noRes(vkey(r))) {
+                anyOk = true;
+                break;
+            }
+        }
+        if (anyOk) return;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 14));
+        bg.setColor(Ui.isDark(this) ? 0x22FFFFFF : 0x0A000000);
+        row.setBackground(bg);
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+
+        TextView t = new TextView(this);
+        t.setText("这位作者名下暂时没有可下载的资源（只放了源码）。\n你已经在 TA 的主页里了，不用再点进去。");
+        t.setTextSize(11.5f);
+        t.setLineSpacing(Ui.dp(this, 3), 1f);
+        t.setTextColor(Ui.textSecondary(this));
+        row.addView(t);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        repoBox.addView(row, 0, lp);
     }
 
     /** 空态：搜索没命中 / 这一类没有仓库 / 这个作者什么都没有，分别给不同的话。 */
@@ -631,7 +772,79 @@ public class AuthorActivity extends AppCompatActivity {
                 }
             }
         }
-        ForumSheet.open(this, login, full);
+        // 2.30.338：讨论区也长在这张卡里 —— 外卡不动，内容换成讨论区
+        if (innerPane == null) {
+            ForumSheet.open(this, login, full);
+            return;
+        }
+        closeInner();
+        View v = ForumSheet.build(this, login, full, new Runnable() {
+            @Override
+            public void run() {
+                closeInner();
+            }
+        });
+        showInner(v);
+    }
+
+    /** 在 setupAsCard 之后挂上卡内叠层：铺满整张卡、不透明底、插在把手下面（不盖住那根条）。 */
+    private void setupInnerPane() {
+        View rootView = findViewById(R.id.root);
+        if (!(rootView instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup host = (android.view.ViewGroup) rootView;
+        innerPane = new android.widget.FrameLayout(this);
+        innerPane.setVisibility(View.GONE);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        // 得自己有不透明底：下面那层作者页还活着，底一透就是两层内容叠印
+        g.setColor(Ui.isDark(this) ? 0xFF14171C : 0xFFFFFFFF);
+        innerPane.setBackground(g);
+        innerPane.setClickable(true);
+        int at = host.getChildCount();
+        if (at > 0 && "grabber".equals(host.getChildAt(at - 1).getTag())) at--;
+        host.addView(innerPane, at, new android.view.ViewGroup.LayoutParams(-1, -1));
+    }
+
+    private void showInner(View content) {
+        if (innerPane == null || content == null) return;
+        innerPane.removeAllViews();
+        innerPane.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        innerPane.setVisibility(View.VISIBLE);
+        innerPane.setAlpha(0f);
+        innerPane.animate().alpha(1f).setDuration(140).start();
+    }
+
+    private void closeInner() {
+        if (innerWeb != null) {
+            innerWeb.destroy();
+            innerWeb = null;
+        }
+        if (innerPane != null) {
+            innerPane.removeAllViews();
+            innerPane.setVisibility(View.GONE);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (innerPane != null && innerPane.getVisibility() == View.VISIBLE) {
+            if (innerWeb != null && innerWeb.goBack()) {
+                try {
+                    innerWeb.web.goBack();
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            closeInner();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        closeInner();
+        super.onDestroy();
     }
 
     /** 站内浏览，不跳浏览器。 */
@@ -645,66 +858,107 @@ public class AuthorActivity extends AppCompatActivity {
      * 点卡片外的暗区或按返回键就关掉这一层，回到上一层（比如资源详情弹窗）。
      */
     private void setupAsCard() {
-        try {
-            android.view.Window w = getWindow();
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-            w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT);
-            w.setGravity(android.view.Gravity.CENTER);
-            int sh = Ui.usableHeight(AuthorActivity.this);
-            View decor = w.getDecorView();
-            // 底部多留一条：作者页是浮在首页上面的，底部导航还在下面露着，
-            // 原来正好被导航压住最后一行，现在把这块让出来
-            decor.setPadding(Ui.dp(this, 12), (int) (sh * 0.07),
-                    Ui.dp(this, 12), Math.max((int) (sh * 0.07), Ui.dp(this, 96)));
-            decor.setOnClickListener(new View.OnClickListener() {
+        // 2.30.282：作者主页整张卡换成搜索卡那张皮 —— 数据只有一份，全在 Sheet 里：
+        // 14dp 左右留白 / 最宽 560dp / 卡高 = 可用高 84% / 卡底贴屏幕物理底（无底栏）/
+        // 上两角 28dp 圆弧 + 下两角直角 + 子内容一起裁。作者资源列表跟搜索列表一样从卡底穿出去。
+        Sheet.pierceScreen(this, R.id.root);
+
+        View rootView = findViewById(R.id.root);
+        if (rootView != null) {
+            rootView.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    finish();   // 点卡片外暗区 = 关掉这一层
+                    // 卡片内部点击不冒泡到外面的关闭逻辑
+                }
+            });
+        }
+        // 点卡外暗区 = 关掉这一层
+        try {
+            getWindow().getDecorView().setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    finish();
                 }
             });
         } catch (Throwable ignored) {
         }
-        View rootView = findViewById(R.id.root);
-        rootView.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                // 卡片内部点击不冒泡到外面的关闭逻辑
-            }
-        });
-        rootView.setBackground(Ui.sheetBg(this, Ui.R_CARD));
-        Ui.clipRound(rootView, 26f);
-        rootView.setClipToOutline(true);
-        rootView.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(AuthorActivity.this, 26));
-            }
-        });
     }
 
     /** 浮窗模式：窗口本身已经在屏幕中间，不需要再吃系统栏 inset。 */
     private void applyInsets() {
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 12),
-                Ui.dp(this, 20), Ui.dp(this, 40));
+        // 2.30.215：照稿 —— 滚动区内距 14 / 16 / 28（原来 20/12/20/40 会盖掉 XML 里的值）
+        // 2.30.287：左右 16 -> 13，跟搜索列表/详情卡滚动区同一个内距口径，
+        // 三张卡里的东西左边缘落在同一条竖线上
+        content.setPadding(Ui.dp(this, 13), Ui.dp(this, 14),
+                Ui.dp(this, 13), Sheet.listBottom(this));
     }
 
     /** 把统计格子做成独立小卡：一块块数据牌，比裸数字更清楚。 */
     private void styleStatCells(int rowId) {
-        View row = findViewById(rowId);
-        if (!(row instanceof android.view.ViewGroup)) return;
-        android.view.ViewGroup g = (android.view.ViewGroup) row;
-        for (int i = 0; i < g.getChildCount(); i++) {
-            View cell = g.getChildAt(i);
-            cell.setBackground(Ui.subtle(this, Ui.R_BTN));   // Aurora Clean：统计改成一行小数字块
-            int ph = Ui.dp(this, 8), pv = Ui.dp(this, 7);
-            cell.setPadding(ph, pv, ph, pv);
-            android.view.ViewGroup.LayoutParams lp = cell.getLayoutParams();
-            if (lp instanceof android.widget.LinearLayout.LayoutParams) {
-                ((android.widget.LinearLayout.LayoutParams) lp).leftMargin = Ui.dp(this, i == 0 ? 0 : 5);
-                ((android.widget.LinearLayout.LayoutParams) lp).rightMargin = Ui.dp(this, 5);
-                cell.setLayoutParams(lp);
+        // 2.30.215：照稿的 .stat-box —— 浅底 + 1px 细边 + 13dp 圆角；上排三格、下排两格都吃这套。
+        // 内距与格间距交给 XML（9/4 + 8dp），这里只管皮肤，别再改 margin 把 XML 的间距冲掉。
+        for (int rid : new int[]{R.id.statsRow, R.id.statsRow2}) {
+            View row = findViewById(rid);
+            if (!(row instanceof android.view.ViewGroup)) continue;
+            android.view.ViewGroup g = (android.view.ViewGroup) row;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View cell = g.getChildAt(i);
+                android.graphics.drawable.GradientDrawable bg =
+                        new android.graphics.drawable.GradientDrawable();
+                bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(Ui.dp(this, 13f));
+                bg.setColor(Ui.isDark(this) ? 0xFF1D2229 : 0xFFFAF6F8);
+                bg.setStroke(Ui.dp(this, 1f),
+                        Ui.isDark(this) ? 0x1FFFFFFF : 0xFFF1E6EC);
+                cell.setBackground(bg);
             }
+        }
+    }
+
+    /** 作者主卡的底：稿里是纯白 + 1px 淡粉边 + 20dp 圆角。 */
+    private android.graphics.drawable.Drawable authorCardBg() {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, 20f));
+        g.setColor(Ui.isDark(this) ? 0xFF171A20 : 0xFFFFFFFF);
+        g.setStroke(Ui.dp(this, 1f),
+                Ui.isDark(this) ? Ui.withAlpha(Theme.accent(this), 0x3D) : 0xFFF1E3EA);
+        return g;
+    }
+
+    /** 二号操作钮的底：白底 + 1px 淡粉边 + 12dp 圆角。 */
+    private android.graphics.drawable.Drawable softActionBg() {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, 12f));
+        g.setColor(Ui.isDark(this) ? 0xFF1D2229 : 0xFFFFFFFF);
+        g.setStroke(Ui.dp(this, 1f),
+                Ui.isDark(this) ? 0x26FFFFFF : 0xFFECDDE5);
+        return g;
+    }
+
+    /** 简介：空的时候收成一枚浅底胶囊（稿里的 .bio-empty），有内容就还原成正文。 */
+    private void styleBio(boolean empty) {
+        TextView bio = findViewById(R.id.bio);
+        if (bio == null) return;
+        if (empty) {
+            bio.setTextSize(11f);
+            bio.setTextColor(Ui.textTertiary(this));
+            android.graphics.drawable.GradientDrawable g =
+                    new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            g.setCornerRadius(Ui.dp(this, 99f));
+            g.setColor(Ui.isDark(this) ? 0xFF262B33 : 0xFFF8F3F6);
+            bio.setBackground(g);
+            bio.setPadding(Ui.dp(this, 10), Ui.dp(this, 3),
+                    Ui.dp(this, 10), Ui.dp(this, 3));
+        } else {
+            bio.setTextSize(11.5f);
+            bio.setTextColor(Ui.textSecondary(this));
+            bio.setBackground(null);
+            bio.setPadding(0, 0, 0, 0);
         }
     }
 }

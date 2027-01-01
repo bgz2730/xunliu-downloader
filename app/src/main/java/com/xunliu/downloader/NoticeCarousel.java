@@ -85,39 +85,44 @@ public class NoticeCarousel extends LinearLayout {
     private void build() {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(dp(12), dp(10), dp(12), dp(10));
-        setBackground(Ui.subtle(getContext(), 16f));
+        // 2.30.201：公告从「标题一行 + 正文一行 + 进度线」的两行大卡压成单行细条。
+        // padding 20dp -> 10dp，内容改横向，整体高度 76dp -> 约 40dp。
+        // 2.30.213：照方案D 的说明条 —— 30dp 级细条、10dp 圆角、左右 10dp、11sp
+        setPadding(dp(10), dp(6), dp(10), dp(6));
+        setBackground(Ui.subtle(getContext(), 10f));
 
         // 左竖条：按当前那条的级别换色
         stripe = new View(getContext());
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT);
-        slp.rightMargin = dp(10);
+        slp.rightMargin = dp(9);
         addView(stripe, slp);
 
-        // 内容页（标题 + 正文 + 进度线）
+        // 内容页：单行（标题 + 正文并排 + 行尾小进度线）
         page = new LinearLayout(getContext());
-        page.setOrientation(VERTICAL);
+        page.setOrientation(HORIZONTAL);
+        page.setGravity(Gravity.CENTER_VERTICAL);
         page.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         title = new TextView(getContext());
-        title.setTextSize(14f);
+        title.setTextSize(11f);
         title.setIncludeFontPadding(false);
         title.setMaxLines(1);
+        title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setTextColor(Ui.col(getContext(), R.color.ink_brand));
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        page.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         body = new TextView(getContext());
-        body.setTextSize(12f);
+        body.setTextSize(11f);
         body.setIncludeFontPadding(false);
         body.setMaxLines(1);
+        body.setSingleLine(true);
         body.setEllipsize(TextUtils.TruncateAt.END);
         body.setTextColor(Ui.textSecondary(getContext()));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(3);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        blp.leftMargin = dp(7);
         page.addView(body, blp);
 
         // 进度细线：只有 2dp 高，跑完就换下一条。单条公告时隐藏
@@ -127,20 +132,21 @@ public class NoticeCarousel extends LinearLayout {
         progress = new View(getContext());
         progress.setBackground(Ui.solid(getContext(), 1f, 0xFF3B7BF6));
         track.addView(progress, new LinearLayout.LayoutParams(0, dp(2), 1f));
-        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(46), dp(2));
-        trackLp.topMargin = dp(7);
+        // 2.30.201：单行结构下这条缩成行尾一小段，46dp -> 20dp，不再独占一行
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(20), dp(2));
+        trackLp.leftMargin = dp(8);
         page.addView(track, trackLp);
         pageTag = track;
 
         addView(page);
 
-        // 右侧：计数 + 「查看」
+        // 右侧：计数 + 「查看」（2.30.201：两行改一行，跟正文同一基线）
         LinearLayout side = new LinearLayout(getContext());
-        side.setOrientation(VERTICAL);
-        side.setGravity(Gravity.CENTER_HORIZONTAL);
+        side.setOrientation(HORIZONTAL);
+        side.setGravity(Gravity.CENTER_VERTICAL);
 
         counter = new TextView(getContext());
-        counter.setTextSize(10.5f);
+        counter.setTextSize(10f);
         counter.setIncludeFontPadding(false);
         counter.setTextColor(Ui.textTertiary(getContext()));
         counter.setGravity(Gravity.CENTER);
@@ -149,13 +155,15 @@ public class NoticeCarousel extends LinearLayout {
 
         more = new TextView(getContext());
         more.setText("查看");
-        more.setTextSize(12.5f);
+        more.setTextSize(11f);
         more.setIncludeFontPadding(false);
-        more.setTextColor(Ui.textTertiary(getContext()));
+        // 2.30.213：方案D 的「查看」是粉粗字，不是灰字
+        more.setTextColor(Theme.accentDeep(getContext()));
+        more.setTypeface(Typeface.DEFAULT_BOLD);
         more.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = dp(2);
+        mlp.leftMargin = dp(6);
         side.addView(more, mlp);
 
         LinearLayout.LayoutParams sideLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -243,9 +251,14 @@ public class NoticeCarousel extends LinearLayout {
         title.setText(it.title);
         String line = oneLine(it.body);
         body.setText(line);
-        body.setVisibility(line.isEmpty() ? GONE : VISIBLE);
         int lc = levelOf(it);
-        stripe.setBackground(Ui.gradient(getContext(), 2f, lc, withAlpha(lc, 0x00)));
+        // 2.30.207：口径反过来 —— info 级（「软件介绍」这种）只留标题这一截，正文收起来，
+        // 点一下才展开。原来是把标题藏了、正文挤一行截断，一整条读下来是半句话。
+        // warn / urgent 还是要正文，故障信息不能只留标题。
+        boolean info = Notice.LEVEL_INFO.equals(it.level);
+        body.setVisibility(info || line.isEmpty() ? GONE : VISIBLE);
+        title.setVisibility(VISIBLE);
+        stripe.setBackground(Ui.solid(getContext(), 1.5f, lc));   // 2.30.212：渐变竖条改实心，边界干净
         if (pageTag != null) {
             ((View) pageTag).setBackground(Ui.solid(getContext(), 1f, withAlpha(lc, 0x22)));
             progress.setBackground(Ui.solid(getContext(), 1f, lc));

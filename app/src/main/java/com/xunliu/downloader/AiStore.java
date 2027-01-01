@@ -73,6 +73,44 @@ public final class AiStore {
         }
     }
 
+    /**
+     * 追加一条「音乐卡」（2.30.384）。
+     *
+     * <p>以前只有站内搜索的候选卡落盘，音乐卡（小G 搜歌 / 酷狗我的歌单 / 歌单里的歌）只活在 View 里
+     * —— 面板一关再进来，卡片跟着没了，只剩一句「搜到 N 首」。现在按
+     * {@code {"role":"ai","card":"music","kw":…,"kg":true,"items":[…]}} 存下来，重开面板照样能点播放。
+     */
+    public static synchronized void appendMusicCard(Context c, String kw, boolean kgList,
+                                                   java.util.List<MediaClient.Item> items) {
+        if (items == null || items.isEmpty()) return;
+        try {
+            JSONArray arr = all(c);
+            JSONObject o = new JSONObject();
+            o.put("role", "ai");
+            o.put("card", "music");
+            o.put("kw", kw == null ? "" : kw);
+            o.put("kg", kgList);
+            JSONArray its = new JSONArray();
+            for (MediaClient.Item it : items) {
+                if (it == null) continue;
+                JSONObject x = new JSONObject();
+                x.put("id", it.id == null ? "" : it.id);
+                x.put("title", it.title == null ? "" : it.title);
+                x.put("sub", it.sub == null ? "" : it.sub);
+                x.put("extra", it.extra == null ? "" : it.extra);
+                x.put("cover", it.cover == null ? "" : it.cover);
+                x.put("singer", it.singer == null ? "" : it.singer);
+                its.put(x);
+            }
+            if (its.length() == 0) return;
+            o.put("items", its);
+            o.put("t", System.currentTimeMillis());
+            arr.put(o);
+            write(c, arr);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 全部记录（文件坏了就返回空数组，不抛）。 */
     public static synchronized JSONArray all(Context c) {
         JSONArray out = new JSONArray();
@@ -133,6 +171,20 @@ public final class AiStore {
             if (o == null) continue;
             String role = "user".equals(o.optString("role")) ? "用户" : "助手";
             String t = o.optString("text", "").replace('\n', ' ').trim();
+            if (t.isEmpty() && "music".equals(o.optString("card"))) {
+                JSONArray its = o.optJSONArray("items");
+                StringBuilder list = new StringBuilder();
+                if (its != null) {
+                    for (int k = 0; k < its.length() && k < 5; k++) {
+                        JSONObject r = its.optJSONObject(k);
+                        if (r == null) continue;
+                        if (list.length() > 0) list.append("、");
+                        list.append(r.optString("title", ""));
+                    }
+                }
+                t = (o.optBoolean("kg", false) ? "酷狗歌单卡：「" : "搜歌卡「")
+                        + o.optString("kw", "") + "」列出：" + list;
+            }
             if (t.isEmpty() && "repos".equals(o.optString("card"))) {
                 JSONArray reps = o.optJSONArray("repos");
                 StringBuilder list = new StringBuilder();

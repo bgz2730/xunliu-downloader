@@ -40,6 +40,8 @@ public class FollowersActivity extends AppCompatActivity {
         Backdrop.install(this);
         Anim.pageIn(this);   // 页面进场：内容逐层浮上来
         Ui.bars(this, Prefs.dark(this));
+        // 2.30.288：关注者/正在关注这一层也换成那张卡 —— 跟搜索卡、详情卡、作者卡同一份数据
+        Sheet.pierceScreen(this, R.id.root);
 
         content = findViewById(R.id.content);
         final String login = getIntent().getStringExtra(EXTRA_LOGIN);
@@ -57,6 +59,10 @@ public class FollowersActivity extends AppCompatActivity {
 
         RecyclerView list = findViewById(R.id.userList);
         list.setLayoutManager(new LinearLayoutManager(this));
+        // 列表底部内距跟搜索列表同一口径，最后一条能贴到卡底
+        list.setClipToPadding(false);
+        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(),
+                list.getPaddingRight(), Sheet.listBottom(this));
         list.setItemAnimator(null);
         adapter = new UsersAdapter(items, new UsersAdapter.Callback() {
             @Override

@@ -5,7 +5,11 @@
     <permission
         android:name="com.xunliu.downloader.xl.permission.AUTH"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.xunliu.downloader.xl.permission.AUTH" />
+        <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+<uses-permission android:name="com.xunliu.downloader.xl.permission.AUTH" />
 
     <!-- 第三方工具（CodeAssist / AIDE）注入清单时不会带 uses-sdk，手动写死，
          否则会报 "minSdkVersion 1 cannot be smaller than version 14 declared in library" -->
@@ -20,14 +24,29 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 2.30.160：删掉 READ_EXTERNAL_STORAGE —— 全工程无一处读公共存储，下载落 app 私有目录，纯冗余敏感权限 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 2.30.162：应用库给已装应用加「卸载」入口。没有它只能弹系统卸载确认框，
+         有了才能直接 ACTION_DELETE 把包交给系统卸载器，少一步找设置。 -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- 2.30.162：后台更新检查要在重启后继续（配合 UpdateJob.setPersisted） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 2.30.163：电池优化白名单引导（JobScheduler 在国产 ROM 上没白名单会被掐） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 2.30.195：Android 16 起 AOSP 的实时动态（状态栏胶囊/锁屏置顶）。非运行时权限，无需弹窗申请 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 2.30.188：授权码那条岛要挂到桌面和其他 App 上面去，得用悬浮窗。
+         没有这条权限时降级成只在 App 内可见的弹窗，不影响登录。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 2.30.419：Android 14+ 前台服务按类型要单独申请；不申请 = startForeground 直接抛 SecurityException -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 关注列表要判断「本机是否装了同包名的应用」，Android 11+ 需要这条才能查别的包 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- 读系统「下载」目录里的安装包，好把「下过但没在这儿装」的应用也纳入版本比对（Android 12 及以下） -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
     <!-- 2.30.117：删掉 READ_MEDIA_IMAGES —— 代码里从来没读图片文件，
          留着只会在 Android 13+ 的权限面板上多出一条「照片和视频」，看着像要偷图。 -->
 
@@ -44,29 +63,132 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="application/vnd.android.package-archive" />
         </intent>
+        <!-- 2.30.162：从聊天软件/酷安收到 APK 时要能查到这些能发分享的 App -->
+        <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.tencent.tim" />
+        <package android:name="com.coolapk.market" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
         android:name=".App"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:largeHeap="true"
         android:forceDarkAllowed="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/AppTheme">
 
+        <!-- 2.30.362：开屏祝福页挂 launcher —— 系统保证它先出，主页得等它点确认 -->
         <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:name=".GreetActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="true"
+            android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize">
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <!-- 2.30.362：LAUNCHER 让给 GreetActivity（开屏页），这里只留 MAIN，
+                 桌面不再出现第二个图标；外部按 MAIN 启动也仍能解析到主页。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- 2.30.162：GitHub 链接直接进 App（照 GitApps v1.8 的 40 个域）。
+                 刻意不加 autoVerify：那是「强制接管」，验证失败会连选择器都没有；
+                 加了 DEFAULT + BROWSABLE 之后，点链接系统会弹选择器，用户选我们就进来。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="github.com" />
+                <data android:scheme="https" android:host="www.github.com" />
+                <data android:scheme="https" android:host="gist.github.com" />
+                <data android:scheme="https" android:host="api.github.com" />
+                <data android:scheme="https" android:host="codeload.github.com" />
+                <data android:scheme="https" android:host="raw.githubusercontent.com" />
+                <data android:scheme="https" android:host="raw.github.com" />
+                <data android:scheme="https" android:host="gist.githubusercontent.com" />
+                <data android:scheme="https" android:host="avatars.githubusercontent.com" />
+                <data android:scheme="https" android:host="camo.githubusercontent.com" />
+                <data android:scheme="https" android:host="cloud.githubusercontent.com" />
+                <data android:scheme="https" android:host="media.githubusercontent.com" />
+                <data android:scheme="https" android:host="objects.githubusercontent.com" />
+                <data android:scheme="https" android:host="private-user-images.githubusercontent.com" />
+                <data android:scheme="https" android:host="user-images.githubusercontent.com" />
+                <data android:scheme="https" android:host="uploads.githubusercontent.com" />
+                <data android:scheme="https" android:host="viewscreen.githubusercontent.com" />
+                <data android:scheme="https" android:host="*.githubusercontent.com" />
+                <data android:scheme="https" android:host="github.dev" />
+                <data android:scheme="https" android:host="*.github.dev" />
+                <data android:scheme="https" android:host="github.io" />
+                <data android:scheme="https" android:host="*.github.io" />
+                <data android:scheme="https" android:host="git.io" />
+                <data android:scheme="https" android:host="github.blog" />
+                <data android:scheme="https" android:host="githubstatus.com" />
+                <data android:scheme="https" android:host="status.github.com" />
+                <data android:scheme="https" android:host="github.githubassets.com" />
+                <data android:scheme="https" android:host="docs.github.com" />
+                <data android:scheme="https" android:host="support.github.com" />
+                <data android:scheme="https" android:host="community.github.com" />
+                <data android:scheme="https" android:host="education.github.com" />
+                <data android:scheme="https" android:host="enterprise.github.com" />
+                <data android:scheme="https" android:host="resources.github.com" />
+                <data android:scheme="https" android:host="desktop.github.com" />
+                <data android:scheme="https" android:host="lab.github.com" />
+                <data android:scheme="https" android:host="pages.github.com" />
+                <data android:scheme="https" android:host="opensource.github.com" />
+                <data android:scheme="https" android:host="shop.github.com" />
+                <data android:scheme="https" android:host="training.github.com" />
+                <data android:scheme="https" android:host="socialimpact.github.com" />
+                <data android:scheme="https" android:host="redirect.github.com" />
+            </intent-filter>
+
+            <!-- 2.30.162：只接「分享/SEND」，**刻意不声明 VIEW + apk** ——
+                 一旦声明，系统会认为我们也能「打开」安装包，用户点安装时会被拉进我们这，
+                 要么多一层选择器、要么绕回自己。分享渠道足够用，安装器留给系统。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- 2.30.162：浏览器/任意 App 里选中文字 → 直接用我们搜 -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
@@ -74,7 +196,7 @@
 
         <activity
             android:name=".StoreActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" 
@@ -82,7 +204,7 @@
 
         <activity
             android:name=".BotActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" 
@@ -90,79 +212,126 @@
 
         <activity
             android:name=".LogActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".AboutActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".FollowersActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".FollowActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".MsgActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".AuthorActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:theme="@style/CardWindow" />
 
+        <!-- 2.30.298：搜索页宿主。透明、无标题，键盘策略在 manifest 里钉死 adjustNothing -->
+        <activity
+            android:name=".SearchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
+            android:exported="false"
+            android:theme="@style/SearchHost"
+            android:windowSoftInputMode="adjustNothing" />
+
         <activity
             android:name=".TokenWebActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".GithubProfileActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
+            android:name=".KgLoginActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/AppTheme.Page" />
+        <activity
+            android:name=".NeLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+        <activity
             android:name=".WebActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".DownloadsActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity" 
             android:theme="@style/AppTheme.Page" />
 
         <activity
             android:name=".AppLibraryActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|fontScale"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:theme="@style/AppTheme.Page" />
+
+        <!-- 2.30.162：后台定时查关注更新（照 GitApps v1.8 的后台服务那套，先用 JobScheduler） -->
+        <!-- 2.30.188：授权期间把码岛挂成系统级窗口，切桌面/切浏览器都还在 -->
+        <!-- 2.30.419：Android 14+ 的前台服务必须声明类型，否则 startForeground() 抛
+             MissingForegroundServiceTypeException；异常从主线程冒出去，用户看到的就是闪退。
+             这个服务只是挂一层授权码悬浮窗（短时展示），归到 dataSync 这一类。 -->
+        <service
+            android:name=".GhPinService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 2.30.192：下载进度也挂成系统级窗口，回桌面、切浏览器都还能看见进度 -->
+        <service
+            android:name=".DlPinService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

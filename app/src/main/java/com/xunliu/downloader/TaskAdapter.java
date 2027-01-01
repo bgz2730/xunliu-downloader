@@ -46,8 +46,12 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
     /** 页面上手工铺行时也能复用同一套绑定逻辑（下载任务页已改为 ScrollView 布局）。 */
     public static void bindRow(Context ctx, View v, final Task t, final Callback cb) {
         View root = v;
-        root.setBackground(Ui.glass(ctx, Ui.R_CARD));
-        Ui.elev(root, 1);   // M3 level1：列表卡片（不写死 4f，走 token）
+        root.setBackground(cardBg(ctx));
+        Ui.elev(root, 2);   // 照稿给一层很浅的投影，卡从底色上浮起来一点
+        android.view.ViewGroup.LayoutParams clp = root.getLayoutParams();
+        if (clp instanceof android.widget.LinearLayout.LayoutParams) {
+            ((android.widget.LinearLayout.LayoutParams) clp).bottomMargin = dp(ctx, 10);
+        }
         TextView name = v.findViewById(R.id.name);
         TextView meta = v.findViewById(R.id.meta);
         TextView badge = v.findViewById(R.id.badge);
@@ -56,7 +60,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         TextView status = v.findViewById(R.id.status);
         TextView action = v.findViewById(R.id.action);
         TextView delete = v.findViewById(R.id.delete);
-        TextView pct = v.findViewById(R.id.pct);
+        RingPct pct = (RingPct) v.findViewById(R.id.pct);
         fill(ctx, root, name, meta, badge, iconBox, bar, status, action, delete, pct, t);
         // 2.30.18：线程明细展开/收起（跟参考软件一样，默认展开、点一下收起）
         final View threadBox = v.findViewById(R.id.threadBox);
@@ -114,7 +118,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                     (TextView) v.findViewById(R.id.status),
                     (TextView) v.findViewById(R.id.action),
                     (TextView) v.findViewById(R.id.delete),
-                    (TextView) v.findViewById(R.id.pct),
+                    (RingPct) v.findViewById(R.id.pct),
                     t);
         } catch (Throwable ignored) {
         }
@@ -127,9 +131,11 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
      */
     private static void renderThreads(Context ctx, View root, Task t) {
         if (root == null) return;
+        View panel = root.findViewById(R.id.threadPanel);
         View head = root.findViewById(R.id.threadHead);
         android.widget.LinearLayout box = root.findViewById(R.id.threadBox);
         if (head == null || box == null) return;
+        if (panel != null) panel.setBackground(panelBg(root.getContext()));
         java.util.List<DownloadEngine.ThreadView> vs = t.views;
         boolean running = t.status == Task.RUNNING;
         // 2.30.20：单连接（服务器不支持 Range / 排障开关）也要显示明细，否则用户看到的就是「没有」。
@@ -148,7 +154,9 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             vs = l;
         }
         boolean show = running && vs != null && !vs.isEmpty();
-        head.setVisibility(show ? View.VISIBLE : View.GONE);
+        // 2.30.217：整块面板（浅紫底 + 矩阵 + 脚注）一起显示/隐藏，不再只藏那行头
+        if (panel != null) panel.setVisibility(show ? View.VISIBLE : View.GONE);
+        head.setVisibility(View.VISIBLE);
         if (!show) {
             box.setVisibility(View.GONE);
             return;
@@ -157,13 +165,34 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         boolean userClosed = tag instanceof Boolean && (Boolean) tag;
         box.setVisibility(userClosed ? View.GONE : View.VISIBLE);
         TextView toggle = root.findViewById(R.id.threadToggle);
-        if (toggle != null) toggle.setText(userClosed ? "展开线程" : "收起线程");
+        if (toggle != null) toggle.setText(userClosed ? "展开明细 ⌄" : "收起明细 ⌃");
+        renderMini(root.getContext(), (android.widget.GridLayout) root.findViewById(R.id.mini), vs);
+        TextView tc = root.findViewById(R.id.threadCount);
+        if (tc != null) tc.setText(vs.size() + " 线程");
         TextView summary = root.findViewById(R.id.threadSummary);
         if (summary != null) {
             long block = vs.get(0).blockSize;
-            summary.setText((t.ranged ? vs.size() + " 线程" : "单连接")
-                    + " · 本块 "
-                    + (block > 0 ? Fmt.size(block) : "—") + " · 谁空谁领下一块");
+            if (t.ranged) {
+                // 2.30.146：这里原来只写「16 线程」，那是开出来的 worker 条数（设置里的并发值），
+                // 跟实际同时在拉的连接数不是一回事（日志 pool.state 的 conns 常在 1~8 跳）。
+                // 用户拿这两个数一对就判定「线程数量不准」。现在三个数分开：在跑几路 / 共几路 / 实际几条连接。
+                int live = 0;
+                for (int i = 0; i < vs.size(); i++) {
+                    if ("下载中".equals(vs.get(i).state)) live++;
+                }
+                int conns = 0;
+                try {
+                    conns = DownloadEngine.get(ctx.getApplicationContext()).connsOf(t);
+                } catch (Throwable ignored) {
+                }
+                // 稿口径：「活跃 16/16 路 · 分块 4.7 MB · 自动接续」
+                summary.setText("活跃 " + live + "/" + vs.size() + " 路"
+                        + (conns > 0 ? " · 连接 " + conns : "")
+                        + " · 分块 " + (block > 0 ? Fmt.size(block) : "—")
+                        + " · 自动接续");
+            } else {
+                summary.setText("单连接 · 分块 " + (block > 0 ? Fmt.size(block) : "—"));
+            }
         }
         // 行数变了（换了文件/线程数变了）才重建
         if (box.getChildCount() != vs.size()) {
@@ -209,6 +238,56 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         }
     }
 
+    /**
+     * 2.30.217：稿里的 8 列迷你矩阵。每格是一路线程，格子里的绿柱高度 = 该线程当前分块的完成度。
+     * 格子数变了才重建 View，平时只改柱高（每 500ms 一次，重建 16 个格子会掉帧）。
+     */
+    private static void renderMini(Context ctx, android.widget.GridLayout grid,
+                                   java.util.List<DownloadEngine.ThreadView> vs) {
+        if (grid == null || vs == null) return;
+        int cellH = dp(ctx, 22);
+        if (grid.getChildCount() != vs.size()) {
+            grid.removeAllViews();
+            for (int i = 0; i < vs.size(); i++) {
+                android.widget.FrameLayout cell = new android.widget.FrameLayout(ctx);
+                cell.setBackground(cellBg(ctx));
+                View fill = new View(ctx);
+                fill.setBackground(cellFill(ctx));
+                android.widget.FrameLayout.LayoutParams fp = new android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT, dp(ctx, 2));
+                fp.gravity = android.view.Gravity.BOTTOM;
+                cell.addView(fill, fp);
+                android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams(
+                        android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                        android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1, 1f));
+                gp.width = 0;
+                gp.height = cellH;
+                gp.setMargins(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
+                grid.addView(cell, gp);
+            }
+        }
+        for (int i = 0; i < vs.size() && i < grid.getChildCount(); i++) {
+            android.widget.FrameLayout cell = (android.widget.FrameLayout) grid.getChildAt(i);
+            if (cell == null || cell.getChildCount() == 0) continue;
+            View fill = cell.getChildAt(0);
+            DownloadEngine.ThreadView v = vs.get(i);
+            float p = v != null && v.blockSize > 0 ? (float) v.blockDone / v.blockSize : 0f;
+            if (p <= 0f) {
+                if (fill.getVisibility() != View.INVISIBLE) fill.setVisibility(View.INVISIBLE);
+                continue;
+            }
+            if (fill.getVisibility() != View.VISIBLE) fill.setVisibility(View.VISIBLE);
+            int hh = Math.max(dp(ctx, 2), (int) (cellH * Math.min(1f, p)));
+            android.widget.FrameLayout.LayoutParams lp =
+                    (android.widget.FrameLayout.LayoutParams) fill.getLayoutParams();
+            if (lp.height != hh) {
+                lp.height = hh;
+                lp.gravity = android.view.Gravity.BOTTOM;
+                fill.setLayoutParams(lp);
+            }
+        }
+    }
+
     /** 「104 KB / 2.2 MB」这种短写法（不写百分比，跟参考软件的「本块 x/y」同口径）。 */
     private static String pctText(long done, long size) {
         return Fmt.size(done) + " / " + Fmt.size(size);
@@ -218,15 +297,118 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
 
+    /** 卡片外观：白底 + 1px 边 + 20dp 圆角（稿里 dl-card 的规格）。暗色换深底。 */
+    static android.graphics.drawable.GradientDrawable cardBg(Context c) {
+        boolean dark = Ui.isDark(c);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 20));
+        g.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
+        g.setStroke(dp(c, 1), dark ? 0x1FFFFFFF : 0xFFEBE3F5);
+        return g;
+    }
+
+    /** 暂停/继续主钮：浅紫底 + 1px 边 + 11dp 圆角。 */
+    private static android.graphics.drawable.GradientDrawable actBg(Context c) {
+        boolean dark = Ui.isDark(c);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 11));
+        g.setColor(dark ? 0xFF262B3A : 0xFFF1ECFC);
+        g.setStroke(dp(c, 1), dark ? 0x33FFFFFF : 0xFFD8CDF5);
+        return g;
+    }
+
+    /** 删除钮：浅红底 + 1px 边 + 11dp 圆角。 */
+    private static android.graphics.drawable.GradientDrawable delBg(Context c) {
+        boolean dark = Ui.isDark(c);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 11));
+        g.setColor(dark ? 0xFF2E2026 : 0xFFFFF2F4);
+        g.setStroke(dp(c, 1), dark ? 0x33F07A93 : 0xFFF7CDD5);
+        return g;
+    }
+
+    /** 线程面板：浅紫底 + 1px 边 + 13dp 圆角。 */
+    private static android.graphics.drawable.GradientDrawable panelBg(Context c) {
+        boolean dark = Ui.isDark(c);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 13));
+        g.setColor(dark ? 0xFF20242E : 0xFFF8F5FD);
+        g.setStroke(dp(c, 1), dark ? 0x1FFFFFFF : 0xFFECE4F8);
+        return g;
+    }
+
+    /** 迷你矩阵格子的底：浅紫方块。 */
+    private static android.graphics.drawable.GradientDrawable cellBg(Context c) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 6));
+        g.setColor(Ui.isDark(c) ? 0xFF2B3040 : 0xFFE9E2F6);
+        return g;
+    }
+
+    /** 迷你矩阵格子里那根绿柱：底深顶亮，跟稿里的渐变一致。 */
+    private static android.graphics.drawable.GradientDrawable cellFill(Context c) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                        new int[]{0xFF28B46A, 0xFF4FD48E});
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(c, 6));
+        return g;
+    }
+
+    /**
+     * 剩余时间：稿里指标行右侧那行「剩余约 2 分 05 秒」。
+     * 算不出来（没速度 / 大小未知 / 不在跑）就返回空串，那一格自然不占宽。
+     */
+    private static String etaText(Task t) {
+        if (t == null || t.status != Task.RUNNING || t.speed <= 0 || t.size <= 0) return "";
+        long left = t.size - t.done;
+        if (left <= 0) return "";
+        long sec = left / Math.max(1L, t.speed);
+        if (sec < 60) return "剩余约 " + sec + " 秒";
+        if (sec < 3600) {
+            return "剩余约 " + (sec / 60) + " 分 " + String.format("%02d", sec % 60) + " 秒";
+        }
+        return "剩余约 " + (sec / 3600) + " 小时 " + ((sec % 3600) / 60) + " 分";
+    }
+
+    /** 把「4.7 MB/s」那段染成稿里的深绿加粗，后面「已下 x / y」保持灰。 */
+    private static CharSequence metricText(String speedPart, String rest, boolean live) {
+        if (speedPart == null || speedPart.isEmpty()) return rest;
+        String all = speedPart + rest;
+        android.text.SpannableString ss = new android.text.SpannableString(all);
+        if (live) {
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF1F9D58),
+                    0, speedPart.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    0, speedPart.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ss;
+    }
+
     private static void fill(Context ctx, View root, TextView name, TextView meta, TextView badge, View iconBox,
                              ChunkBar bar, TextView status, TextView action, TextView delete,
-                             TextView pct, Task t) {
+                             RingPct pct, Task t) {
         renderThreads(ctx, root, t);
+        TextView eta = root.findViewById(R.id.eta);
         name.setText(t.name == null ? "" : t.name);
         String sizeText = t.size > 0 ? Fmt.size(t.size) : "未知大小";
         String m = Fmt.host(t.url != null ? t.url : t.sourceUrl) + " · " + sizeText;
         if (t.ranged && t.chunkDone != null && t.chunkDone.length > 1) {
-            m += " · " + t.chunkDone.length + " 块 · " + t.chunkDone.length + " 线程明细";
+            // 块数和线程数分开写：块数是分片数，线程数是真干活的 worker 条数，混着写会被判「线程数量不准」
+            m += " · " + t.chunkDone.length + " 块";
+            java.util.List<DownloadEngine.ThreadView> tv = t.views;
+            if (tv != null && !tv.isEmpty()) m += " · " + tv.size() + " 路";
         } else if (t.status == Task.RUNNING) {
             m += " · 单连接";
             if (t.rangeWhy != null && !t.rangeWhy.trim().isEmpty()) m += "（" + t.rangeWhy + "）";
@@ -236,8 +418,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         badge.setText(ext);
         int from, to;
         if ("APK".equals(ext)) {
-            from = 0xFF8CEBA1;
-            to = 0xFF3BC96A;
+            from = 0xFF37C978;
+            to = 0xFF22AE63;
         } else if ("ZIP".equals(ext)) {
             from = 0xFF8FD6FF;
             to = 0xFF3D9BEF;
@@ -245,26 +427,28 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             from = 0xFFC3B0FF;
             to = 0xFF8365E6;
         }
-        iconBox.setBackground(Ui.gradient(ctx, Ui.R_BTN, from, to));
-        // 大小未知：没有百分比，进度条改成「流动」态（在跑，但量不出到哪了）
+        iconBox.setBackground(Ui.gradient(ctx, 13f, from, to));
         boolean unk = t.sizeUnknown();
         bar.setFlow(unk && t.status == Task.RUNNING);
         float pr = t.size > 0 ? (float) t.done / t.size : 0f;
         bar.setProgress(pr);
         bar.setFailed(t.status == Task.ERROR);
+
+        // 指标行：左边速度 + 已下，右边剩余时间（稿里就是这一左一右）
+        String sp = t.status == Task.RUNNING ? Fmt.speed(t.speed) : "";
         String st;
+        String speedPart = "";
         int color = Ui.textSecondary(ctx);
         switch (t.status) {
             case Task.RUNNING:
-                String sp = Fmt.speed(t.speed);
                 if (unk) {
-                    // 以前这里硬套 progress()==0 → 永远「0%」，看起来像卡住
-                    st = (sp.isEmpty() ? "连接中…" : sp + " · ") + "已下 " + Fmt.size(t.done) + "（大小未知）";
+                    speedPart = sp;
+                    st = unk && !sp.isEmpty() ? " · 已下 " + Fmt.size(t.done) : "已下 " + Fmt.size(t.done) + "（大小未知）";
                 } else {
-                    st = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
-                            + Fmt.size(t.done) + " / " + sizeText;
+                    speedPart = sp;
+                    st = (sp.isEmpty() ? " · 已下 " : " · 已下 ") + Fmt.size(t.done) + " / " + sizeText;
                 }
-                color = Ui.textPrimary(ctx);
+                color = Ui.textSoft(ctx);
                 break;
             case Task.PAUSED:
                 st = unk ? "已暂停 · 已下 " + Fmt.size(t.done)
@@ -285,29 +469,52 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 color = Ui.textTertiary(ctx);
                 break;
         }
-        status.setText(st);
-        status.setTextColor(color);
-        if (pct != null) {
-            pct.setBackground(Ui.chip(ctx, Ui.R_BTN));
-            if (t.status == Task.DONE) {
-                pct.setText("100%");
-                pct.setTextColor(ctx.getResources().getColor(R.color.success));
-            } else if (t.status == Task.ERROR) {
-                pct.setText("失败");
-                pct.setTextColor(ctx.getResources().getColor(R.color.danger));
-            } else if (unk) {
-                pct.setText(t.status == Task.RUNNING ? "下载中" : "待续");
-                pct.setTextColor(Ui.textSecondary(ctx));
-            } else {
-                pct.setText(t.progress() + "%");
-                pct.setTextColor(t.status == Task.RUNNING ? Ui.textPrimary(ctx) : Ui.textTertiary(ctx));
-            }
+        if (Task.RUNNING == t.status) {
+            status.setText(metricText(speedPart, st, true));
+        } else {
+            status.setText(st);
         }
-        action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
+        status.setTextColor(color);
+        if (eta != null) eta.setText(etaText(t));
+
+        if (pct != null) {
+            String pt;
+            int ring;
+            float shown = pr;
+            switch (t.status) {
+                case Task.DONE:
+                    pt = "100%";
+                    ring = 0xFF34B86C;
+                    shown = 1f;
+                    break;
+                case Task.ERROR:
+                    pt = "失败";
+                    ring = ctx.getResources().getColor(R.color.danger);
+                    shown = pr;
+                    break;
+                case Task.PAUSED:
+                    pt = unk ? "待续" : t.progress() + "%";
+                    ring = 0xFFB7A8E8;
+                    break;
+                case Task.RUNNING:
+                    pt = unk ? "下载中" : t.progress() + "%";
+                    ring = 0xFF34B86C;
+                    break;
+                case Task.QUEUED:
+                default:
+                    pt = t.progress() > 0 ? t.progress() + "%" : "排队";
+                    ring = 0xFFB7A8E8;
+                    break;
+            }
+            pct.setRing(shown, pt, ring);
+        }
+
+        action.setBackground(actBg(ctx));
+        action.setTextColor(Ui.isDark(ctx) ? 0xFFC5BAF3 : 0xFF5744CF);
         String act;
         switch (t.status) {
             case Task.RUNNING:
-                act = "暂停";
+                act = "暂停下载";
                 break;
             case Task.DONE:
                 act = "APK".equals(ext) ? "安装" : "打开";
@@ -316,10 +523,11 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 act = "重试";
                 break;
             default:
-                act = "继续";
+                act = "继续下载";
                 break;
         }
         action.setText(act);
+        delete.setBackground(delBg(ctx));
         delete.setText("删除");
     }
 
@@ -327,108 +535,10 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
     public void onBindViewHolder(VH h, int position) {
         final Task t = data.get(position);
         if (t == null) return;
-
-        h.card.setBackground(Ui.glass(ctx, Ui.R_CARD));
-        h.name.setText(t.name);
-
-        String sizeText = t.size > 0 ? Fmt.size(t.size) : "未知大小";
-        String meta = Fmt.host(t.url != null ? t.url : t.sourceUrl) + " · " + sizeText;
-        if (t.ranged && t.chunkDone != null && t.chunkDone.length > 1) {
-            meta += " · " + t.chunkDone.length + " 线程";
-        }
-        h.meta.setText(meta);
-
-        String ext = t.ext();
-        h.badge.setText(ext);
-        int from;
-        int to;
-        if ("APK".equals(ext)) {
-            from = 0xFF8CEBA1;
-            to = 0xFF3BC96A;
-        } else if ("ZIP".equals(ext)) {
-            from = 0xFF8FD6FF;
-            to = 0xFF3D9BEF;
-        } else {
-            from = 0xFFC3B0FF;
-            to = 0xFF8365E6;
-        }
-        h.iconBox.setBackground(Ui.gradient(ctx, Ui.R_BTN, from, to));
-
-        boolean unk2 = t.sizeUnknown();
-        h.bar.setFlow(unk2 && t.status == Task.RUNNING);
-        float p = t.size > 0 ? (float) t.done / t.size : 0f;
-        h.bar.setProgress(p);
-        h.bar.setFailed(t.status == Task.ERROR);
-
-        if (h.pct != null) {
-            h.pct.setBackground(Ui.chip(ctx, Ui.R_BTN));
-            if (t.status == Task.DONE) {
-                h.pct.setText("100%");
-                h.pct.setTextColor(ctx.getResources().getColor(R.color.success));
-            } else if (t.status == Task.ERROR) {
-                h.pct.setText("失败");
-                h.pct.setTextColor(ctx.getResources().getColor(R.color.danger));
-            } else if (unk2) {
-                h.pct.setText(t.status == Task.RUNNING ? "下载中" : "待续");
-                h.pct.setTextColor(Ui.textSecondary(ctx));
-            } else {
-                h.pct.setText(t.progress() + "%");
-                h.pct.setTextColor(t.status == Task.RUNNING ? Ui.textPrimary(ctx) : Ui.textTertiary(ctx));
-            }
-        }
-
-        String status;
-        int color = Ui.textSecondary(ctx);
-        switch (t.status) {
-            case Task.RUNNING:
-                String sp = Fmt.speed(t.speed);
-                if (unk2) {
-                    status = (sp.isEmpty() ? "连接中…" : sp + " · ") + "已下 " + Fmt.size(t.done) + "（大小未知）";
-                } else {
-                    status = (sp.isEmpty() ? "连接中…" : sp + " · ") + t.progress() + "% · "
-                            + Fmt.size(t.done) + " / " + sizeText;
-                }
-                color = Ui.textPrimary(ctx);
-                break;
-            case Task.PAUSED:
-                status = unk2 ? "已暂停 · 已下 " + Fmt.size(t.done)
-                        : "已暂停 · " + t.progress() + "% · " + Fmt.size(t.done);
-                color = Ui.textTertiary(ctx);
-                break;
-            case Task.DONE:
-                status = "✓ 已完成 · " + sizeText;
-                color = ctx.getResources().getColor(R.color.done_green);
-                break;
-            case Task.ERROR:
-                status = "✕ 失败 · " + clean(t.error);
-                color = ctx.getResources().getColor(R.color.danger);
-                break;
-            case Task.QUEUED:
-            default:
-                status = t.progress() > 0 ? "排队中 · " + t.progress() + "%" : "排队中 · " + sizeText;
-                color = Ui.textTertiary(ctx);
-                break;
-        }
-        h.status.setText(status);
-        h.status.setTextColor(color);
-
-        h.action.setBackground(Ui.subtle(ctx, Ui.R_BTN));
-        String act;
-        switch (t.status) {
-            case Task.RUNNING:
-                act = "暂停";
-                break;
-            case Task.DONE:
-                act = "APK".equals(ext) ? "安装" : "打开";
-                break;
-            case Task.ERROR:
-                act = "重试";
-                break;
-            default:
-                act = "继续";
-                break;
-        }
-        h.action.setText(act);
+        // 2.30.217：跟下载页手动铺行走同一个 fill，样式和数字不会两处跑偏
+        h.card.setBackground(cardBg(ctx));
+        fill(ctx, h.card, h.name, h.meta, h.badge, h.iconBox, h.bar,
+                h.status, h.action, h.delete, h.pct, t);
 
         h.card.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -465,7 +575,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
         final TextView status;
         final TextView action;
         final TextView delete;
-        final TextView pct;
+        final RingPct pct;
 
         VH(View v) {
             super(v);
@@ -478,7 +588,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             status = v.findViewById(R.id.status);
             action = v.findViewById(R.id.action);
             delete = v.findViewById(R.id.delete);
-            pct = v.findViewById(R.id.pct);
+            pct = (RingPct) v.findViewById(R.id.pct);
         }
     }
 

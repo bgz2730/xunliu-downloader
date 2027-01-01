@@ -433,7 +433,7 @@ public class BotActivity extends Activity {
 
     /** 配后端地址：你的服务端以 coding-agent 模式跑，App 只做前端。 */
     private void askBackend() {
-        final Dialog d = new Dialog(this);
+        final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(R.layout.dialog_backend);
         Sheet.style(d, this, R.id.card);

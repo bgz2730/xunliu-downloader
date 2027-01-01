@@ -1,19 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  搜索弹窗（2.30.237 照「深色玫瑰粉搜索」稿重做）。
+  结构：抓手 → 头部（标题/副行/✕）→ 搜索行（输入框 + 搜索）→ 1px 分隔 → 筛选区（两行，代码往里塞）
+        → 联想 → 作者条 → 加载圈 → 结果列表 → 底部提示。
+  卡片底色/描边/圆角/窗口尺寸全在 SearchSheet.open() 里按深浅两套给，XML 只定结构。
+-->
+<!-- 2.30.261：根改 FrameLayout —— 内容装进 cardBody，底栏由代码叠在最底层，
+     列表铺到卡底、从玻璃壳后面穿过去（跟主页商店一个观感），卡底不再留一格空。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/card"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingStart="18dp"
-    android:paddingTop="18dp"
-    android:paddingEnd="18dp"
-    android:paddingBottom="14dp">
+    android:layout_height="wrap_content">
 
+<LinearLayout
+    android:id="@+id/cardBody"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <View
+        android:id="@+id/searchHandle"
+        android:layout_width="44dp"
+        android:layout_height="3.5dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="2dp" />
+
+    <!-- 头部：标题 + 副行 + 关闭 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -27,8 +49,8 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="搜索结果"
-                android:textColor="@color/text_primary"
+                android:text="搜索"
+                android:textColor="#0F172A"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -40,63 +62,118 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text=""
-                android:textColor="@color/text_soft"
-                android:textSize="11sp" />
+                android:textColor="#64748B"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
-        <ImageView
+        <TextView
             android:id="@+id/searchClose"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:padding="6dp"
-            android:src="@drawable/ic_close"
-            android:tint="@color/text_primary" />
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="10dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="✕"
+            android:textColor="#475569"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 结果页也能直接改词再搜：输入框常驻，不用关掉重开 -->
+    <!-- 搜索行：输入框 + 右侧 GitHub|Gitee 分段（分段由 SearchSheet 加进来，照稿） -->
     <LinearLayout
+        android:id="@+id/searchRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp">
 
-        <EditText
-            android:id="@+id/searchInput"
+        <LinearLayout
+            android:id="@+id/searchInputBox"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="38dp"
             android:layout_weight="1"
-            android:background="@null"
-            android:hint="换个关键词再搜"
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_soft"
-            android:textSize="13sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="5dp">
 
-        <TextView
-            android:id="@+id/searchGo"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginStart="8dp"
-            android:gravity="center"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:text="搜索"
-            android:textColor="#FFFFFF"
-            android:textSize="12.5sp" />
+            <TextView
+                android:id="@+id/searchInputIco"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:text="🔍"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/searchInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="搜仓库、作者、关键字"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="0dp"
+                android:paddingEnd="6dp"
+                android:singleLine="true"
+                android:textColor="#0F172A"
+                android:textColorHint="#94A3B8"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/searchClear"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="✕"
+                android:textColor="#94A3B8"
+                android:textSize="10sp"
+                android:visibility="gone" />
+
+            <!-- 稿里的蓝色箭头按钮 38×28 / 10dp 圆角 -->
+            <TextView
+                android:id="@+id/searchGo"
+                android:layout_width="38dp"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="→"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
+
+    <View
+        android:id="@+id/searchDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1px" />
+
+    <!-- 紧凑筛选区：两行（来源分段 + 排序 / 语言 + 星标），内容由 SearchSheet 往里塞 -->
+    <LinearLayout
+        android:id="@+id/searchFilters"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="9dp" />
 
     <HorizontalScrollView
         android:id="@+id/searchSuggestScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
         android:scrollbars="none"
         android:visibility="gone">
 
@@ -111,23 +188,46 @@
         android:id="@+id/searchAuthor"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
         android:orientation="vertical"
         android:visibility="gone" />
 
-    <ProgressBar
-        android:id="@+id/searchLoading"
-        android:layout_width="26dp"
-        android:layout_height="26dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="18dp"
-        android:layout_marginBottom="10dp" />
+    <!-- 2.30.322：加载圈改成叠在列表上面 —— 以前它占在 LinearLayout 里，一显一隐
+         列表就上下跳 40dp，看着就是整页在闪。现在列表位置钉死不动。 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/searchList"
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/searchList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:nestedScrollingEnabled="false"
+            android:overScrollMode="never"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="0dp" />
+
+        <ProgressBar
+            android:id="@+id/searchLoading"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="center_horizontal|top"
+            android:layout_marginTop="24dp" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/searchFoot"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:nestedScrollingEnabled="false"
-        android:overScrollMode="never" />
+        android:gravity="center"
+        android:paddingTop="6dp"
+        android:paddingBottom="12dp"
+        android:text=""
+        android:textColor="#7A8494"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
 </LinearLayout>
+
+</FrameLayout>

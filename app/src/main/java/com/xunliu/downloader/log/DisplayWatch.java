@@ -99,7 +99,9 @@ public final class DisplayWatch {
                     public void onReceive(Context context, Intent intent) {
                         thermalState("power_save_changed");
                     }
-                }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+                }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                        android.os.Build.VERSION.SDK_INT >= 33
+                                ? Context.RECEIVER_NOT_EXPORTED : 0);   // 2.30.419：14+ 必须带 exported 标志
             } catch (Throwable ignored) {
             }
 

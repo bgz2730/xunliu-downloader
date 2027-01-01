@@ -114,7 +114,8 @@ public final class LogExplain {
     }
 
     /** 级别的中文解释。 */
-    private static String levelCn(String lvl) {
+    /** 级别中文；日志详情弹层也用。 */
+    public static String levelCn(String lvl) {
         if ("DEBUG".equals(lvl)) return "调试细节，默认不落盘";
         if ("INFO".equals(lvl)) return "正常流程";
         if ("WARN".equals(lvl)) return "出了岔子但还能继续";
@@ -123,7 +124,8 @@ public final class LogExplain {
     }
 
     /** 类别的中文解释。 */
-    private static String catCn(String cat) {
+    /** 类别中文；日志详情弹层也用。 */
+    public static String catCn(String cat) {
         if ("ux".equals(cat)) return "用户操作 / 页面 / 流程";
         if ("net".equals(cat)) return "网络与下载";
         if ("perf".equals(cat)) return "性能（耗时、掉帧）";
@@ -135,7 +137,8 @@ public final class LogExplain {
      * 事件名的中文说明：这个事件是什么时候打出来的。
      * 新增事件时在这里补一行，日志详情页就自动能看懂了。
      */
-    private static String eventCn(String ev) {
+    /** 事件中文；日志详情弹层也用。 */
+    public static String eventCn(String ev) {
         if (ev == null) return "";
         if (ev.equals("ui.click")) return "用户点了一个按钮 / 条目（click_to_render_ms = 点下去到首帧画出来的延迟）";
         if (ev.equals("page.enter")) return "进入了一个页面";
@@ -199,7 +202,8 @@ public final class LogExplain {
     }
 
     /** d 里字段的中文含义（单位也写清楚）。 */
-    private static String keyCn(String k) {
+    /** 字段中文释义；日志详情弹层的「字段明细」直接用。 */
+    public static String keyCn(String k) {
         if (k == null) return "";
         if (k.equals("traceId")) return "本次启动的唯一编号";
         if (k.equals("flowId")) return "这一次操作的编号";

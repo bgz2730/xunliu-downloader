@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -186,6 +187,23 @@ public final class Anim {
      * 按下去缩一点、松手弹回来。所有可点的卡片/按钮都挂这个，
      * 触感上是「实体按键」，也让用户明确知道点到了。
      */
+    /**
+     * 2.30.163：系统「动画时长缩放」被设成 0（无障碍 / 省电 / 开发者习惯）时，应用内动效也跟着关。
+     *
+     * <p>GitApps 1.8 的原文是 `The application layer intercepts the animation duration`。
+     * 系统已经对所有窗口动画生效了，但自绘的 fadeUp / slideIn 走的是我们自己 ValueAnimator，
+     * 系统管不着 —— 用户既然把动画关了，我们这边也该安静。
+     */
+    public static boolean systemAnimOff(Context c) {
+        try {
+            float f = android.provider.Settings.Global.getFloat(c.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            return f <= 0.01f;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static void press(final View v) {
         if (off()) return;
         press(v, 0.97f);

@@ -36,6 +36,11 @@ final class Dl {
         return v == null ? -1 : v;
     }
 
+    /** 2.30.163：现在有没有下载在跑（预加载要给它让路）。 */
+    static synchronized boolean busy() {
+        return !BUSY.isEmpty();
+    }
+
     static boolean ready(List<Repo> items) {
         for (Repo r : items) {
             if (CACHE.containsKey(r.fullName)) continue;

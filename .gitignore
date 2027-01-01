@@ -24,3 +24,10 @@ Thumbs.db
 *.aab
 *.zip
 !gradle/wrapper/gradle-wrapper.jar
+
+# ---------- 2.30.419：不许进公开仓库的东西 ----------
+# 内置网易云会员 Cookie（真实账号凭据，任何人拿到都能用这个号听付费曲）
+app/src/main/assets/ne_builtin_cookie.txt
+# 历史源码包（以前漏在根目录的几个大 zip）
+xunliu-*-source.zip
+xunliu-*-xl.apk

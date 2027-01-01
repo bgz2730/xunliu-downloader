@@ -30,12 +30,15 @@ import android.widget.Switch;
  */
 public class ToggleView extends View {
 
-    private static final int W_DP = 46;
-    private static final int H_DP = 26;
+    private static final int W_DP = 44;
+    private static final int H_DP = 25;
     private static final int GAP_DP = 3;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF track = new RectF();
+    private android.graphics.Shader trackShader;
+    private float shW = -1f, shH = -1f;
+    private int shFrom = 0, shTo = 0;
     private final android.widget.CompoundButton host;
 
     private boolean on;
@@ -50,6 +53,10 @@ public class ToggleView extends View {
 
     public ToggleView(Context c) {
         super(c);
+        // 2.30.316：滑块的 2dp 柔和投影靠 setShadowLayer 画，而硬件层只支持文字阴影 ——
+        // 不换软件层的话那颗圆的阴影在真机上根本不出现（设计稿有、屏幕没有）。
+        // 这块只有 56×32dp，走软件层代价可以忽略。
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         // 回调载体：只为了让调用方拿到的还是 CompoundButton
         host = new Switch(c);
         host.setChecked(false);
@@ -138,20 +145,35 @@ public class ToggleView extends View {
 
         int off = Ui.col(getContext(), R.color.switch_off);
         int acc = Ui.col(getContext(), R.color.accent);
-        int trackColor = blend(off, acc, p);
-        // 关态再压一点亮度，开态给一层同色阴影，观感上「亮起来」
-        paint.setColor(trackColor);
+        // 2.30.226：开态照稿走主题渐变（accentFrom → accentTo），关态还是那枚灰紫底
+        int from = Theme.accentFrom(getContext());
+        int to = Theme.accentTo(getContext());
+        paint.setColor(blend(off, from, p));
         paint.setAlpha((int) (0xE0 + 0x1F * p));
         cv.drawRoundRect(track, r, r, paint);
 
-        if (on || p > 0.01f) {
+        if (p > 0.01f) {
+            // 2.30.368：渐变只跟宽高与主题色有关，缓存住；原来动画每帧 new 一个 LinearGradient
+            if (trackShader == null || shW != w || shH != h || shFrom != from || shTo != to) {
+                trackShader = new android.graphics.LinearGradient(
+                        0, 0, w, h, from, to, android.graphics.Shader.TileMode.CLAMP);
+                shW = w;
+                shH = h;
+                shFrom = from;
+                shTo = to;
+            }
+            paint.setShader(trackShader);
+            paint.setAlpha((int) (255 * p));
+            cv.drawRoundRect(track, r, r, paint);
+            paint.setShader(null);
+            // 一层淡淡的同色外扩，看着像「亮起来」
             paint.setColor(acc);
-            paint.setAlpha((int) (38 * p));
+            paint.setAlpha((int) (34 * p));
             cv.drawRoundRect(track, r, r, paint);
         }
 
         // 滑块：20dp 圆，按下时半径 +1.2dp；位置从左 3dp 内边到右内边
-        float thumbBase = dp(10);
+        float thumbBase = dp(9.5f);
         float grow = dp(1.2f) * press;
         float rad = thumbBase + grow;
         float left = dp(GAP_DP) + thumbBase;
@@ -197,8 +219,8 @@ public class ToggleView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (!touching) return false;
                 if (Math.abs(e.getX() - downX) > dp(4)) {
-                    float left = dp(GAP_DP) + dp(10);
-                    float right = w - dp(GAP_DP) - dp(10);
+                    float left = dp(GAP_DP) + dp(9.5f);
+                    float right = w - dp(GAP_DP) - dp(9.5f);
                     float v = (e.getX() - left) / Math.max(1f, (right - left));
                     p = Math.max(0f, Math.min(1f, v));
                     invalidate();

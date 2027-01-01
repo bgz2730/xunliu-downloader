@@ -1,42 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 2.30.217：照下载任务稿重排的任务卡。
+     一张卡从上到下：图标 + 名称/来源 + 环形百分比 → 主进度条 → 速度/已下/剩余 → 线程面板 → 暂停/删除。
+     尺寸圆角全部对齐 ui-preview-d.html（白底 1px 边、20dp 圆角、padding 13dp）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
-    android:background="?android:attr/selectableItemBackground"
     android:orientation="vertical"
-    android:paddingStart="14dp"
-    android:paddingTop="14dp"
-    android:paddingEnd="14dp"
-    android:paddingBottom="10dp">
+    android:paddingStart="13dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="13dp"
+    android:paddingBottom="13dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:gravity="top"
         android:orientation="horizontal">
 
         <FrameLayout
             android:id="@+id/iconBox"
-            android:layout_width="54dp"
-            android:layout_height="54dp">
+            android:layout_width="44dp"
+            android:layout_height="44dp">
 
             <TextView
                 android:id="@+id/badge"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
+                android:includeFontPadding="false"
                 android:text="APK"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -44,93 +47,44 @@
                 android:id="@+id/name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="middle"
-                android:maxLines="1"
-                android:text="iDroid-beta.apk"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
+                android:text="Godot_v4.8-stable_android_editor.apk"
+                android:textColor="@color/ink_card"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/meta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:singleLine="true"
                 android:text="gh-proxy.com · 35.6 MB"
-                android:textColor="@color/text_soft"
-                android:textSize="11sp" />
+                android:textColor="@color/text_hint"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
-        <TextView
+        <com.xunliu.downloader.RingPct
             android:id="@+id/pct"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:gravity="center"
-            android:minWidth="48dp"
-            android:paddingStart="9dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="9dp"
-            android:paddingBottom="6dp"
-            android:text="0%"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp" />
     </LinearLayout>
 
     <com.xunliu.downloader.ChunkBar
         android:id="@+id/bar"
         android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:layout_marginTop="14dp" />
-
-    <LinearLayout
-        android:id="@+id/threadHead"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/threadSummary"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:text="16 线程 · 本块 2.2 MB"
-            android:textColor="@color/text_soft"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/threadToggle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingStart="10dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="2dp"
-            android:paddingBottom="6dp"
-            android:text="展开线程"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/threadBox"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:orientation="vertical"
-        android:visibility="gone" />
+        android:layout_height="7dp"
+        android:layout_marginTop="11dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -141,37 +95,145 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="✓ 已完成 · 35.6 MB"
-            android:textColor="@color/text_secondary"
+            android:singleLine="true"
+            android:text="4.7 MB/s · 已下 8.3 MB / 598 MB"
+            android:textColor="@color/text_soft"
             android:textSize="12sp" />
 
         <TextView
-            android:id="@+id/action"
+            android:id="@+id/eta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="66dp"
+            android:layout_marginStart="8dp"
+            android:text=""
+            android:textColor="@color/text_hint"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 线程面板：稿里的浅紫底小块，一行「活跃 N/N 路 · 分块 · 自动接续」，
+         下面 8 列迷你矩阵，再下面一行脚注。点「展开明细」才铺逐线程文字。 -->
+    <LinearLayout
+        android:id="@+id/threadPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="9dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:id="@+id/threadHead"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/threadSummary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="活跃 16/16 路 · 分块 4.7 MB · 自动接续"
+                android:textColor="@color/text_soft"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/threadToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="展开明细 ⌄"
+                android:textColor="@color/accent"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <android.widget.GridLayout
+            android:id="@+id/mini"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:columnCount="8" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="绿色越高 = 该线程当前分块下载越快"
+                android:textColor="@color/text_hint"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/threadCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="16 线程"
+                android:textColor="@color/text_hint"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/threadBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="11dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/action"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
             android:gravity="center"
-            android:paddingStart="16dp"
-            android:paddingTop="7dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="7dp"
-            android:text="暂停"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:includeFontPadding="false"
+            android:text="暂停下载"
+            android:textColor="@color/accent_dark"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/delete"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="2dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
             android:gravity="center"
-            android:paddingStart="14dp"
-            android:paddingTop="7dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="7dp"
+            android:includeFontPadding="false"
+            android:paddingStart="13dp"
+            android:paddingEnd="13dp"
             android:text="删除"
             android:textColor="@color/danger"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
-
 </LinearLayout>

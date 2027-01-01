@@ -91,14 +91,11 @@ public final class ClickChain {
             }
             end(old, "superseded");
         }
-        try {
-            JSONObject d = new JSONObject();
-            d.put("clickId", c.id);          // 这次点击的链路 id
-            d.put("page", c.page);           // 在哪个页面
-            d.put("label", c.label);         // 点了什么（已脱敏）
-            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_START, "点击开始 " + c.label, d);
-        } catch (Throwable ignored) {
-        }
+        // 2.30.150 日志降密：这里不再当场落 click.trace.start。
+        // 以前每次点击都 start + end 一对（1231-0059 那份日志 306 次点击 = 306 + 305 条，
+        // 加上 ui.click 305 条，一次点击三条日志，全是绿的 3~20ms 流水账）。
+        // 现在 start 只在「这次点击被判定为慢」时由 end() 补发（batched=1），
+        // 快点击攒进 click.summary 汇总，一条顶 N 次。ui.click 照旧每次一条（主指标不变）。
         return c.id;
     }
 
@@ -279,12 +276,122 @@ public final class ClickChain {
             boolean slowClick = total >= SLOW_CLICK_MS || c.slowestMs >= SLOW_STAGE_MS;
             d.put("stages", c.stgName.size());                          // 缓冲了几个阶段（慢点击会全部补发）
             d.put("stages_logged", slowClick ? 1 : 0);                   // 1 = 这次展开了逐阶段日志
-            if (slowClick) flushStages(c);
+            if (!slowClick) {
+                // 2.30.150 日志降密：快点击不再落 start / end / 阶段，直接攒进汇总。
+                // 判定口径和上面一致（总耗时 <120ms 且每段 <60ms 才算「不慢」），慢点击一条都不会被吞。
+                sumAdd(c, total, first, draw);
+                return;
+            }
+            // 慢点击：补一条 start（标 batched=1，说明是收尾时补发的），再接阶段、接 end，
+            // 顺序仍是 start → stage… → end，读日志的方式不用改。
+            flushStart(c);
+            flushStages(c);
             Logx.event(Logx.UX, LogEvents.CLICK_TRACE_END,
                     "点击链路 " + c.label + " · " + total + "ms"
                             + (first >= 0 && draw >= 0 ? "（首帧 " + first + " + 绘制 " + draw + "）" : "")
                             + " · 最慢 " + d.opt("slowest_stage") + " " + c.slowestMs + "ms"
                             + (total > budget * 2 ? " · 慢（>" + (budget * 2) + "ms）" : ""), d);
+            sumFlushIfIdle(now);   // 慢点击插进来时，把攒着的快点击汇总先落一条，别让它等太久
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ------------------------------------------------------ 快点击汇总（2.30.150）
+
+    /** 攒够这么多次快点击就落一条 click.summary。 */
+    private static final int SUM_EVERY = 10;
+    /** 或者最多攒这么久也落一条（毫秒），免得低频使用时汇总一直不出现。 */
+    private static final long SUM_GAP_MS = 60_000L;
+
+    private static int sumN;           // 攒了几次
+    private static long sumTotal;      // 累计 total_ms
+    private static long sumMax;        // 最慢那次 total_ms
+    private static long sumDraw;       // 累计 draw_ms（-1 的不计）
+    private static int sumDrawN;
+    private static long sumSince;      // 这一批第一次点击的时刻（uptimeMillis）
+    private static String sumSlowest = "";   // 这批里最慢的阶段名
+    private static long sumSlowestMs;
+
+    private static void sumAdd(Chain c, long total, long first, long draw) {
+        boolean full;
+        synchronized (LOCK) {
+            if (sumN == 0) sumSince = c.t0;
+            sumN++;
+            sumTotal += total;
+            if (total > sumMax) sumMax = total;
+            if (draw >= 0) {
+                sumDraw += draw;
+                sumDrawN++;
+            }
+            if (c.slowestMs > sumSlowestMs) {
+                sumSlowestMs = c.slowestMs;
+                sumSlowest = c.slowest == null ? "" : c.slowest;
+            }
+            full = sumN >= SUM_EVERY;
+        }
+        // 落盘放在锁外：Logx 虽然走异步队列，但没必要让写日志和点击数统计共用一个锁
+        if (full) sumFlush(SystemClock.uptimeMillis());
+    }
+
+    private static void sumFlushIfIdle(long now) {
+        boolean idle;
+        synchronized (LOCK) {
+            idle = sumN > 0 && now - sumSince >= SUM_GAP_MS;
+        }
+        if (idle) sumFlush(now);
+    }
+
+    /** 把攒着的快点击落成一条 click.summary（n=0 时什么也不做）。 */
+    private static void sumFlush(long now) {
+        final int n;
+        final long total, max, draw, drawN, since;
+        final String stage;
+        final long stageMs;
+        synchronized (LOCK) {
+            if (sumN <= 0) return;
+            n = sumN;
+            total = sumTotal;
+            max = sumMax;
+            draw = sumDraw;
+            drawN = sumDrawN;
+            since = sumSince;
+            stage = sumSlowest;
+            stageMs = sumSlowestMs;
+            sumN = 0;
+            sumTotal = 0;
+            sumMax = 0;
+            sumDraw = 0;
+            sumDrawN = 0;
+            sumSlowest = "";
+            sumSlowestMs = 0;
+            sumSince = 0;
+        }
+        try {
+            JSONObject d = new JSONObject();
+            d.put("n", n);                                          // 合并了几次点击
+            d.put("span_ms", Math.max(0, now - since));              // 这一批覆盖的时间范围
+            d.put("avg_ms", n > 0 ? total / n : 0);                  // 平均 total_ms
+            d.put("max_ms", max);                                    // 最慢那次
+            if (drawN > 0) d.put("avg_draw_ms", draw / drawN);        // 平均绘制耗时
+            d.put("slowest_stage", stage);                            // 这批里最慢的阶段名
+            d.put("slowest_ms", stageMs);                             // 那个阶段的耗时
+            d.put("note", "快点击合并汇总（单次 total<" + SLOW_CLICK_MS + "ms 且每段<"
+                    + SLOW_STAGE_MS + "ms）；慢点击仍单独出 click.trace.start/end");
+            Logx.event(Logx.UX, "click.summary",
+                    "快点击 " + n + " 次合并 · 平均 " + d.opt("avg_ms") + "ms · 最慢 " + max + "ms", d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 慢点击收尾时补发 click.trace.start（和 2.16.x 的字段完全一致，多一个 batched=1）。 */
+    private static void flushStart(Chain c) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("clickId", c.id);
+            d.put("page", c.page);
+            d.put("label", c.label);
+            d.put("batched", 1);              // 1 = 收尾时补发的（不是按下那一刻实时打的）
+            Logx.event(Logx.UX, LogEvents.CLICK_TRACE_START, "点击开始 " + c.label, d);
         } catch (Throwable ignored) {
         }
     }

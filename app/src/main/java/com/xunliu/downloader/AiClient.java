@@ -31,11 +31,11 @@ import java.util.Locale;
  */
 public final class AiClient {
 
-    /** 内置接口（用户的服务商，OpenAI 兼容 /chat/completions）。 */
-    public static final String DEFAULT_BASE = "https://api.h7eec5fb6.nyat.app:57066/v1";
+    /** 内置接口（用户的服务商，OpenAI 兼容 /chat/completions）。2.30.161 起换成 mz.rqez.cn。 */
+    public static final String DEFAULT_BASE = "https://mz.rqez.cn/v1";
 
-    /** 内置模型。 */
-    public static final String DEFAULT_MODEL = "deepseek-daypass";
+    /** 内置模型（2.30.161 换成服务商给的模型名，不再带 -1214 尾巴）。 */
+    public static final String DEFAULT_MODEL = "deepseek-v4.1-flash";
 
     /** 上一次请求实际落到哪个模型（响应体里的 model 字段，可能和请求名不一样）。 */
     public static volatile String LAST_MODEL = "";
@@ -48,7 +48,7 @@ public final class AiClient {
     /**
      * 内置 Key：XOR + Base64 混淆，运行时还原（见 AiVault.deob）。
      */
-    private static final String BUILTIN_KEY_OBF = "RFwaT05CGgIGBgFTAgNVBQMPUQ8EBwRRAwdUDgAGUwIGBgQHUQMFUgBRBgUFUQU=";
+    private static final String BUILTIN_KEY_OBF = "RFwaVlRDGmUDX3x7ZlMAUXFcAFBjW2NifQV4flBtfQBRZVAEegZgQQZSbnxkQmZAflg=";
 
     private AiClient() {
     }
@@ -70,8 +70,14 @@ public final class AiClient {
             + "\"description\":\"把某个仓库最新 Release 的 APK 送进下载队列\",\"parameters\":{\"type\":\"object\","
             + "\"properties\":{\"repo\":{\"type\":\"string\",\"description\":\"owner/repo，例如 topjohnwu/Magisk\"}},\"required\":[\"repo\"]}}},"
             + "{\"type\":\"function\",\"function\":{\"name\":\"search_music\","
-            + "\"description\":\"搜音乐（酷狗曲库），结果在界面出卡片、可直接播放。用户说听歌、找歌、放某首歌时用它。\","
+            + "\"description\":\"搜音乐（网易云曲库），结果在界面出卡片、可直接播放。用户说听歌、找歌、放某首歌时用它。\","
             + "\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"歌名或歌手\"}},\"required\":[\"query\"]}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"kugou_playlists\","
+            + "\"description\":\"打开用户自己的网易云歌单（要设置里登录网易云）。用户说我的歌单、网易云歌单、收藏的歌时用它。\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"kugou_playlist_songs\","
+            + "\"description\":\"把用户网易云某个歌单里的歌拉出来出卡片。用户点名某个歌单（如我的喜欢、某某歌单）时用它。\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"歌单名，可空=第一个歌单\"}},\"required\":[]}}},"
             + "{\"type\":\"function\",\"function\":{\"name\":\"installed_app\","
             + "\"description\":\"查用户手机上装了什么应用、版本号多少（本机 PackageManager 真数据）。问『我装的微信什么版本』『有没有装 X』时用它。\","
             + "\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"应用名或包名，空则列最近 10 个\"}},\"required\":[]}}},"
@@ -226,7 +232,8 @@ public final class AiClient {
             now = "";
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("你是这个应用内置的助手。回答短、直接、说人话，不客套、不铺垫、不复述问题。\n");
+        sb.append("你叫小G，是这个应用内置的助手（界面上那个 3D 小模型就是你）。"
+                + "被问到身份/名字就说「我是小G」。回答短、直接、说人话，不客套、不铺垫、不复述问题。\n");
         sb.append("\n当前环境（用户问时间、日期、版本、机型，就直接报下面的，别说不看时间）：\n");
         sb.append("- 现在：").append(now).append("（Asia/Shanghai，UTC+8）\n");
         sb.append("- 应用：迅流下载 ").append(AppConfig.VERSION_NAME)
@@ -457,8 +464,7 @@ public final class AiClient {
         }
         if (d.contains("额度") || d.contains("quota") || d.contains("balance")) {
             return "接口额度用完了：这个中转的通用分组（glm/kimi/qwen 这些）已经超限，"
-                    + "只剩 deepseek-daypass 日卡组能用，而它落的是 deepseek-v4.1-flash 小模型。"
-                    + "想用真 DeepSeek 大模型得换官方 Key。";
+                    + "换一个分组或者换官方 Key 再试。";
         }
         if (d.length() > 220) d = d.substring(0, 220) + "…";
         return "HTTP " + code + (d.isEmpty() ? "" : " · " + d);
@@ -528,7 +534,7 @@ public final class AiClient {
                     body.put("temperature", 0.35);
                     body.put("max_tokens", maxTokens);
                     // 2.30.41：**不发 reasoning_effort**，让服务端走模型自己的默认深度。
-                    // 实测（同题 deepseek-daypass）：不传 → 推理 6946~37666 字符、答得最细；
+                    // 实测（同题同服务商）：不传 → 推理 6946~37666 字符、答得最细；
                     // 传 high → 13784；传 max → 772；传 low → 0 且答错（把 UNSPECIFIED 说成"会布局全部 item"）。
                     // 也就是说低/中档是关思考，显式高档反而被服务端当成上限压住，什么都不传最深。
                     String[] res = postRetry(url, auth, body);
@@ -574,8 +580,7 @@ public final class AiClient {
                         }
                         if (d.contains("额度") || d.contains("quota") || d.contains("balance")) {
                             err = "接口额度用完了：这个中转的通用分组（glm/kimi/qwen 这些）已经超限，"
-                                    + "只剩 deepseek-daypass 日卡组能用，而它落的是 deepseek-v4.1-flash 小模型。"
-                                    + "想用真 DeepSeek 大模型得换官方 Key。";
+                                    + "换一个分组或者换官方 Key 再试。";
                         } else {
                             if (d.length() > 220) d = d.substring(0, 220) + "…";
                             err = "HTTP " + code + (d.isEmpty() ? "" : " · " + d);

@@ -253,7 +253,13 @@ public final class ImageLoader {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inPreferredConfig = Bitmap.Config.ARGB_8888;
         o.inSampleSize = sample(f.getAbsolutePath(), target);
-        Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        Bitmap b = null;
+        try {
+            b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        } catch (Throwable e) {
+            // 2.30.145：三星等 ROM 内存紧张时 decodeFile 会直接抛 OOM —— 一张缩略图不该把列表带崩
+            System.gc();
+        }
         return (b == null || b.isRecycled()) ? null : b;
     }
 

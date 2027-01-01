@@ -15,6 +15,11 @@ public class ChunkBar extends View {
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    // 2.30.316：流动光带是 1100ms 无限循环，每帧都 new 一个 LinearGradient。渐变只跟
+    // 「带宽 + 起止色」有关，位置用 canvas.translate 平移就行 —— 缓存住只在三者变了才重建。
+    private Shader bandShader;
+    private float bandW = -1f;
+    private int bandFrom = 0, bandTo = 0;
     private float progress = 0f;
     private int colorFrom = 0xFFA8F7C6;
     private int colorTo = 0xFF35CE6E;
@@ -125,17 +130,27 @@ public class ChunkBar extends View {
 
         if (flow) {
             // 一块 34% 宽的亮带从左边扫到右边（-34% → 100%），首尾各留一点余量
-            float bandW = ww * 0.34f;
-            float x = (ww + bandW) * flowPos - bandW;
+            float bw = ww * 0.34f;
             int from = failed ? 0xFFFFA79A : colorFrom;
             int to = failed ? 0xFFE5483F : colorTo;
-            fillPaint.setShader(new LinearGradient(x, 0, x + bandW, 0, from, to, Shader.TileMode.CLAMP));
-            float l = Math.max(0f, x), r2 = Math.min(ww, x + bandW);
-            if (r2 > l) {
-                rect.set(l, 0, r2, hh);
-                canvas.drawRoundRect(rect, r, r, fillPaint);
+            boolean rebuild = bandShader == null || bandW != bw || from != bandFrom || to != bandTo;
+            float x = (ww + bw) * flowPos - bw;
+            if (rebuild) {
+                bandShader = new LinearGradient(0, 0, bw, 0, from, to, Shader.TileMode.CLAMP);
+                bandW = bw;
+                bandFrom = from;
+                bandTo = to;
             }
-            fillPaint.setShader(null);
+            float l = Math.max(0f, x), r2 = Math.min(ww, x + bw);
+            if (r2 > l) {
+                canvas.save();
+                canvas.translate(l, 0);
+                rect.set(0, 0, r2 - l, hh);
+                fillPaint.setShader(bandShader);
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+                fillPaint.setShader(null);
+                canvas.restore();
+            }
             return;
         }
         if (progress <= 0f) return;

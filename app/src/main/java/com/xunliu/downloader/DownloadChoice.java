@@ -37,7 +37,7 @@ class DownloadChoice {
         if (act == null || act.isFinishing()) return;
         if (TextUtils.isEmpty(url)) return;
 
-        final Dialog d = new Dialog(act);
+        final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -128,6 +128,8 @@ class DownloadChoice {
 
         TextView s = new TextView(act);
         s.setText(desc);
+        // 2.30.166：版本选择行的说明接自动翻译（Release 摘要常是英文）
+        if (!TextUtils.isEmpty(desc)) AutoTr.into(act, s, desc);
         s.setTextSize(10f);
         s.setTextColor(Ui.textTertiary(act));
         s.setPadding(0, Ui.dp(act, 2), 0, 0);

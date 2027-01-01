@@ -23,8 +23,9 @@ import java.util.concurrent.Executors;
  * <p>移植自 GitApps v1.6.3（作者 lhjyxy99，GPL-3.0）的 recognition_db /
  * recognition_logic，**按 Java 重写**，只保留两条在本机就能算完的路径：
  * <ul>
- *   <li>本地库精确命中（assets/recognition_db.txt，8952 条）：tier=auto 算「已识别」，
- *       tier=pending（同包名多仓）算「待确认」；</li>
+ *   <li>本地库精确命中（assets/recognition_db.txt，2.30.162 换成 v3：13446 行 / 13231 唯一包名）：
+ *       tier=auto 算「已识别」，tier=pending（同包名多仓）算「待确认」；
+ *       pending 行若带签名指纹（SHA-256），用已安装 APK 的实际签名裁决唯一仓库；</li>
  *   <li>包名解析候选：io.github.owner.repo / com.github.owner.repo → 「待确认」，
  *       因为包名只能算线索，不能算证据。</li>
  * </ul>
@@ -38,14 +39,21 @@ public final class Recognition {
         /** owner/repo（保留库里的原始大小写）。 */
         public final String full;
         /** auto / pending。 */
-        public final String tier;
+        public String tier;
         /** 是不是从包名解析出来的（库里没有这条）。 */
         public final boolean guessed;
+        /** 库里给这条同包名候选配的签名指纹（SHA-256 大写，可能为空）。 */
+        public final String fp;
 
         Hit(String full, String tier, boolean guessed) {
+            this(full, tier, guessed, "");
+        }
+
+        Hit(String full, String tier, boolean guessed, String fp) {
             this.full = full;
             this.tier = tier == null ? "" : tier;
             this.guessed = guessed;
+            this.fp = fp == null ? "" : fp;
         }
 
         /** 能不能直接当「已识别」用（不需要用户再确认）。 */
@@ -98,9 +106,14 @@ public final class Recognition {
                     if (b <= a + 1) continue;
                     String pkg = line.substring(0, a).trim();
                     String full = line.substring(a + 1, b).trim();
-                    String tier = line.substring(b + 1).trim();
+                    String rest = line.substring(b + 1);
+                    // 2.30.162：v3 库有第 4 列（签名指纹）。旧代码整段当 tier，
+                    // 结果 tier 变成 "auto\t<指纹>"，auto() 全部失配 —— 这里按 tab 再切一刀。
+                    int c4 = rest.indexOf('\t');
+                    String tier = (c4 < 0 ? rest : rest.substring(0, c4)).trim();
+                    String fp = c4 < 0 ? "" : rest.substring(c4 + 1).trim();
                     if (pkg.isEmpty() || full.isEmpty()) continue;
-                    String one = full + "\t" + tier;
+                    String one = full + "\t" + tier + "\t" + fp;
                     String old = MAP.get(pkg);
                     if (old == null) {
                         MAP.put(pkg, one);
@@ -143,11 +156,14 @@ public final class Recognition {
                 int t = one.indexOf('\t');
                 if (t <= 0) continue;
                 String full = one.substring(0, t).trim();
-                String tier = one.substring(t + 1).trim();
+                String rest = one.substring(t + 1);
+                int t2 = rest.indexOf('\t');
+                String tier = (t2 < 0 ? rest : rest.substring(0, t2)).trim();
+                String fp = t2 < 0 ? "" : rest.substring(t2 + 1).trim();
                 if (full.isEmpty()) continue;
                 boolean dup = false;
                 for (Hit h : out) if (h.full.equalsIgnoreCase(full)) dup = true;
-                if (!dup) out.add(new Hit(full, tier, false));
+                if (!dup) out.add(new Hit(full, tier, false, fp));
             }
         }
         // 库里没有 → 看包名本身是不是 io.github.owner.repo 这种
@@ -156,6 +172,46 @@ public final class Recognition {
             if (g != null) out.add(new Hit(g[0] + "/" + g[1], "pending", true));
         }
         return out;
+    }
+
+    /**
+     * 2.30.162：同包名多仓时用签名指纹裁决。
+     *
+     * <p>库里 pending 行可能带签名 SHA-256：读已安装 APK 的实际签名、算哈希、和候选逐条比，
+     * 命中就把那条提成 auto、其余降成 pending，用户不用再猜。
+     * 只在「多条候选 + 至少一条带指纹」时做，读签名本身有开销。
+     * 返回是否发生了裁决。
+     */
+    public static boolean refineBySignature(Context c, String pkg, List<Hit> hits) {
+        if (hits == null || hits.size() < 2) return false;
+        String want = null;
+        for (Hit h : hits) if (h.fp != null && !h.fp.isEmpty()) { want = h.fp; break; }
+        if (want == null) return false;
+        String actual = signatureHex(c, pkg);
+        if (actual == null || actual.isEmpty()) return false;
+        boolean changed = false;
+        for (Hit h : hits) {
+            if (h.fp.isEmpty()) { h.tier = "pending"; continue; }
+            if (h.fp.equalsIgnoreCase(actual)) { h.tier = "auto"; changed = true; }
+            else h.tier = "pending";
+        }
+        return changed;
+    }
+
+    /** 已安装包的签名 SHA-256（大写无分隔）；读不到返回空串。 */
+    private static String signatureHex(Context c, String pkg) {
+        try {
+            android.content.pm.PackageInfo pi = c.getPackageManager()
+                    .getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES);
+            if (pi == null || pi.signatures == null || pi.signatures.length == 0) return "";
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(pi.signatures[0].toByteArray());
+            StringBuilder sb = new StringBuilder(d.length * 2);
+            for (byte x : d) sb.append(String.format(Locale.US, "%02X", x));
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /**

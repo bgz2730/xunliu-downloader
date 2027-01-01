@@ -10,12 +10,83 @@ public final class Prefs {
 
     private static final String FILE = "xunliu_prefs";
     private static final String KEY_DARK = "dark";
+    // 2.30.227：颜色模式第三态「跟随系统」只加一个标记位，原有 dark 键语义不变
+    private static final String KEY_DARK_FOLLOW = "dark_follow";
 
     private Prefs() {
     }
 
     private static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * 2.30.145：SharedPreferences 体检 + 自愈。
+     *
+     * <p>换机（三星 SmartSwitch）、恢复备份、断电写坏，都可能让同一 key 的类型对不上：
+     * 上次存的是 boolean，这次读 int —— 一读就 ClassCastException，直接崩在启动路径上，
+     * 用户看到的就是「打开就闪退」，而且重装才恢复。这里在 Application.onCreate 最前面跑一遍，
+     * 坏文件先备份到 files/prefs_broken_*.xml 再清空重建，功能回默认值，但软件能开。
+     */
+    public static void sanitize(Context c) {
+        SharedPreferences p = sp(c);
+        boolean bad = false;
+        try {
+            p.getAll();                 // XML 本身写坏时，解析在这一步抛
+        } catch (Throwable e) {
+            bad = true;
+        }
+        if (!bad) {
+            try {
+                // 抽查最容易类型错位的一组（boolean / int / string）
+                p.getBoolean(KEY_DARK, false);
+                p.getBoolean("pet_alpha", false);
+                p.getBoolean("pet_couple", false);
+                p.getBoolean("pet_quiet", false);
+                p.getInt("pet_size", 60);
+                p.getString("pet_style", "cat");
+            } catch (Throwable e) {
+                bad = true;
+            }
+        }
+        if (!bad) {
+            try {
+                p.getFloat("ai_x", 0f);
+                p.getFloat("ai_y", 0f);
+            } catch (Throwable e) {
+                // 只是 AI 小模型的位置丢了，不值得清全库：直接按默认值重写这两个键
+                try {
+                    p.edit().putFloat("ai_x", 0f).putFloat("ai_y", 0f).apply();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        if (bad) resetBroken(c);
+    }
+
+    /** 坏掉的那份先留个副本（出问题时还能看），再清空重建。 */
+    private static void resetBroken(Context c) {
+        try {
+            String dir = c.getApplicationInfo().dataDir + "/shared_prefs";
+            java.io.File src = new java.io.File(dir, FILE + ".xml");
+            if (src.isFile()) {
+                java.io.File dst = new java.io.File(c.getFilesDir(),
+                        "prefs_broken_" + System.currentTimeMillis() + ".xml");
+                java.io.FileInputStream in = new java.io.FileInputStream(src);
+                java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                out.close();
+                in.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            sp(c).edit().clear().commit();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 默认白色主题。 */
@@ -40,6 +111,51 @@ public final class Prefs {
     }
 
     // ---------------------------------------------------------------- AI 助手（2.30.27）
+    /** 酷狗音乐个人 Cookie（2.30.379）：userid + token 等，空 = 未登录。 */
+    public static String kugouCookie(Context c) {
+        return sp(c).getString("kg_cookie", "");
+    }
+
+    public static void setKugouCookie(Context c, String v) {
+        sp(c).edit().putString("kg_cookie", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 网易云 Cookie（2.30.392）：核心是 MUSIC_U，空 = 未登录。 */
+    public static String neeCookie(Context c) {
+        return sp(c).getString("nee_cookie", "");
+    }
+
+    public static void setNeeCookie(Context c, String v) {
+        sp(c).edit().putString("nee_cookie", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 内置账号池地址（2.30.393）：放一份 Cookie 文本，启动时拉下来，换 Cookie 不用发版。 */
+    public static String neePoolUrl(Context c) {
+        return sp(c).getString("nee_pool_url", "");
+    }
+
+    public static void setNeePoolUrl(Context c, String v) {
+        sp(c).edit().putString("nee_pool_url", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 池子拉下来的 Cookie 缓存。 */
+    public static String neePoolCookie(Context c) {
+        return sp(c).getString("nee_pool_cookie", "");
+    }
+
+    public static void setNeePoolCookie(Context c, String v) {
+        sp(c).edit().putString("nee_pool_cookie", v == null ? "" : v.trim()).apply();
+    }
+
+    /** 网易云昵称缓存，只用来在设置页显示「已连接：xxx」。 */
+    public static String neeNick(Context c) {
+        return sp(c).getString("nee_nick", "");
+    }
+
+    public static void setNeeNick(Context c, String v) {
+        sp(c).edit().putString("nee_nick", v == null ? "" : v.trim()).apply();
+    }
+
     /** AI 接口地址（OpenAI 兼容，含 /v1）。空 = 用 AiClient.DEFAULT_BASE。 */
     public static String aiBase(Context c) {
         return sp(c).getString("ai_base", "");
@@ -147,6 +263,46 @@ public final class Prefs {
 
     public static void setAutoTr(Context c, boolean on) {
         sp(c).edit().putBoolean("auto_tr", on).apply();
+    }
+
+    // ------------------------------------------------------------ 翻译引擎池（2.30.171）
+    // 照 GitApps 1.8 的「Translation engine (tap to move up, switch to start and stop)」：
+    // 每条引擎可单独开关，关到只剩一条时禁止再关（Keep at least one translation engine open）。
+
+    public static boolean trOn(Context c, String id) {
+        // 2.30.172：默认开哪些，按「现在真能用」定，不是全都开。
+        //   edge   —— edge.microsoft.com/translate/auth 实测 404，微软把这条免费口关了；
+        //   google / gtx5 —— 国内长期不通，开着只是每次白等超时；
+        //   simply —— 公共实例上游 upstream connect error。
+        // 只留必应、有道、MyMemory 三条默认开，够用且不拖。
+        return sp(c).getBoolean("tr_on_" + id, defaultOn(id));
+    }
+
+    private static boolean defaultOn(String id) {
+        if ("edge".equals(id) || "google".equals(id) || "gtx5".equals(id) || "simply".equals(id)) return false;
+        return true;   // ai / bing / youdao / mymemory 默认开
+    }
+
+    public static void setTrOn(Context c, String id, boolean on) {
+        sp(c).edit().putBoolean("tr_on_" + id, on).apply();
+    }
+
+    /** 用户手动置顶过的引擎，逗号分隔，靠前优先。 */
+    public static String trTop(Context c) {
+        return sp(c).getString("tr_top", "");
+    }
+
+    public static void setTrTop(Context c, String v) {
+        sp(c).edit().putString("tr_top", v == null ? "" : v).apply();
+    }
+
+    /** "成功率(0~100),平均毫秒" 两段；没测过返回 null。 */
+    public static String trStat(Context c, String id) {
+        return sp(c).getString("tr_stat_" + id, null);
+    }
+
+    public static void setTrStat(Context c, String id, String v) {
+        sp(c).edit().putString("tr_stat_" + id, v == null ? "" : v).apply();
     }
 
     /** 下完安装包是否自动弹系统安装器（默认开；后台时不弹，交给完成通知）。 */
@@ -324,12 +480,16 @@ public final class Prefs {
         sp(c).edit().putBoolean("anim_on", on).apply();
     }
 
-    /** 下载线程数：1~16，默认 4。大文件分段并发，代理站不稳时也更容易跑满。 */
+    /** 下载线程数：1~32，默认 8。大文件分段并发，代理站不稳时也更容易跑满。 */
     public static int threads(Context c) {
         // 2.30.16：默认对齐参考实现的 defaultConnections = 16
         // （downloader.dart:687）。上限放到 32（它 128，手机没必要且必被反代限流），
         // 设置里 1~32 手调，蜂窝网络由引擎封到 16。
-        return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 16)));
+        // 2.30.150：默认值从 16 降到 8。16 路在 4G / 弱 Wi-Fi 上跑大文件实测反而更慢
+        // （分片互相挤，握手/重试开销翻倍，日志里单分片速度忽高忽低到 63B/s~7MB/s）。
+        // 8 路是「带宽能吃满、请求开销不炸」的折中；引擎还会按文件大小再动态封顶，
+        // 用户手动设的值一律尊重（老装机用户存的 16 不会被改）。
+        return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 12)));
     }
 
     public static void setThreads(Context c, int n) {
@@ -346,12 +506,37 @@ public final class Prefs {
     }
 
     /** 内置 GitHub 加速器：走代理站拉 github 文件，失败自动切下一条 / 直连。 */
+    /**
+     * 2.30.419：安全模式。连续两次崩溃后自动打开 —— 启动时省掉花哨的东西（动效、宠物、
+     * 公告自动弹），先把界面救起来让用户能进设置。用户可以在设置里一键关掉。
+     */
+    public static boolean safeMode(Context c) {
+        return sp(c).getBoolean("safe_mode", false);
+    }
+
+    public static void setSafeMode(Context c, boolean on) {
+        sp(c).edit().putBoolean("safe_mode", on).apply();
+    }
+
     public static boolean accel(Context c) {
         return sp(c).getBoolean("gh_accel", true);
     }
 
     public static void setAccel(Context c, boolean on) {
         sp(c).edit().putBoolean("gh_accel", on).apply();
+    }
+
+    /**
+     * 2.30.418：国内自建镜像前缀（OSS / 七牛 / 腾讯 COS / 自建反代）。
+     * 一行一个，也吃逗号、分号、空格分隔；支持「前缀 + 原始地址」和「{url} 占位」两种写法。
+     * 填了就排到公共中转前面，下载时优先从它拉。
+     */
+    public static String dlMirror(Context c) {
+        return sp(c).getString("dl_mirror", "");
+    }
+
+    public static void setDlMirror(Context c, String v) {
+        sp(c).edit().putString("dl_mirror", v == null ? "" : v.trim()).apply();
     }
 
     /** 诊断日志：详细记录（把操作步骤也落盘）。生产默认关闭，只留 WARN/ERROR。 */
@@ -398,6 +583,14 @@ public final class Prefs {
         sp(c).edit().putBoolean("logs_on", on).apply();
     }
 
+    public static boolean followDark(Context c) {
+        return sp(c).getBoolean(KEY_DARK_FOLLOW, false);
+    }
+
+    public static void setFollowDark(Context c, boolean follow) {
+        sp(c).edit().putBoolean(KEY_DARK_FOLLOW, follow).apply();
+    }
+
     public static void setDark(Context c, boolean dark) {
         sp(c).edit().putBoolean(KEY_DARK, dark).apply();
         apply(c);
@@ -414,7 +607,16 @@ public final class Prefs {
 
     /** 内置主题编号（见 Theme.NAMES）。 */
     public static int theme(Context c) {
-        return sp(c).getInt("theme", 0);
+        // 2.30.212：整套改成樱雾粉，首次安装默认 4；原来停在霓虹紫(1)的老用户跟一次。
+        // 只跟一次（themePink 标记），以后他自己切回去就不再动。
+        android.content.SharedPreferences p = sp(c);
+        int t = p.getInt("theme", -1);
+        if (t < 0) return 4;
+        if (t == 1 && !p.getBoolean("themePink", false)) {
+            p.edit().putInt("theme", 4).putBoolean("themePink", true).apply();
+            return 4;
+        }
+        return t;
     }
 
     public static void setTheme(Context c, int id) {
@@ -440,5 +642,104 @@ public final class Prefs {
     public static void setHomeRv(Context c, boolean v) {
         // 手动切过的写 v=2，免得下次启动又被上面的迁移重置回 false
         sp(c).edit().putBoolean("home_rv", v).putInt("home_rv_v", 2).apply();
+    }
+
+    // ---------------------------------------------------------------- 公告栏宠物（2.30.122）
+    /** 公告栏上挂哪只：cat / dog / bunny / fox / panda（旧值 pink / blue / purple 仍兼容）/ none。 */
+    public static String petStyle(Context c) {
+        String v = sp(c).getString("pet_style", "cat");
+        return v == null ? "cat" : v;
+    }
+
+    public static void setPetStyle(Context c, String v) {
+        sp(c).edit().putString("pet_style", v == null ? "none" : v).apply();
+    }
+
+    /** 宠物高度（dp）：46 小 / 60 标准 / 78 大。 */
+    public static int petSizeDp(Context c) {
+        return sp(c).getInt("pet_size", 60);
+    }
+
+    public static void setPetSizeDp(Context c, int v) {
+        sp(c).edit().putInt("pet_size", v < 16 ? 16 : (v > 64 ? 64 : v)).apply();
+    }
+
+    /** 安静模式：只做动作，不冒气泡。 */
+    public static boolean petQuiet(Context c) {
+        return sp(c).getBoolean("pet_quiet", false);
+    }
+
+    public static void setPetQuiet(Context c, boolean on) {
+        sp(c).edit().putBoolean("pet_quiet", on).apply();
+    }
+
+    /** 2.30.408：上一次成功播过的直链。开机先试它，秒出声。 */
+    public static String lastMusicUrl(Context c) {
+        return sp(c).getString("last_music_url", "");
+    }
+
+    public static void setLastMusicUrl(Context c, String u) {
+        sp(c).edit().putString("last_music_url", u == null ? "" : u).apply();
+    }
+
+    public static String lastMusicTitle(Context c) {
+        return sp(c).getString("last_music_title", "");
+    }
+
+    public static void setLastMusicTitle(Context c, String t) {
+        sp(c).edit().putString("last_music_title", t == null ? "" : t).apply();
+    }
+
+    /** 宠物半透明：true 时整体透出卡底，false 完全不透明。 */
+    public static boolean petAlpha(Context c) {
+        return sp(c).getBoolean("pet_alpha", false);
+    }
+
+    public static void setPetAlpha(Context c, boolean on) {
+        sp(c).edit().putBoolean("pet_alpha", on).apply();
+    }
+
+    /**
+     * 2.30.134：尺寸从「小/标准/大 = 46/60/78」换成真正的角色高度 dp
+     * （极小 26 / 小 34 / 标准 44 / 大 56）。老数据搬一次，避免升级后忽然变大变小。
+     */
+    public static void migratePetSize(Context c) {
+        android.content.SharedPreferences p = sp(c);
+        if (p.getBoolean("pet_size_v2", false)) return;
+        int v = p.getInt("pet_size", 60);
+        int nv;
+        if (v >= 70) nv = 56;
+        else if (v >= 52) nv = 44;
+        else if (v >= 40) nv = 34;
+        else nv = 44;
+        p.edit().putInt("pet_size", nv).putBoolean("pet_size_v2", true).apply();
+    }
+
+    /**
+     * 2.30.163 预加载档位（照 GitApps 1.8 的六档压成四档 —— 他那六档里 Turbo/Ultra/Max
+     * 的区别只是页数和头像数，手机上拉到 12 页纯烧流量，压缩成 3 档有意义的分水岭）：
+     * 0 = 关（什么都不预热，打开才拉）· 1 = 省流（只预取下一页 JSON）
+     * 2 = 均衡（默认：下一页 + 首屏 12 头像 + 20 条描述预翻译）
+     * 3 = 极速（再两页 + 24 头像 + 48 条预翻译）
+     *
+     * <p>计费网络/弱网自动降一档，有下载在跑就直接不做 —— 这两条都是他明文写的
+     * `Metered/weak networks drop one tier automatically, downloads and sign-in pause prefetching`。
+     */
+    public static int preloadTier(Context c) {
+        // 2.30.173：默认从「均衡」提到「极速」。入口已撤，这条默认值就是唯一入口。
+        return sp(c).getInt("preload_tier", 3);
+    }
+
+    public static void setPreloadTier(Context c, int v) {
+        sp(c).edit().putInt("preload_tier", Math.max(0, Math.min(3, v))).apply();
+    }
+
+    /** 情侣模式：开着一只是两只（一公一母），会牵手、抱一下、你追我赶。 */
+    public static boolean petCouple(Context c) {
+        return sp(c).getBoolean("pet_couple", false);
+    }
+
+    public static void setPetCouple(Context c, boolean on) {
+        sp(c).edit().putBoolean("pet_couple", on).apply();
     }
 }

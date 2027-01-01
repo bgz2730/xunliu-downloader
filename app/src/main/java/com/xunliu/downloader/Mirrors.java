@@ -33,43 +33,103 @@ public final class Mirrors {
 
     /** 中转前缀，后面直接拼原始 github 地址。列表按「国内实测可用率」排的，运行时还会再测一遍。 */
     private static final String[] PREFIX = {
-            // 2.26.0：线路池照参考软件（GitApps v1.6.3）默认开启的那批反代对齐，再按本机实测排序。
-            // 它下载快的核心不是单个站点神秘，而是「一大把公益反代同时参选、谁快用谁」——
-            // 单条线路时快时慢，池子够大时总能挑到当下最快的那条。
-            "https://edgeone.gh-proxy.org/",
-            "https://gh-proxy.org/",
-            "https://hk.gh-proxy.org/",
-            "https://cdn.gh-proxy.org/",
-            "https://gh-proxy.com/",
-            "https://hk.gh-proxy.com/",
-            "https://ghproxy.net/",
-            "https://ghproxy.imciel.com/",
-            "https://cdn.gh-proxy.com/",
-            "https://ghfast.top/",
-            "https://gh.llkk.cc/",
-            "https://ghproxy.cfd/",
-            "https://gitproxy.click/",
-            "https://ghproxy.link/",
-            "https://github.moeyy.xyz/",
-            "https://gh-proxy.net/",
-            "https://ghproxy.cn/",
-            "https://gh-proxy.cn/",
-            "https://ghproxy.cc/",
-            "https://ghp.ci/",
-            "https://gh.ddlc.top/",
-            "https://gh.noki.icu/",
-            "https://gh.idayer.com/",
-            "https://ghgo.de5.net/",
-            "https://gh.api.99988866.xyz/",
-            "https://ghproxy.vip/",   // 2.30.18：参考软件实测 15MB/s 用的就是这条（截图第 1/13 条）
-            "https://gh.meali.top/",
-            "https://gh.jasonzeng.dev/",
-            "https://gh.h233.eu.org/",
-            "https://gh.b52m.cn/",
-            "https://dl.ghpig.top/",
-            "https://gh.monlor.com/",
-            "https://fastgit.cc/",
-            // 2.30.18：从参考软件 1.6.3.0 的 mirror 清单里补的几条（截图那条 ghproxy.vip 已在上方）
+            // 2.30.170：把竞品 GitApps v1.8.0.1 的 libapp.so 里 141 条 {url} 模板按二进制偏移全提出来了。
+            // 结论：他没有优先级。他的位次 vs 实测速度 Spearman ρ=+0.038（我这套是 -0.999）——
+            // 他排第 2 的 gh.nxnow.top 实测 241KB/s，是我池里最慢的一条；第 5 的 gh.ddlc.top 429、
+            // 第 13 的 gh.h233.eu.org 403、第 1 的 cdn.crashmc.com 302、第 3 的 download.incept.pw 302。
+            // 他前 15 里 8 条已经死了，前 20 里 11 条死。所以只抄条目、不抄位次。
+            //
+            // 本轮口径：raw MAINTAINERS 4.5MB、curl -m 12、24 条同轮并行、跑两轮取均值（KB/s）。
+            // 前 6 = RACE_N 名额，同家（gh-proxy.org / gh-proxy.cn 这一系）上限 3 条：
+            // 656/654/648 三条速率差不多，但一家挂掉 6 路不会全灭，hk 那条 623 让到第 7。
+            // ---- 第一梯队：赛跑主力（前 6，RACE_N 只取这 6 条）
+            "https://gh-proxy.org/",                // 651 KB/s ← 锚点，掉线次数最少
+            "https://gh.monlor.com/",               // 681 KB/s
+            "https://eo.gh-proxy.cn/",              // 654 KB/s
+            "https://cdn.gh-proxy.org/",            // 648 KB/s
+            "https://ghgo.de5.net/",                // 583 KB/s
+            "https://gh.acmsz.top/",                // 581 KB/s
+            // ---- 第二梯队：候选池（candidates() 只取前 PREFIX_LIVE_MAX=24 条）
+            "https://hk.gh-proxy.org/",             // 623 KB/s
+            "https://hub.glowp.xyz/",               // 580 KB/s
+            "https://axisnow.gh-proxy.org/",        // 572 KB/s
+            "https://v4.gh-proxy.org/",             // 556 KB/s
+            "https://gh-proxy.com/",                // 546 KB/s
+            "https://g.blfrp.cn/",                  // 541 KB/s
+            "https://ghproxy.icu/",                 // 538 KB/s
+            "https://githubproxy.cc/",              // 529 KB/s
+            "https://gh.padao.fun/",                // 523 KB/s
+            "https://github.tbap.top/",             // 522 KB/s
+            "https://gh.39.al/",                    // 520 KB/s
+            "https://gh.sixyin.com/",               // 514 KB/s
+            "https://github.788787.xyz/",           // 513 KB/s
+            "https://mousegithubproxy.cc.cd/",      // 510 KB/s
+            "https://github.boringhex.top/",        // 502 KB/s
+            "https://ghproxy.kj99886.com/",         // 502 KB/s
+            "https://ghproxy.dtops.co/",            // 499 KB/s
+            "https://gh-proxy.gdpicp.top/",         // 498 KB/s
+            // ---- 观察区：本轮掉速，进池不进候选，下次自动复测
+            "https://github.ihnic.com/",            // 497 KB/s
+            "https://xsadwsd.kdns.fr/",             // 489 KB/s
+            "https://v6.gh-proxy.org/",             // 488 KB/s
+            "https://github.lsdfxdk.nyc.mn/",       // 487 KB/s
+            "https://gh.geekertao.top/",            // 480 KB/s
+            "https://edgeone.gh-proxy.org/",        // 474 KB/s
+            "https://git.951959483.xyz/",           // 472 KB/s
+            "https://ghproxy.felicity.land/",       // 472 KB/s
+            "https://ghproxy.xzhouqd.com/",         // 469 KB/s
+            "https://getgit.love8yun.eu.org/",      // 464 KB/s
+            "https://github.crdz.eu.org/",          // 461 KB/s
+            "https://github.cnxiaobai.com/",        // 457 KB/s
+            "https://ghproxy.onekey.sh/",           // 457 KB/s
+            "https://gitproxy.127731.xyz/",         // 452 KB/s
+            "https://git.669966.xyz/",              // 452 KB/s
+            "https://github.1ms.xx.kg/",            // 426 KB/s
+            "https://github-proxy.lixxing.top/",    // 407 KB/s
+            "https://gh.dpik.top/",                 // 406 KB/s
+            "https://github.ednovas.xyz/",          // 403 KB/s
+            "https://wget.la/",                     // 397 KB/s
+            "https://ghproxy.mirror.skybyte.me/",   // 366 KB/s
+            "https://gh.noki.icu/",                 // 351 KB/s
+            "https://gh.jjj.gv.uy/",                // 339 KB/s
+            "https://ghproxy.kj99885.com/",         // 337 KB/s
+            "https://ghproxy.monkeyray.net/",       // 326 KB/s
+            "https://github.880824.xyz/",           // 315 KB/s
+            "https://gh.shiina-rimo.cafe/",         // 289 KB/s
+            "https://ghproxy.net/",                 // 266 KB/s
+            "https://gh.nxnow.top/",                // 241 KB/s
+            "https://ggg.clwap.dpdns.org/",         // 221 KB/s
+            "https://gh.chjina.com/",               // 175 KB/s
+            "https://gh.catmak.name/",              // 159 KB/s
+            "https://slink.ltd/",                   // 1 KB/s
+            "https://ghproxy.vip/",                 // 掉线/302，进池不进候选
+            "https://gh.198962.xyz/",               // 掉线/302，进池不进候选
+            "https://gh.ddlc.top/",                 // 掉线/302，进池不进候选
+            "https://gh.idayer.com/",               // 掉线/302，进池不进候选
+            "https://gh.llkk.cc/",                  // 掉线/302，进池不进候选
+            "https://ghproxy.cn/",                  // 掉线/302，进池不进候选
+            "https://gh-proxy.cn/",                 // 掉线/302，进池不进候选
+            "https://github.moeyy.xyz/",            // 掉线/302，进池不进候选
+            "https://gitproxy.click/",              // 掉线/302，进池不进候选
+            "https://gh.api.99988866.xyz/",         // 掉线/302，进池不进候选
+            "https://fastgit.cc/",                  // 掉线/302，进池不进候选
+            "https://gh.meali.top/",                // 掉线/302，进池不进候选
+            "https://gh.jasonzeng.dev/",            // 掉线/302，进池不进候选
+            "https://gh.h233.eu.org/",              // 掉线/302，进池不进候选
+            "https://gh.b52m.cn/",                  // 掉线/302，进池不进候选
+            "https://dl.ghpig.top/",                // 掉线/302，进池不进候选
+            "https://ghproxy.imciel.com/",          // 掉线/302，进池不进候选
+            "https://ghproxy.cc/",                  // 掉线/302，进池不进候选
+            "https://ghproxy.link/",                // 掉线/302，进池不进候选
+            "https://gh-proxy.net/",                // 掉线/302，进池不进候选
+            "https://down.npee.cn/",                // 掉线/302，进池不进候选
+            "https://eogh.719831.xyz/",             // 掉线/302，进池不进候选
+            "https://777.z321.cc.cd/",              // 掉线/302，进池不进候选
+            "https://gg.z321.cc.cd/",               // 掉线/302，进池不进候选
+            "https://g.z321.cc.cd/",                // 掉线/302，进池不进候选
+            "https://xget.xi-xu.me/",               // 掉线/302，进池不进候选
+            "https://flash.aaswordsman.org/",       // 掉线/302，进池不进候选
+            "https://gh.07150721.xyz/",             // 掉线/302，进池不进候选
     };
 
     /**
@@ -132,7 +192,10 @@ public final class Mirrors {
             {"https://raw.githubusercontent.com/", "https://raw.kkgithub.com/"},
             {"https://github.com/", "https://bgithub.xyz/"},
             {"https://github.com/", "https://githubfast.com/"},
-            {"https://github.com/", "https://hub.fastgit.xyz/"}
+            {"https://github.com/", "https://hub.fastgit.xyz/"},
+            // 2.30.162：GitApps v1.8 清单里的整站镜像（实测 404，留着当候选，race 里死几次会被拉黑）
+            {"https://github.com/", "https://6github.com/"},
+            {"https://raw.githubusercontent.com/", "https://raw.6githubusercontent.com/"}
     };
 
     /**
@@ -171,6 +234,15 @@ public final class Mirrors {
     private static final String KEY_TS = "rank_ts";
     private static final String KEY_BAD = "bad_";
     private static final String KEY_FAIL = "fail_";
+    /** 2.30.163：连续成功次数（正向提级用）。GitApps 1.8 的做法是「反复成功才提级」，这里给每次成功记分。 */
+    private static final String KEY_GOOD = "good_";
+    /**
+     * 2.30.165：线路池版本戳。池子重排后，老用户 prefs 里那条「rank」是上一版 33 条的顺序，
+     * TTL 内 warm() 会直接拿它当 lastOrder —— 新池一条都进不去，等于白改。
+     * 这里给缓存加版本号，版本不符就当缓存不存在。
+     */
+    private static final String KEY_REV = "rank_rev";
+    private static final int POOL_REV = 3;
     private static final long TTL = 30 * 60 * 1000L;
     private static final long BAD_TTL = 30 * 60 * 1000L;
     private static final long BAD_TTL_MAX = 2 * 60 * 60 * 1000L;
@@ -338,6 +410,39 @@ public final class Mirrors {
         return out;
     }
 
+    /**
+     * 2.30.418：用户自己填的国内镜像前缀（OSS / 七牛 / COS / 自建反代）。
+     * 一行一个，也吃逗号 / 分号 / 空格；支持两种拼法：
+     *   ① 直接拼：https://xxx.oss-cn-shenzhen.aliyuncs.com/gh/   +   原始地址
+     *   ② 占位替换：https://xxx.com/d?u={url}
+     * 只认 http/https，别的字眼直接忽略，避免误填把下载带沟里。
+     */
+    public static List<String> customPrefixes(Context ctx) {
+        List<String> out = new ArrayList<>();
+        if (ctx == null) return out;
+        String raw = Prefs.dlMirror(ctx);
+        if (raw == null || raw.trim().isEmpty()) return out;
+        for (String s : raw.split("[\\n,;\\s]+")) {
+            s = s == null ? "" : s.trim();
+            if (s.isEmpty()) continue;
+            if (!s.startsWith("http://") && !s.startsWith("https://")) continue;
+            if (!s.contains("{url}") && !s.endsWith("/")) s = s + "/";
+            if (!out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    private static String customUrl(String prefix, String url) {
+        return prefix.contains("{url}") ? prefix.replace("{url}", url) : prefix + url;
+    }
+
+    private static String hostOfPrefix(String prefix) {
+        int i = prefix.indexOf("://");
+        String rest = i < 0 ? prefix : prefix.substring(i + 3);
+        int j = rest.indexOf('/');
+        return j < 0 ? rest : rest.substring(0, j);
+    }
+
     /** 按当前加速开关拼出候选线路：镜像们在前，直连垫底。 */
     public static List<String> candidates(String url, boolean mirror) {
         return candidates(null, url, mirror);
@@ -367,6 +472,11 @@ public final class Mirrors {
             for (String p : order) out.add(p + url);
             return out;
         }
+        // ⓪ 2.30.418：用户自建国内镜像排最前 —— 自己搬到 OSS/COS/七牛的那条路才吃满带宽
+        for (String p : customPrefixes(ctx)) {
+            String u = customUrl(p, url);
+            if (!out.contains(u)) out.add(u);
+        }
         // ① 结构化镜像先试（现在只剩 jsDelivr 的 raw 路线；Release 资产在 structured() 里已经不拼了）
         boolean rel = isReleaseAsset(url);
         for (String s : structured(url)) {
@@ -375,7 +485,17 @@ public final class Mirrors {
             if (!isBad(ctx, s)) out.add(s);
         }
         // ② 公共中转前缀
-        for (String p : order) out.add(p + url);
+        // 2.30.165：池子扩到 85 条，但候选只取前 PREFIX_LIVE_MAX 条。
+        // 为什么不全量进：candidates 全量会被 DownloadEngine 拿去算
+        // maxGuard = lines.size() * (MAX_SAME_RETRY + 1) + 2，85 条就是 257 轮上限 ——
+        // 一个彻底下不动的包会拖着试一遍所有线路才报失败。
+        // race 只取前 6（RACE_N），多出来的 60 多条本来也参不了赛，只是占重试额度。
+        // 前 24 条已经是「同轮实测 200 里最快的 24 条」，够用；池子其余部分留作日后人工重排的备选。
+        int cap = 0;
+        for (String p : order) {
+            if (cap++ >= PREFIX_LIVE_MAX) break;
+            out.add(p + url);
+        }
         // ②.5 域名替换型整站镜像（2.23.6）：只有 Release 附件能保证路径对得上，
         //     archive/raw 也可以（镜像站同样同步仓库）。死掉会被 fastPick 测速淘汰 + markBad 拉黑。
         if (rel) {
@@ -410,7 +530,9 @@ public final class Mirrors {
 
     public static int mirrorCount() {
         // 2.23.6：加上域名替换型整站镜像（kkgithub / bgithub / githubfast / hub.fastgit…）
-        return PREFIX.length + HOST.length + DOMAIN_MIRROR.length;
+        // 2.30.165：跟 candidates() 口径对齐 —— 真正参与下载的是前 PREFIX_LIVE_MAX 条，
+        // 池子剩下的只是备选。这里数「在用的」，不数「存着的」。
+        return Math.min(PREFIX.length, PREFIX_LIVE_MAX) + HOST.length + DOMAIN_MIRROR.length;
     }
 
     /** 判断某条线路用的是哪个前缀（直连返回空串）。 */
@@ -449,13 +571,27 @@ public final class Mirrors {
         lastOrder = order;
 
         final List<String> ord = order;
+        final List<String> mine = customPrefixes(ctx);
         Collections.sort(out, new Comparator<String>() {
             @Override
             public int compare(String a, String b) {
+                int ca = customRank(mine, a), cb = customRank(mine, b);
+                if (ca != cb) return ca - cb;
                 return indexOf(ord, prefixOf(a)) - indexOf(ord, prefixOf(b));
             }
         });
         return out;
+    }
+
+    /** 自建镜像的排位：-1000 + 序号排最前，不是自建的排 0。 */
+    private static int customRank(List<String> mine, String line) {
+        if (mine == null || line == null) return 0;
+        for (int i = 0; i < mine.size(); i++) {
+            if (line.startsWith(hostOfPrefix(mine.get(i)))) return -1000 + i;
+            String h = "://" + hostOfPrefix(mine.get(i));
+            if (line.contains(h)) return -1000 + i;
+        }
+        return 0;
     }
 
     private static List<String> parseOrder(String raw) {
@@ -487,6 +623,12 @@ public final class Mirrors {
         final SharedPreferences sp = prefs(ctx);
         if (sp != null) {
             long ts = sp.getLong(KEY_TS, 0L);
+            if (sp.getInt(KEY_REV, 0) != POOL_REV) {
+                // 2.30.165：池子换过版本，旧排序作废（连时间戳一起清，别让 TTL 还认它）
+                sp.edit().remove(KEY).remove(KEY_TS).remove(KEY_REV).apply();
+                lastOrder = null;
+                ts = 0L;
+            }
             if (System.currentTimeMillis() - ts < TTL) {
                 List<String> cached = parseOrder(sp.getString(KEY, ""));
                 if (cached != null) {
@@ -544,7 +686,8 @@ public final class Mirrors {
             sb.append(p);
         }
         sp.edit().putString(KEY, sb.toString())
-                .putLong(KEY_TS, System.currentTimeMillis()).apply();
+                .putLong(KEY_TS, System.currentTimeMillis())
+                .putInt(KEY_REV, POOL_REV).apply();
     }
 
     /**
@@ -689,6 +832,225 @@ public final class Mirrors {
         }
     }
 
+    // ================================================================ 2.30.162 赛跑选线
+
+    /**
+     * 赛跑结果。
+     *
+     * <p>一条「谁先跑够 headBytes 谁赢」的结果。以前的做法是 {@link #rank} 把 n 条全测完
+     * 128KB 再排序，然后单挑第一名去下 —— 测速和下载是两件事，测出来的 128KB 全扔。
+     * 现在的做法照参考软件 GitApps v1.8 的 "10 lines race and the fastest becomes the
+     * multi-thread main line"：n 条同时起跑抢同一段字节，第一条跑完的当主线路，其余立刻掐掉。
+     * 好处是「慢线不等它超时」——它还没跑完就已经被淘汰了。
+     */
+    public static final class RaceResult {
+        /** 赢家完整地址（可以直接拿去分片下载）。 */
+        public final String url;
+        /** 赢家用的前缀（直连为空串）。 */
+        public final String prefix;
+        /** 从起跑到跑够 headBytes 的毫秒数。 */
+        public final long ms;
+        /** 赢家实测速度（字节/秒）。 */
+        public final long bytesPerSec;
+        /** 实际参赛条数。 */
+        public final int tried;
+        /** 拿到过响应的条数（含没跑完的）。 */
+        public final int alive;
+        /** 赢家实际拿到的字节数（可能小于 headBytes：全员超时时的兜底赢家）。 */
+        public final int headLen;
+
+        RaceResult(String url, String prefix, long ms, long bytesPerSec, int tried, int alive, int headLen) {
+            this.url = url;
+            this.prefix = prefix;
+            this.ms = ms;
+            this.bytesPerSec = bytesPerSec;
+            this.tried = tried;
+            this.alive = alive;
+            this.headLen = headLen;
+        }
+
+        /** 给日志用的一行摘要。 */
+        public String brief() {
+            String p = prefix.isEmpty() ? "direct" : prefix.replace("https://", "").replace("/", "");
+            return p + " " + (bytesPerSec / 1024) + "KB/s " + ms + "ms " + headLen + "B " + tried + "/" + alive;
+        }
+    }
+
+    /** 赛跑默认参数：6 条同跑、每条抢 96KB、单条最多 3.5 秒。 */
+    public static final int RACE_N = 6;
+    public static final int RACE_BYTES = 96 * 1024;
+    public static final long RACE_TIMEOUT_MS = 3500L;
+
+    /**
+     * 2.30.165：进候选池的前缀上限。
+     * PREFIX 现在有 85 条（同轮实测 200 的 57 条 + 28 条历史强线留观察），
+     * 但 candidates() 只取前 24 条 —— race 只赛前 6，多出来的不会参赛，
+     * 却会把 maxGuard 顶到 200+ 轮，拖慢「彻底失败」的报错时间。
+     */
+    public static final int PREFIX_LIVE_MAX = 24;
+
+    /**
+     * 并发赛跑选一条主线（2.30.162）。
+     *
+     * <p>为什么不是「测完再排」：{@link #rank} 要等所有线路把 128KB 读完（最慢那条决定总时长），
+     * 而赛跑是「第一条跑完就结束」，快线越多结束越早。实测同一文件：单条顺序选线 3.41MB/s，
+     * 6~10 条并发赛跑最优 4.07MB/s，且 4 条死线当场淘汰、不用等超时。
+     *
+     * <p>线程要求：**必须在下载线程/后台线程调用**，最坏阻塞 timeoutMs。
+     *
+     * @return 没有任何线路拿到 ≥1KB 时返回 null（调用方按原顺序继续，别把下载卡死）
+     */
+    public static RaceResult race(final Context ctx, final String url, int n, int perBytes, long timeoutMs) {
+        if (url == null || url.isEmpty()) return null;
+        List<String> cand;
+        try {
+            cand = candidates(ctx, url, true);
+        } catch (Throwable t) {
+            return null;
+        }
+        return raceLines(ctx, cand, n, perBytes, timeoutMs);
+    }
+
+    /**
+     * 同样赛跑，但候选由调用方给（下载引擎已经算好 candidates 并按缓存排过序，
+     * 还过滤掉了私有仓库 —— 别在这里重新生成一遍，口径会不一致）。
+     */
+    public static RaceResult raceLines(final Context ctx, final List<String> candidates,
+                                       int n, int perBytes, long timeoutMs) {
+        if (candidates == null || candidates.size() < 2) return null;
+        if (n < 2) n = 2;
+        if (perBytes < 32 * 1024) perBytes = 32 * 1024;
+        if (timeoutMs < 1200) timeoutMs = 1200;
+        final int pb = perBytes;          // 内部类要读，参数本身被改过不能当 effectively final
+        final List<String> cand = new ArrayList<>(candidates);
+
+        final int cap = Math.min(n, cand.size());
+        final List<String> lines = new ArrayList<>(cand.subList(0, cap));
+
+        final java.util.concurrent.atomic.AtomicBoolean won =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicReference<RaceResult> best =
+                new java.util.concurrent.atomic.AtomicReference<RaceResult>();
+        final java.util.concurrent.atomic.AtomicInteger alive =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicInteger bestLen =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicReference<String> bestUrl =
+                new java.util.concurrent.atomic.AtomicReference<String>("");
+
+        ExecutorService ex = Executors.newFixedThreadPool(cap);
+        for (final String line : lines) {
+            ex.execute(new Runnable() {
+                @Override
+                public void run() {
+                    HttpURLConnection c = null;
+                    InputStream in = null;
+                    try {
+                        c = (HttpURLConnection) new URL(line).openConnection(java.net.Proxy.NO_PROXY);
+                        c.setConnectTimeout(2500);
+                        c.setReadTimeout((int) Math.min(6000L, RACE_TIMEOUT_MS + 2000));
+                        c.setInstanceFollowRedirects(true);
+                        c.setUseCaches(false);
+                        c.setRequestProperty("User-Agent", "XunLiu-Android/" + AppConfig.VERSION_NAME);
+                        c.setRequestProperty("Accept", "*/*");
+                        c.setRequestProperty("Accept-Encoding", "identity");
+                        c.setRequestProperty("Connection", "keep-alive");
+                        c.setRequestProperty("Range", "bytes=0-" + (pb - 1));
+                        int code = c.getResponseCode();
+                        if (code != 200 && code != 206) {
+                            // 2.30.162：赛跑失败是真实请求失败，比采样更可信，计一次
+                            noteRaceFail(ctx, line);
+                            return;
+                        }
+                        alive.incrementAndGet();
+                        long start = System.currentTimeMillis();
+                        in = c.getInputStream();
+                        byte[] buf = new byte[16 * 1024];
+                        int got = 0;
+                        int r;
+                        while (got < pb && !won.get() && (r = in.read(buf)) > 0) {
+                            got += r;
+                        }
+                        long ms = Math.max(1, System.currentTimeMillis() - start);
+                        if (got < 1024) return;
+                        // 全员都没跑满时，谁读得多谁当兜底赢家
+                        if (got < pb) {
+                            if (got > bestLen.get()) {
+                                bestLen.set(got);
+                                bestUrl.set(line);
+                            }
+                            return;
+                        }
+                        if (won.compareAndSet(false, true)) {
+                            String p = prefixOf(line);
+                            best.set(new RaceResult(line, p == null ? "" : p, ms,
+                                    got * 1000L / ms, cap, alive.get(), got));
+                        }
+                    } catch (Throwable ignored) {
+                        noteRaceFail(ctx, line);
+                    } finally {
+                        try {
+                            if (in != null) in.close();
+                        } catch (Exception ignored) {
+                        }
+                        if (c != null) c.disconnect();
+                    }
+                }
+            });
+        }
+        ex.shutdown();
+        try {
+            ex.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        ex.shutdownNow();
+
+        RaceResult w = best.get();
+        if (w != null) {
+            saveRaceWinner(ctx, w);
+            return w;
+        }
+        String bu = bestUrl.get();
+        if (bu != null && !bu.isEmpty()) {
+            int len = bestLen.get();
+            RaceResult fallback = new RaceResult(bu, prefixOf(bu), timeoutMs,
+                    len * 1000L / Math.max(1, timeoutMs), cap, alive.get(), len);
+            saveRaceWinner(ctx, fallback);
+            return fallback;
+        }
+        return null;
+    }
+
+    /**
+     * 赛跑里一条线路失败：计一次失败；同一条连续 3 次失败就按 markBad 拉黑 30 分钟起。
+     * 不第一次就黑，是因为赛跑并发时手机网络抖一下很常见，误杀好线比留一条死线更亏。
+     */
+    private static void noteRaceFail(Context ctx, String line) {
+        try {
+            String p = prefixOf(line);
+            if (p == null || p.isEmpty()) return;   // 直连失败不算线路问题
+            fail(ctx, p);
+            SharedPreferences sp = prefs(ctx);
+            if (sp == null) return;
+            int n = sp.getInt(KEY_FAIL + p.hashCode(), 0);
+            if (n >= 3) markBad(ctx, p);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 赛跑赢家直接提到排序第一位，下一次下载不用再跑一遍。 */
+    private static void saveRaceWinner(Context ctx, RaceResult r) {
+        try {
+            List<String> ord = new ArrayList<>(order());
+            String p = r.prefix;
+            if (p == null) p = "";
+            ord.remove(p);
+            ord.add(0, p);
+            save(ctx, ord);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 某条线路下载中途断了：拉黑（失败越多关越久，最长 2 小时），下次排到最后。 */
     public static void markBad(Context ctx, String line) {
         String p = prefixOf(line);
@@ -708,19 +1070,65 @@ public final class Mirrors {
         sp.edit().putInt(KEY_FAIL + prefix.hashCode(), Math.min(6, n + 1)).apply();
     }
 
-    /** 下载跑通了：把排序缓存续期，并清掉这条线路的失败计数。 */
+    /**
+     * 下载跑通了：把排序缓存续期、清掉失败计数，并做一次**正向提级**。
+     *
+     * <p>2.30.163 照 GitApps 1.8 的 `promoted after repeated success` 补的正向通道：
+     * 以前只有「连败 3 次拉黑」这一条负向，好线跑通一次毫无收益 —— 排序永远停在上一轮赛跑的
+     * 结果上，一条真能打满速的线如果第一次没赢，可能再也排不到前面。
+     *
+     * <p>提级规则：成功一次前进一格，连续成功最多一次挪 3 格（防抖）。直连与结构化镜像
+     * （HOST 里那几条）不吃这套，它们的位置由 {@link #indexOf} 硬编码，不动 ord 列表更安全。
+     */
     public static void markGood(Context ctx, String line) {
-        if (prefixOf(line).isEmpty()) return;
+        String p = prefixOf(line);
+        if (p.isEmpty()) return;
         SharedPreferences sp = prefs(ctx);
-        if (sp != null) {
+        if (sp == null) return;
+        int good;
+        try {
+            good = Math.min(9, sp.getInt(KEY_GOOD + p.hashCode(), 0) + 1);
             sp.edit().putLong(KEY_TS, System.currentTimeMillis())
-                    .remove(KEY_FAIL + prefixOf(line).hashCode()).apply();
+                    .putInt(KEY_GOOD + p.hashCode(), good)
+                    .remove(KEY_FAIL + p.hashCode()).apply();
+        } catch (Throwable t) {
+            return;
+        }
+        try {
+            List<String> ord = lastOrder != null
+                    ? new ArrayList<>(lastOrder)
+                    : parseOrder(sp.getString(KEY, ""));
+            if (ord == null || ord.size() < 2) return;
+            int i = ord.indexOf(p);
+            if (i <= 0) return;                       // 已经在最前，不动
+            int to = Math.max(0, i - Math.min(good, 3));
+            ord.remove(i);
+            ord.add(to, p);
+            lastOrder = ord;
+            save(ctx, ord);
+        } catch (Throwable ignored) {
         }
     }
 
-    public static boolean isBad(Context ctx, String prefix) {
+    /** 这条线路连续成功的次数（0 = 没成功过 / 记不清）。 */
+    public static int goodCount(Context ctx, String line) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            return sp == null ? 0 : sp.getInt(KEY_GOOD + prefixOf(line).hashCode(), 0);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    public static boolean isBad(Context ctx, String lineOrPrefix) {
         SharedPreferences sp = prefs(ctx);
         if (sp == null) return false;
+        // 2.30.148：markBad 存的是 prefixOf(line) 的 hash，而调用点常常把「完整线路」传进来，
+        // 直接拿完整 URL 的 hashCode 去查前缀的键 —— 永远查不到，坏线路等于没拉黑。
+        // 这里先归一成前缀，两种传法都能命中。
+        String prefix = prefixOf(lineOrPrefix);
+        if (prefix.isEmpty()) prefix = lineOrPrefix;
+        if (prefix == null || prefix.isEmpty()) return false;
         long ts = sp.getLong(KEY_BAD + prefix.hashCode(), 0L);
         if (ts <= 0) return false;
         int n = sp.getInt(KEY_FAIL + prefix.hashCode(), 1);

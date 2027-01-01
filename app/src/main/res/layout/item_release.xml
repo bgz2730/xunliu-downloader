@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  版本卡（2.30.214 照 ui-preview-d.html 的 .ver-card 重做）。
+  一张卡：版本名 + 「最新」徽标 + 元信息 + 右上两枚 26dp 圆钮（复制链接 / 展开收起），
+  下面 relBody 由代码往里塞「安装包 / 附带文件」分组与文件行，最后 relNote 是 AI 总结卡。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -12,12 +17,12 @@
         android:background="?android:attr/selectableItemBackground"
         android:clickable="true"
         android:focusable="true"
-        android:gravity="center_vertical"
+        android:gravity="top"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
+        android:paddingStart="11dp"
         android:paddingTop="11dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="11dp">
+        android:paddingEnd="11dp"
+        android:paddingBottom="9dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -36,24 +41,27 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text=""
                     android:textColor="@color/text_primary"
-                    android:textSize="12sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/relBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="7dp"
+                    android:layout_marginStart="6dp"
+                    android:includeFontPadding="false"
                     android:paddingStart="6dp"
-                    android:paddingTop="1dp"
+                    android:paddingTop="2dp"
                     android:paddingEnd="6dp"
-                    android:paddingBottom="1dp"
+                    android:paddingBottom="2dp"
                     android:text="最新"
                     android:textColor="@color/text_primary"
-                    android:textSize="9sp"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -63,19 +71,31 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text=""
                 android:textColor="@color/text_hint"
-                android:textSize="10sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/relArrow"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+        <!-- 右上两枚圆钮：复制链接（代码塞）+ 展开箭头 -->
+        <LinearLayout
+            android:id="@+id/relIcons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:src="@drawable/ic_chevron" 
-                    android:tint="@color/text_primary" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/relArrow"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:contentDescription="展开"
+                android:padding="6dp"
+                android:src="@drawable/ic_chevron"
+                android:tint="@color/text_tertiary" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -83,21 +103,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp"
+        android:paddingStart="11dp"
+        android:paddingEnd="11dp"
+        android:paddingBottom="4dp"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/relNote"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:lineSpacingExtra="3dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="4dp"
+        android:layout_marginStart="11dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="11dp"
+        android:layout_marginBottom="11dp"
+        android:lineSpacingExtra="2dp"
+        android:paddingStart="10dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp"
         android:text=""
         android:textColor="@color/text_tertiary"
-        android:textSize="10sp"
+        android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

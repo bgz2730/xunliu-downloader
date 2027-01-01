@@ -25,11 +25,11 @@ final class RepoManager {
     }
 
     private static Dialog dialog(Activity a, View content) {
-        Dialog d = new Dialog(a);
+        Dialog d = new SheetDialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
+        wrap.setBackground(Ui.sheetBg(a, SheetKit.R));
         int p = Ui.dp(a, 18);
         wrap.setPadding(p, Ui.dp(a, 14), p, p);
         wrap.addView(content);
@@ -107,30 +107,113 @@ final class RepoManager {
     // ---------------------------------------------------------------- 新建仓库
 
     static void createRepo(final Activity a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(head(a, "新建仓库", "名字随意，建好就能直接传文件；描述可留空。"));
-        final EditText name = input(a, "仓库名，例如 XunLiu-Test", "", false);
-        box.addView(name);
-        final EditText desc = input(a, "简介（可空）", "", false);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
-        dlp.topMargin = Ui.dp(a, 8);
-        box.addView(desc, dlp);
-        final android.widget.CheckBox priv = new android.widget.CheckBox(a);
-        priv.setText("私有仓库");
-        priv.setTextSize(11.5f);
-        priv.setTextColor(Ui.textSecondary(a));
-        box.addView(priv);
+        final boolean dark = Ui.isDark(a);
+        final android.app.Dialog d = new SheetDialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
 
-        final Dialog[] holder = new Dialog[1];
-        LinearLayout acts = rowLine(a);
-        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+        // 2.30.243：外壳统一走 SheetKit（16dp 方体卡 / 左右 12dp / 底 14dp 悬浮留白），
+        // 不再自己写 outer + 贴底满宽 + Ui.sheetBg 26dp 大圆弧。
+        final LinearLayout sheet = SheetKit.box(a, d, "新建仓库", "名字随意，建好就能直接传文件；描述可留空。");
+
+        // 仓库名
+        sheet.addView(fieldLabel(a, "仓库名称", dark));
+        final EditText name = formInput(a, "仓库名，例如 XunLiu-Test", dark, false);
+        sheet.addView(name);
+        // 简介
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = Ui.dp(a, 12);
+        sheet.addView(fieldLabel(a, "一句话说明", dark), tlp);
+        final EditText desc = formInput(a, "一句话说明这个仓库装什么", dark, false);
+        sheet.addView(desc);
+
+        // 私有仓库行 + 自绘 toggle
+        final boolean[] privOn = {false};
+        LinearLayout priv = new LinearLayout(a);
+        priv.setOrientation(LinearLayout.HORIZONTAL);
+        priv.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable pbg =
+                new android.graphics.drawable.GradientDrawable();
+        pbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        pbg.setCornerRadius(Ui.dp(a, 14));
+        pbg.setColor(dark ? 0xFF23272F : 0xFFFAF9FF);
+        pbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF322C46 : 0xFFECE7FC);
+        priv.setBackground(pbg);
+        priv.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+        plp.topMargin = Ui.dp(a, 12);
+        sheet.addView(priv, plp);
+
+        LinearLayout pt = new LinearLayout(a);
+        pt.setOrientation(LinearLayout.VERTICAL);
+        pt.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        priv.addView(pt);
+
+        TextView pn = new TextView(a);
+        pn.setText("私有仓库");
+        pn.setTextSize(13.5f);
+        pn.getPaint().setFakeBoldText(true);
+        pn.setSingleLine(true);
+        pn.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
+        pt.addView(pn);
+
+        TextView pd = new TextView(a);
+        pd.setText("只有你自己能看到，不公开源码与 Release");
+        pd.setTextSize(11.5f);
+        pd.setTextColor(dark ? 0xFF9A93AC : 0xFF7E7694);
+        pd.setSingleLine(true);
+        pd.setPadding(0, Ui.dp(a, 2), 0, 0);
+        pt.addView(pd);
+
+        final android.graphics.drawable.GradientDrawable track =
+                new android.graphics.drawable.GradientDrawable();
+        track.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        track.setColor(dark ? 0xFF4B4368 : 0xFFDCD5F0);
+        final android.widget.FrameLayout tg = new android.widget.FrameLayout(a);
+        tg.setBackground(track);
+        final View knob = new View(a);
+        android.graphics.drawable.GradientDrawable kd = new android.graphics.drawable.GradientDrawable();
+        kd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        kd.setColor(0xFFFFFFFF);
+        knob.setBackground(kd);
+        final android.widget.FrameLayout.LayoutParams klp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 19), Ui.dp(a, 19));
+        klp.gravity = Gravity.CENTER_VERTICAL;
+        klp.leftMargin = Ui.dp(a, 3);
+        tg.addView(knob, klp);
+        tg.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (holder[0] != null) holder[0].dismiss();
+                privOn[0] = !privOn[0];
+                android.widget.FrameLayout.LayoutParams k =
+                        (android.widget.FrameLayout.LayoutParams) knob.getLayoutParams();
+                k.leftMargin = Ui.dp(a, privOn[0] ? 22 : 3);
+                knob.setLayoutParams(k);
+                track.setColor(privOn[0]
+                        ? Theme.accent(a) : (dark ? 0xFF4B4368 : 0xFFDCD5F0));
             }
-        }));
-        acts.addView(btn(a, "创建", true, new View.OnClickListener() {
+        });
+        priv.addView(tg, new LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 25)));
+
+        // 双钮
+        LinearLayout acts = new LinearLayout(a);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.topMargin = Ui.dp(a, 16);
+        sheet.addView(acts, alp);
+
+        TextView cancel = SheetKit.pill(a, "取消", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        acts.addView(cancel, new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1f));
+
+        View gap = new View(a);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 10), 1));
+        acts.addView(gap);
+
+        TextView ok = SheetKit.pill(a, "创建仓库", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String n = name.getText().toString().trim();
@@ -140,21 +223,92 @@ final class RepoManager {
                 }
                 String ds = desc.getText().toString().trim();
                 Tip.show(a, "正在创建…");
-                GithubApi.createRepo(a, n, priv.isChecked(), ds, new GithubApi.Callback<String>() {
+                GithubApi.createRepo(a, n, privOn[0], ds, new GithubApi.Callback<String>() {
                     @Override
-                    public void onResult(String ok, String error) {
+                    public void onResult(String r, String error) {
                         if (error != null) {
                             Tip.show(a, "创建失败：" + error, true);
                             return;
                         }
                         Tip.show(a, "已创建 " + n);
-                        if (holder[0] != null) holder[0].dismiss();
+                        d.dismiss();
                     }
                 });
             }
-        }));
-        box.addView(acts);
-        holder[0] = dialog(a, box);
+        });
+        acts.addView(ok, new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1.5f));
+
+        SheetKit.show(a, d, sheet);
+        d.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface dg) {
+                name.requestFocus();
+            }
+        });
+    }
+
+    /** 表单小标签：12sp 700 深灰紫。 */
+    private static TextView fieldLabel(Activity a, String text, boolean dark) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(12f);
+        t.getPaint().setFakeBoldText(true);
+        t.setSingleLine(true);
+        t.setTextColor(dark ? 0xFFB4ABBF : 0xFF5F577C);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(a, 5);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** 42dp 输入框：13dp 圆角、1.5px 描边、13.5sp。 */
+    /**
+     * 2.30.225：照稿的表单输入框 —— 42dp 高、13dp 圆角、1.5px 淡紫边；
+     * 聚焦时边变紫、底变白（稿 .input-box / .focused）。
+     * 单独一份，不动共用 boxInput（那个还挂在改简介、改名字几个表单上）。
+     */
+    private static EditText formInput(Activity a, String hint, boolean dark, boolean multi) {
+        final EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setHintTextColor(dark ? 0xFF6E6590 : 0xFF9A92B2);
+        e.setTextSize(13.5f);
+        e.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
+        e.setSingleLine(!multi);
+        e.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+        e.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(a, 42)));
+        paintInput(e, dark, false);
+        e.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(android.view.View v, boolean has) {
+                paintInput(e, dark, has);
+            }
+        });
+        return e;
+    }
+
+    private static void paintInput(EditText e, boolean dark, boolean focused) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(e.getContext(), 13));
+        g.setColor(focused ? (dark ? 0xFF23272F : 0xFFFFFFFF)
+                : (dark ? 0xFF23272F : 0xFFF7F5FC));
+        g.setStroke(Ui.dp(e.getContext(), 1.5f),
+                focused ? 0xFF7C5CFF : (dark ? 0xFF322C46 : 0xFFE4DDF8));
+        e.setBackground(g);
+    }
+
+    private static EditText boxInput(Activity a, String hint, boolean dark, boolean multi) {
+        EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setHintTextColor(dark ? 0xFF6E6590 : 0xFF9A92B2);
+        e.setTextSize(13.5f);
+        e.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
+        e.setSingleLine(!multi);
+        e.setBackground(Ui.solid(a, 13f, dark ? 0xFF23272F : 0xFFF7F5FC));
+        e.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+        e.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(a, 42)));
+        return e;
     }
 
     // ---------------------------------------------------------------- 编辑资料
@@ -203,11 +357,12 @@ final class RepoManager {
     static void repoMenu(final Activity a, final Repo repo, final Runnable onDeleted) {
         if (a == null || repo == null) return;
         final String[] items = {"看版本资源", "文件管理", "复制仓库链接", "删除仓库"};
-        new androidx.appcompat.app.AlertDialog.Builder(a)
-                .setTitle(repo.fullName)
-                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+        // 2.30.369：仓库长按菜单换成统一玻璃小窗（原来是系统 AlertDialog）
+        MenuSheet.show(a, repo.fullName, null, items, new String[]{
+                "版本列表 / 资源下载", "新建、上传、移除仓库文件", "github.com/" + repo.fullName, "会二次确认"},
+                new MenuSheet.Pick() {
                     @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
+                    public void onPick(int which) {
                         if (which == 0) {
                             RepoSheet.open(a, repo, null);
                         } else if (which == 1) {
@@ -218,8 +373,7 @@ final class RepoManager {
                             deleteWithScopeCheck(a, repo, onDeleted);
                         }
                     }
-                })
-                .show();
+                });
     }
 
     /** 复制到剪贴板（菜单里用）。 */
@@ -454,11 +608,11 @@ final class RepoManager {
         // 连点两下会叠出两个面板、两套网络请求，看起来就是「卡住点不动」
         if (repo != null && repo.fullName != null && repo.fullName.equals(openedFor)) return;
         openedFor = repo == null ? null : repo.fullName;
-        final Dialog d = new Dialog(a);
+        final Dialog d = new SheetDialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         final LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, Ui.R_CARD));
+        wrap.setBackground(Ui.sheetBg(a, SheetKit.R));
         int p = Ui.dp(a, 18);
         wrap.setPadding(p, Ui.dp(a, 14), p, p);
 

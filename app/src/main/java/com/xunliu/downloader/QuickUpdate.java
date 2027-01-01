@@ -59,7 +59,8 @@ final class QuickUpdate {
                         return;
                     }
                     Task t = DownloadEngine.get(act).addTask(pick.url,
-                            repo.isGitee() ? ("gitee.com/" + full) : full);
+                            repo.isGitee() ? ("gitee.com/" + full) : full,
+                            pick.sha256);   // 2.30.163：一带上传发布摘要
                     BUSY.remove(full);
                     if (t != null) {
                         Tip.show(act, "已加入下载：" + pick.name, false);

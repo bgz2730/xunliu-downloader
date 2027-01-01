@@ -324,6 +324,63 @@ public final class AiTools {
         return holder;
     }
 
+    /** 同步拿酷狗个人歌单（2.30.379）。没填 Cookie 时返回空。 */
+    public static List<MediaClient.Item> kugouPlaylists() {
+        final ArrayList<MediaClient.Item> holder = new ArrayList<>();
+        final CountDownLatch latch = new CountDownLatch(1);
+        Kugou.playlists(new MediaClient.Cb() {
+            @Override
+            public void onResult(List<MediaClient.Item> data, String error) {
+                try {
+                    if (error == null && data != null) holder.addAll(data);
+                } catch (Throwable ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            }
+        });
+        try {
+            latch.await(20, TimeUnit.SECONDS);
+        } catch (Throwable ignored) {
+        }
+        return holder;
+    }
+
+    /** 同步拿某个歌单的歌（2.30.379）。gid 传 Item.id 去掉 "pl:" 前缀。 */
+    public static List<MediaClient.Item> kugouPlaylistSongs(String gid) {
+        final ArrayList<MediaClient.Item> holder = new ArrayList<>();
+        final CountDownLatch latch = new CountDownLatch(1);
+        Kugou.playlistSongs(gid, new MediaClient.Cb() {
+            @Override
+            public void onResult(List<MediaClient.Item> data, String error) {
+                try {
+                    if (error == null && data != null) holder.addAll(data);
+                } catch (Throwable ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            }
+        });
+        try {
+            latch.await(30, TimeUnit.SECONDS);
+        } catch (Throwable ignored) {
+        }
+        return holder;
+    }
+
+    /** 歌单列表写成给模型看的纯文本。 */
+    public static String describePlaylists(List<MediaClient.Item> data) {
+        if (data == null || data.isEmpty()) return "没拿到酷狗歌单（要么没在设置里填酷狗 Cookie，要么歌单是空的）";
+        StringBuilder sb = new StringBuilder("酷狗我的歌单 " + data.size() + " 个：\n");
+        int n = 0;
+        for (MediaClient.Item it : data) {
+            if (n++ >= 20) break;
+            sb.append(n).append(". ").append(it.title)
+                    .append(it.sub == null || it.sub.isEmpty() ? "" : " — " + it.sub).append("\n");
+        }
+        return cut(sb.toString(), 2500);
+    }
+
     /** 音乐结果写成给模型看的纯文本（前 10 条）。 */
     public static String describeMusic(List<MediaClient.Item> data, String kw) {
         if (data == null || data.isEmpty()) return "酷狗音乐没搜到（关键词：" + kw + "）";

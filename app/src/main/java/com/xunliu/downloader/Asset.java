@@ -10,6 +10,12 @@ public class Asset {
     public long size = 0;
     /** GitHub 给的累计下载次数（用于「下载量最多」排序）。 */
     public long downloads = 0;
+    /**
+     * 2.30.163：发布方给的摘要（GitHub Release asset 的 digest 字段，形如 sha256:<64hex>）。
+     * 空 = 发布方没给（2024 年后 GitHub 才随文件提供，老仓库多半没有），那就只比大小不比摘要。
+     * 这道闸照 GitApps 1.8 的 `Hash verification failed for this line (digest mismatch); deleted`。
+     */
+    public String sha256 = "";
     public boolean isApk = false;
     /** true = 由仓库 tag 自动生成的源码归档（作者没上传源码时用）。 */
     public boolean generatedSource = false;

@@ -35,7 +35,9 @@ public final class MemDiag {
         public long javaMax;         // Java 堆上限
         public long nativeHeap;      // Native 分配
         public long graphics;        // Graphics（-1 = 系统没给）
-        public int threads;          // 线程数
+        public int threads;          // 本进程线程总数（含系统线程）
+        public int threadDl;         // 其中下载分片池（dl-chunk-*）
+        public int threadTask;       // 其中下载任务池（dl-task-*）
 
         public long imgBytes, imgRounded;
         public int imgCount, imgRoundedCount;
@@ -103,7 +105,20 @@ public final class MemDiag {
             s.graphics = -1;
         }
         try {
-            s.threads = Thread.getAllStackTraces().size();
+            // 2.30.146：以前直接报 Thread.getAllStackTraces().size() 当「线程数」，但这个数里混着
+            // Finalizer / RenderThread / GC / binder 这些系统线程，用户看到的「47 个」跟下载页的
+            // 「16 线程」对不上，就以为显示不准。这里按线程名分账，把下载相关的摘出来单列。
+            int total = 0, dl = 0, task = 0;
+            for (Thread th : Thread.getAllStackTraces().keySet()) {
+                total++;
+                String nm = th.getName();
+                if (nm == null) continue;
+                if (nm.startsWith("dl-chunk-")) dl++;
+                else if (nm.startsWith("dl-task-")) task++;
+            }
+            s.threads = total;
+            s.threadDl = dl;
+            s.threadTask = task;
         } catch (Throwable ignored) {
         }
 

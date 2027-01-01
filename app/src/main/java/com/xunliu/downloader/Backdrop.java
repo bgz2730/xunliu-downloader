@@ -33,6 +33,35 @@ public final class Backdrop {
     private Backdrop() {
     }
 
+    /**
+     * 2.30.163：最近一次装上的极光层（弱引用，页面销毁自动失效）。
+     * 有它才能做「滚动时暂停背景动画」—— 原来 install 是纯静态、拿不到实例。
+     */
+    private static java.lang.ref.WeakReference<Aurora> LAST = new java.lang.ref.WeakReference<>(null);
+
+    /**
+     * 滚动时暂停背景极光动画，停手后恢复。
+     *
+     * <p>对应 GitApps 1.8 的 `zero glass while scrolling`。我们没有实时模糊的玻璃（那要靠
+     * SPIR-V shader，抄不到），滚动时真正在烧的是背景那层 blob 动画：它每帧要重算 4~6 个
+     * 径向渐变 + 整层 invalidate。列表快速滑动时这层动画完全看不出来（被手指带着走），
+     * 关掉是纯赚的帧预算。
+     *
+     * <p>液态玻璃风格下本来就没有极光层（install 里提前 return），这里自然什么都不做。
+     */
+    public static void setScrolling(boolean scrolling) {
+        Aurora a = LAST.get();
+        if (a == null) return;
+        try {
+            if (scrolling) {
+                a.stop();
+            } else {
+                a.start();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void install(Activity a) {
         if (a == null) return;
         ViewGroup root = null;
@@ -78,6 +107,7 @@ public final class Backdrop {
         }
 
         Aurora aurora = new Aurora(a);
+        LAST = new java.lang.ref.WeakReference<>(aurora);
         aurora.setTag("xunliu-aurora");
         root.addView(aurora, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -89,6 +119,8 @@ public final class Backdrop {
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint blobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        /** 2.30.368：高光斜扫的目标矩形，复用不每帧 new（这个 View 24 秒一轮、循环重绘）。 */
+        private final android.graphics.RectF sweepDst = new android.graphics.RectF();
         private Bitmap[] blobs;
         private Bitmap sweep;
         private float phase = 0f;
@@ -208,9 +240,8 @@ public final class Backdrop {
                 sweepPaint.setAlpha((int) (120 * Math.sin(Math.PI * phase)));
                 canvas.save();
                 canvas.rotate(-18f, w / 2f, h / 2f);
-                canvas.drawBitmap(sweep, null,
-                        new android.graphics.RectF(sx, -h * 0.1f, sx + sweep.getWidth(), h * 1.1f),
-                        sweepPaint);
+                sweepDst.set(sx, -h * 0.1f, sx + sweep.getWidth(), h * 1.1f);
+                canvas.drawBitmap(sweep, null, sweepDst, sweepPaint);
                 canvas.restore();
             }
         }

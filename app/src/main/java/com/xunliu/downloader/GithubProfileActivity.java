@@ -29,6 +29,9 @@ public class GithubProfileActivity extends AppCompatActivity {
     private StoreAdapter adapter;
     private String tab = "我的仓库";
     private LinearLayout tabRow;
+    /** 2.30.340：每次 loadAll 记一代。退出登录 / 重新登录后，在飞回来的旧回包直接作废，
+     *  否则「已退出」的页面上会突然又冒出上一次登录的仓库和统计。 */
+    private int loadGen = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -147,6 +150,7 @@ public class GithubProfileActivity extends AppCompatActivity {
             @Override
             public void onClick(View v) {
                 GithubApi.logout(GithubProfileActivity.this);
+                loadGen++;   // 作废所有在飞的回包
                 repos.clear();
                 adapter.notifyDataSetChanged();
                 findViewById(R.id.profileCard).setVisibility(View.GONE);
@@ -203,6 +207,7 @@ public class GithubProfileActivity extends AppCompatActivity {
     }
 
     private void loadAll() {
+        final int gen = ++loadGen;
         final TextView loginState = findViewById(R.id.loginState);
         findViewById(R.id.loginCard).setVisibility(View.GONE);
         findViewById(R.id.profileCard).setVisibility(View.VISIBLE);
@@ -211,6 +216,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         GithubApi.profile(this, new GithubApi.Callback<Owner>() {
             @Override
             public void onResult(Owner me, String error) {
+                if (gen != loadGen) return;
                 if (me == null) {
                     loginState.setText("个人信息取不到：" + error);
                     return;
@@ -235,6 +241,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         GithubApi.myReposFull(this, new GithubApi.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
+                if (gen != loadGen) return;
                 myRepos.clear();
                 long stars = 0;
                 if (data != null) {
@@ -248,6 +255,7 @@ public class GithubProfileActivity extends AppCompatActivity {
         GithubApi.starred(this, new GithubApi.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
+                if (gen != loadGen) return;
                 starredRepos.clear();
                 if (data != null) starredRepos.addAll(data);
                 applyTab();
@@ -366,7 +374,9 @@ public class GithubProfileActivity extends AppCompatActivity {
     private void editProfile() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), 0);
+        // 2.30.340：跟其它弹层同一块卡皮（圆角 + 同色底），系统 AlertDialog 的白底方框已经不用了
+        box.setBackground(Ui.sheetBg(this, SheetKit.R));
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 14));
         final EditText name = new EditText(this);
         name.setHint("昵称 name");
         name.setText(((TextView) findViewById(R.id.meName)).getText());
@@ -384,42 +394,82 @@ public class GithubProfileActivity extends AppCompatActivity {
         box.addView(bio, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("编辑 GitHub 资料")
-                .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        GithubApi.updateProfile(GithubProfileActivity.this,
-                                name.getText().toString(), bio.getText().toString(),
-                                new GithubApi.Callback<String>() {
-                                    @Override
-                                    public void onResult(String ok, String error) {
-                                        Tip.show(GithubProfileActivity.this, error == null ? "资料已更新" : "更新失败：" + error);
-                                        if (error == null) loadAll();
-                                    }
-                                });
-                    }
-                })
-                .show();
+        // 2.30.340：这里原来是系统 AlertDialog —— 全应用其它弹层都换成了同一套浮卡（SheetDialog + 卡壳），
+        // 只有这一处还弹一个白底方角的系统框，跟主题、圆角、暗色全对不上。换成同一套。
+        final android.app.Dialog ed = new SheetDialog(this);
+        ed.setContentView(box);
+        if (ed.getWindow() != null) {
+            ed.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            ed.getWindow().setLayout(Math.min(Ui.dp(this, 380),
+                    getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 36)), -2);
+        }
+        TextView edTitle = new TextView(this);
+        edTitle.setText("编辑 GitHub 资料");
+        edTitle.setTextSize(15f);
+        edTitle.setTextColor(Ui.textPrimary(this));
+        edTitle.getPaint().setFakeBoldText(true);
+        edTitle.setPadding(0, 0, 0, Ui.dp(this, 6));
+        box.addView(edTitle, 0);
+
+        TextView save = new TextView(this);
+        save.setText("保存");
+        save.setTextSize(12.5f);
+        save.setTextColor(android.graphics.Color.WHITE);
+        save.setGravity(android.view.Gravity.CENTER);
+        save.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        save.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = Ui.dp(this, 12);
+        box.addView(save, slp);
+        Anim.press(save, 0.97f);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                save.setText("保存中…");
+                save.setEnabled(false);
+                GithubApi.updateProfile(GithubProfileActivity.this,
+                        name.getText().toString(), bio.getText().toString(),
+                        new GithubApi.Callback<String>() {
+                            @Override
+                            public void onResult(String ok, String error) {
+                                save.setEnabled(true);
+                                save.setText("保存");
+                                Tip.show(GithubProfileActivity.this,
+                                        error == null ? "资料已更新" : "更新失败：" + error);
+                                if (error == null) {
+                                    ed.dismiss();
+                                    loadAll();
+                                }
+                            }
+                        });
+            }
+        });
+        Ui.showSafe(ed);
+        Anim.popIn(box);
     }
 
     private void bindAvatar(String url) {
         final ImageView av = findViewById(R.id.avatar);
         final TextView letter = findViewById(R.id.avatarLetter);
-        if (TextUtils.isEmpty(url)) return;
-        Bitmap cached = ImageLoader.cached(url);
+        // 2.30.340：按归一化地址认同一张脸 —— 改资料后 loadAll 会再走一遍这里，
+        // 拿原始串比的话同一个人也会被当成换了人，头像每次都重画一遍，看得见一闪。
+        final String key = ImageLoader.normalize(url);
+        if (TextUtils.isEmpty(key)) return;
+        if (key.equals(av.getTag())) {
+            letter.setVisibility(View.GONE);
+            return;
+        }
+        av.setTag(key);
+        Bitmap cached = ImageLoader.cached(key);
         if (cached != null) {
             av.setImageDrawable(RepoSheet.circle(this, cached));
             letter.setVisibility(View.GONE);
             return;
         }
-        av.setTag(url);
-        ImageLoader.load(url, new ImageLoader.Callback() {
+        ImageLoader.load(key, new ImageLoader.Callback() {
             @Override
             public void onLoaded(Bitmap bmp) {
-                if (bmp == null || av.getTag() == null || !av.getTag().equals(url)) return;
+                if (bmp == null || !key.equals(av.getTag())) return;
                 av.setImageDrawable(RepoSheet.circle(GithubProfileActivity.this, bmp));
                 letter.setVisibility(View.GONE);
             }

@@ -27,6 +27,8 @@ public class SkeletonView extends View {
 
     /** 卡片主体（浅色主题：冰蓝偏白；深色主题：深灰蓝）。 */
     private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** 2.30.316：骨架屏每帧循环画 6 块，RectF 提成字段复用，onDraw 里不再 new。 */
+    private final RectF block = new RectF();
     /** 卡片内部的文字条 / 图标块，比主体再深一档，层次看得出来。 */
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -126,7 +128,7 @@ public class SkeletonView extends View {
         cardPaint.setAlpha(alpha);
         barPaint.setAlpha(alpha);
 
-        RectF r = new RectF();
+        final RectF r = block;
         int top = 0;
         for (int i = 0; i < rows; i++) {
             r.set(pad, top, pad + w, top + h);

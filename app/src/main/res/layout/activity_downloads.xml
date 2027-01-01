@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 2.30.217：下载任务页照 ui-preview-d.html 整页重做。
+     顶栏（圆底 ← + 19sp 标题 + 清空完成胶囊）→ 路径条 → 三枚筛选 pill →
+     任务卡列表（主卡带环形百分比 + 线程矩阵）→ 已完成小区 → 底部悬浮迷你条 + 助手胶囊。
+     空态换成稿里的 112dp 圆环 + 两枚引导按钮 + 三个能力 chip。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -20,64 +24,112 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="6dp">
+            android:paddingStart="16dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp">
 
             <ImageView
                 android:id="@+id/back"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:padding="6dp"
+                android:contentDescription="返回"
+                android:padding="7dp"
                 android:src="@drawable/ic_back"
                 android:tint="@color/text_primary" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
+                android:includeFontPadding="false"
                 android:text="下载任务"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textColor="@color/ink_card"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/clearDone"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="4dp"
-                android:paddingBottom="8dp"
+                android:layout_height="30dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
                 android:text="清空完成"
                 android:textColor="@color/text_soft"
-                android:textSize="12sp" />
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/sumDir"
+        <!-- 路径条：稿里的白底 12dp 小条，左边 📁 目录、右边「打开目录 ›」 -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="20dp"
-            android:layout_marginTop="2dp"
-            android:layout_marginEnd="20dp"
-            android:text=""
-            android:textColor="@color/text_hint"
-            android:textSize="10sp" />
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="7dp">
+
+            <TextView
+                android:id="@+id/sumDir"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="📁 Download/迅流下载/"
+                android:textColor="@color/text_secondary"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/pathOpen"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="2dp"
+                android:text="打开目录 ›"
+                android:textColor="@color/accent_dark"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/filterScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/filters"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <ScrollView
             android:id="@+id/scroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
             android:layout_weight="1"
             android:clipToPadding="false"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="24dp"
+            android:paddingBottom="96dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -87,56 +139,133 @@
                 android:orientation="vertical" />
         </ScrollView>
 
+        <!-- 空态：112dp 圆环（内嵌 56dp 浅紫图标框）+ 标题 + 两枚引导按钮 + 三个 chip -->
         <LinearLayout
             android:id="@+id/empty"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingStart="30dp"
-            android:paddingTop="18dp"
-            android:paddingEnd="30dp"
-            android:paddingBottom="40dp"
+            android:paddingStart="26dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="26dp"
+            android:paddingBottom="96dp"
             android:visibility="gone">
 
-            <!-- 2.18.0：融合极光的玻璃圆形下载图标（不再用大插画） -->
             <FrameLayout
-                android:layout_width="120dp"
-                android:layout_height="120dp"
-                android:background="@drawable/bg_glass_circle">
+                android:layout_width="112dp"
+                android:layout_height="112dp">
 
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:contentDescription="下载"
-                    android:src="@drawable/ic_download"
-                    android:tint="@color/accent" />
+                <FrameLayout
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="下载"
+                        android:src="@drawable/ic_download"
+                        android:tint="@color/accent_dark" />
+                </FrameLayout>
             </FrameLayout>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center"
-                android:lineSpacingExtra="6dp"
-                android:text="还没有下载任务\n在商店点开资源，点「下载」就会出现在这里"
-                android:textColor="@color/ink_sub"
-                android:textSize="12.5sp" />
+                android:text="还没有下载任务"
+                android:textColor="@color/ink_card"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/emptyGo"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:layout_marginTop="16dp"
-                android:background="@drawable/bg_btn_primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
-                android:paddingStart="28dp"
-                android:paddingEnd="28dp"
-                android:text="去商店逛逛"
-                android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:lineSpacingExtra="4dp"
+                android:text="在商店或仓库详情点「下载」，资源会自动出现在这里；完成后默认保留在列表。"
+                android:textColor="@color/text_soft"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="210dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/emptyGo"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="去商店逛逛"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/emptyDir"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="打开本地下载目录"
+                    android:textColor="@color/text_soft"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="9dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="4dp"
+                    android:text="断点续传"
+                    android:textColor="@color/text_hint"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingStart="9dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="4dp"
+                    android:text="多线程加速"
+                    android:textColor="@color/text_hint"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingStart="9dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="4dp"
+                    android:text="完成后可批量清空"
+                    android:textColor="@color/text_hint"
+                    android:textSize="10sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- 2.30.246：底部悬浮迷你任务条与右下「🎀 下载助手」胶囊都已移除（用户要求） -->
 </FrameLayout>

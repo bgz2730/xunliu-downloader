@@ -105,7 +105,14 @@ public class TokenWebActivity extends Activity {
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
             cm.setAcceptThirdPartyCookies(web, true);
-            web.setWebViewClient(new WebViewClient());
+            web.setWebViewClient(new WebViewClient() {
+            // 2.30.419：渲染进程阵亡不连带杀 App
+            @Override
+            public boolean onRenderProcessGone(android.webkit.WebView v,
+                                               android.webkit.RenderProcessGoneDetail d) {
+                return WebSafe.gone(v);
+            }
+        });
             web.setWebChromeClient(new WebChromeClient());
             web.loadUrl(url);
             webOk = true;

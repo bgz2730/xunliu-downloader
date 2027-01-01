@@ -165,8 +165,10 @@ public final class Msgs {
 
     /** 同一条资源 + 同一个版本 + 同一个类型只记一次，否则每次自动检查都会刷重复消息。 */
     private static boolean exists(List<M> list, String full, String ver, String kind) {
+        if (full == null || ver == null || kind == null) return false;
         for (M m : list) {
-            if (m.full.equalsIgnoreCase(full) && ver.equals(m.ver) && kind.equals(m.kind)) return true;
+            String f = m.full == null ? "" : m.full;
+            if (f.equalsIgnoreCase(full) && ver.equals(m.ver) && kind.equals(m.kind)) return true;
         }
         return false;
     }
@@ -193,7 +195,7 @@ public final class Msgs {
             }
         }
         M m = new M();
-        m.id = "c" + when + Math.abs(key.hashCode() % 1000);
+        m.id = "c" + when + ((key.hashCode() & 0x7fffffff) % 1000);
         m.kind = CHAT;
         m.full = repoFull;
         m.speaker = Js.clean(speaker);
@@ -220,7 +222,7 @@ public final class Msgs {
         List<M> list = all(c);
         if (exists(list, it.full, ver, NEW)) return false;
         M m = new M();
-        m.id = "n" + System.currentTimeMillis();
+        m.id = "n" + System.currentTimeMillis() + (int) (Math.random() * 999);
         m.kind = NEW;
         m.full = it.full;
         m.title = "作者 " + ownerOf(it) + " 在 " + when + " 发布了 " + it.name;
@@ -267,7 +269,7 @@ public final class Msgs {
             }
         }
         M m = new M();
-        m.id = "o" + System.currentTimeMillis();
+        m.id = "o" + System.currentTimeMillis() + (int) (Math.random() * 999);
         m.kind = OLD;
         m.full = it.full;
         m.title = "作者 " + ownerOf(it) + " 在 " + when + " 发布的 "
@@ -293,7 +295,7 @@ public final class Msgs {
             }
         }
         M m = new M();
-        m.id = "s" + System.currentTimeMillis();
+        m.id = "s" + System.currentTimeMillis() + (int) (Math.random() * 999);
         m.kind = SYS;
         m.title = title;
         m.text = text;
@@ -360,7 +362,7 @@ public final class Msgs {
     public static void addBot(Context c, String title, String text, java.util.List<String> lines) {
         List<M> list = all(c);
         M m = new M();
-        m.id = "b" + System.currentTimeMillis();
+        m.id = "b" + System.currentTimeMillis() + (int) (Math.random() * 999);
         m.kind = BOT;
         m.title = title;
         m.text = text;
@@ -406,7 +408,7 @@ public final class Msgs {
         while (list.size() > MAX) list.remove(list.size() - 1);
     }
 
-    /** 各分类条数：{全部, 可更新, 新版本, 作者动态, 机器人（含系统）}。 */
+    /** 各分类条数：{全部, 可更新, 新版本, 作者动态, 机器人（含系统）, 交流}。 */
     public static int[] counts(Context c) {
         int[] n = new int[6];
         for (M m : all(c)) {
@@ -455,6 +457,19 @@ public final class Msgs {
         int n = 0;
         for (M m : all(c)) if (!m.read && OLD.equals(m.kind)) n++;
         return n;
+    }
+
+    /** 2.30.339：删掉单条消息（长按条目 → 删除）。只动这一条。 */
+    public static void remove(Context c, String id) {
+        if (id == null || id.isEmpty()) return;
+        List<M> list = all(c);
+        for (int i = 0; i < list.size(); i++) {
+            if (id.equals(list.get(i).id)) {
+                list.remove(i);
+                break;
+            }
+        }
+        save(c, list);
     }
 
     /** 单条标记已读（点开就消掉「新消息」标签）。 */

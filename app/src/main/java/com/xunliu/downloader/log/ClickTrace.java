@@ -161,6 +161,15 @@ public final class ClickTrace {
                 d.put("draw_ms", Math.max(0, cost - first));  // 第 1 帧到画完（毫秒）
             }
             d.put("render", how);                     // frame / page.enter / timeout
+            // 2.30.151：ui.click 自己带慢标记 —— 以前只有 click.trace.end 里有 slow，
+            // 而 2.30.150 起快点击不再写 click.trace.*，结果「商店 37ms」这条 ui.click
+            // 在日志里看不出它是慢的（要人去比 2×budget 才知道）。判定和链路完全同一把尺：
+            // slow = click_to_render_ms > 2 × 一帧预算（120Hz 上就是 >16ms）。
+            long budget = DisplayWatch.budgetMs();
+            long slowLine = budget * 2;
+            d.put("budget_ms", budget);               // 一帧预算（1000/refresh_hz）
+            d.put("slow_ms", slowLine);               // 慢点击门槛 = 2 × 预算
+            d.put("slow", cost > slowLine);           // 超门槛就是慢（商店 37ms → true）
             if ("frame".equals(how)) d.put("frames", frames);   // 等了几帧（正常是 2）
             if (renderPage != null && !renderPage.isEmpty()) {
                 d.put("render_page", renderPage);     // 开了新页面时落到哪个页面
@@ -176,7 +185,11 @@ public final class ClickTrace {
                 drawMs = Math.max(0, cost - firstMs);
             }
             ClickChain.frames(cost, firstMs, drawMs);
-            Logx.event(Logx.UX, LogEvents.UI_CLICK, "点 " + r.label + " · " + cost + "ms", d);
+            // 慢点击升 WARN、msg 直接标出来，扫日志一眼能看到，不用逐条比门槛
+            String msg = "点 " + r.label + " · " + cost + "ms"
+                    + (cost > slowLine ? "（慢 >" + slowLine + "ms）" : "");
+            if (cost > slowLine) Logx.eventWarn(Logx.UX, LogEvents.UI_CLICK, msg, d);
+            else Logx.event(Logx.UX, LogEvents.UI_CLICK, msg, d);
             // 链路收尾：开了新页面时由 onPageEnter 收（那时的终点更准），这里只收数帧/超时的
             if (!"page.enter".equals(how)) ClickChain.finish(how);
         } catch (Throwable ignored) {

@@ -218,6 +218,8 @@ public final class AiSheet {
 
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
+        // 2.30.229：留白交给 card 的 margin —— 用 wrap padding 的话，wrap 一旦按
+        // wrap_content 量宽，面板就被挤成一条竖缝（真机截图就是这个塌法）
         wrap.setPadding(0, 0, 0, 0);
         wrap.setGravity(Gravity.BOTTOM);
         // 2.30.32：遮罩整层去掉。压在背后的 18% 黑就是用户说的「黑边」——
@@ -226,55 +228,98 @@ public final class AiSheet {
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(act, 24f));
-        card.setPadding(dp(act, 16), dp(act, 14), dp(act, 16), dp(act, 12));
+        // 照稿：30dp 圆角、白 97%、顶内高光 + 1px 白边
+        card.setBackground(chatSheetBg(act, 30f));
+        card.setPadding(dp(act, 12), 0, dp(act, 12), dp(act, 10));
+        // 双保险：窗口再被压，卡也不许塌成竖缝
+        card.setMinimumWidth(Math.max(0, act.getResources().getDisplayMetrics().widthPixels
+                - dp(act, 16)));
         // 2.30.31：黑边真凶就是这行 elevation —— dp(8) 的投影投在暗遮罩上就是一圈黑边。
         // 去掉阴影，改用极浅白描边把卡片和背景分开。
         card.setElevation(0f);
         GradientDrawable cardEdge = new GradientDrawable();
         cardEdge.setCornerRadius(dp(act, 24));
         cardEdge.setColor(0x00FFFFFF);
-        cardEdge.setStroke(Math.max(1, dp(act, 1)), 0xE6FFFFFF);
+        cardEdge.setStroke(Math.max(1, dp(act, 1)), Ui.rimLine(act));
 
+        // 抓手条（稿 .handle 38×4 #DCD4F5）
+        View handle = new View(act);
+        GradientDrawable hbg = new GradientDrawable();
+        hbg.setCornerRadius(dp(act, 2));
+        hbg.setColor(Ui.isDark(act) ? 0xFF443B62 : 0xFFDCD4F5);
+        handle.setBackground(hbg);
+        LinearLayout.LayoutParams hlp2 = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 4));
+        hlp2.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp2.topMargin = dp(act, 8);
+        card.addView(handle, hlp2);
+
+        // 顶栏：方头像 + 标题/副行 + 清空胶囊 + ✕
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(act, 2), dp(act, 6), dp(act, 0), dp(act, 9));
+
+        head.addView(aiAvatarBox(act), new LinearLayout.LayoutParams(dp(act, 40), dp(act, 40)));
+        LinearLayout.LayoutParams idlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        idlp.leftMargin = dp(act, 9);
+
+        LinearLayout idCol = new LinearLayout(act);
+        idCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(act);
         title.setText("AI 助手");
-        title.setTextSize(16f);
-        title.setTextColor(Ui.textPrimary(act));
+        title.setTextSize(16.5f);
+        title.setTextColor(Ui.isDark(act) ? 0xFFF4F1FF : 0xFF1B1630);
         title.getPaint().setFakeBoldText(true);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        title.setIncludeFontPadding(false);
+        idCol.addView(title);
+
+        final TextView meta = new TextView(act);
+        meta.setTextSize(11f);
+        meta.setTextColor(Ui.isDark(act) ? 0xFF9A93AE : 0xFF7E7694);
+        meta.setText(metaText(act));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = dp(act, 2);
+        idCol.addView(meta, mlp);
+        head.addView(idCol, idlp);
 
         final TextView clear = new TextView(act);
         clear.setText("清空");
-        clear.setTextSize(12.5f);
-        clear.setTextColor(Ui.textSecondary(act));
+        clear.setTextSize(12f);
+        clear.setGravity(Gravity.CENTER);
         clear.getPaint().setFakeBoldText(true);
-        clear.setPadding(dp(act, 8), dp(act, 6), dp(act, 8), dp(act, 6));
-        head.addView(clear);
+        clear.setTextColor(Ui.isDark(act) ? 0xFFBFAEFF : 0xFF6C4DFF);
+        GradientDrawable cbg2 = new GradientDrawable();
+        cbg2.setCornerRadius(dp(act, 999));
+        cbg2.setColor(Ui.isDark(act) ? 0xFF2C2444 : 0xFFF3EFFF);
+        cbg2.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF4A3E72 : 0xFFE0D7FF);
+        clear.setBackground(cbg2);
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(dp(act, 46), dp(act, 30));
+        clp2.rightMargin = dp(act, 6);
+        head.addView(clear, clp2);
 
         TextView close = new TextView(act);
-        close.setText("关闭");
-        close.setTextSize(12.5f);
-        close.setTextColor(Ui.textSecondary(act));
-        close.getPaint().setFakeBoldText(true);
-        close.setPadding(dp(act, 8), dp(act, 6), dp(act, 2), dp(act, 6));
+        close.setText("✕");
+        close.setTextSize(13f);
+        close.setGravity(Gravity.CENTER);
+        close.setTextColor(Ui.isDark(act) ? 0xFFC9C1DE : 0xFF7E7694);
+        GradientDrawable xbg = new GradientDrawable();
+        xbg.setCornerRadius(dp(act, 15));
+        xbg.setColor(Ui.isDark(act) ? 0xFF262033 : 0xFFF4F1FF);
+        xbg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF3E3556 : 0xFFE4DDF8);
+        close.setBackground(xbg);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        head.addView(close);
+        head.addView(close, new LinearLayout.LayoutParams(dp(act, 30), dp(act, 30)));
         card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
-        final TextView meta = new TextView(act);
-        meta.setTextSize(11f);
-        meta.setTextColor(Ui.textSoft(act));
-        meta.setPadding(0, dp(act, 3), 0, 0);
-        meta.setText(metaText(act));
-        card.addView(meta, new LinearLayout.LayoutParams(-1, -2));
+        // 顶栏下的 1px 分隔线（稿 .chat-header border-bottom）
+        View headLine = new View(act);
+        headLine.setBackgroundColor(Ui.isDark(act) ? 0xFF2E2740 : 0xFFEFEAF9);
+        card.addView(headLine, new LinearLayout.LayoutParams(-1, Math.max(1, dp(act, 1))));
 
         ScrollView sv = new ScrollView(act);
         final LinearLayout list = new LinearLayout(act);
@@ -286,10 +331,26 @@ public final class AiSheet {
         card.addView(sv, slp);
 
         JSONArray his = AiStore.tail(act);
+        long divLast = 0;
         for (int i = 0; i < his.length(); i++) {
             JSONObject o = his.optJSONObject(i);
             if (o == null) continue;
+            // 稿里的「今天 01:53」时间胶囊：相隔 30 分钟以上插一枚
+            long tt = o.optLong("t", 0);
+            if (tt > 0 && (divLast == 0 || tt - divLast > 30L * 60L * 1000L)) {
+                addTimeDivider(act, list, dayLabel(tt));
+                divLast = tt;
+            }
             // 候选卡记录：重建成可点的行（不然重开面板就只剩「搜到了几个」的文字）
+            if ("music".equals(o.optString("card"))) {
+                List<MediaClient.Item> its = itemsFromJson(o.optJSONArray("items"));
+                if (!its.isEmpty()) {
+                    boolean kg = o.optBoolean("kg", false);
+                    String kw = o.optString("kw", "");
+                    addMusicCard(act, list, null, null, kw, its, 0);
+                }
+                continue;
+            }
             if ("repos".equals(o.optString("card"))) {
                 List<Repo> reps = reposFromJson(o.optJSONArray("repos"));
                 if (!reps.isEmpty()) {
@@ -300,7 +361,12 @@ public final class AiSheet {
             }
             boolean user = "user".equals(o.optString("role"));
             String f = o.optString("file", "");
-            addBubble(act, list, o.optString("text", ""), user, o.optLong("t", 0),
+            String tx = o.optString("text", "");
+            if (!user && tx.startsWith("请求失败")) {
+                addErrorCard(act, list, tx, o.optLong("t", 0));
+                continue;
+            }
+            addBubble(act, list, tx, user, o.optLong("t", 0),
                     f.isEmpty() ? null : f);
         }
         if (his.length() == 0) {
@@ -395,7 +461,7 @@ public final class AiSheet {
         chips.setPadding(0, dp(act, 2), dp(act, 2), dp(act, 2));
         hsv.addView(chips, new android.widget.FrameLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-        hlp.topMargin = dp(act, 7);
+        hlp.topMargin = dp(act, 6);
         card.addView(hsv, hlp);
 
         String[][] quick = {
@@ -406,25 +472,34 @@ public final class AiSheet {
                 {"打开页面", "fill:打开 "},
                 {"下载这个", "fill:下 "}
         };
+        String[] quickIcon = {"✨ ", "🔍 ", "🏷 ", "🖼 ", "🌐 ", "⬇ "};
         for (int i = 0; i < quick.length; i++) {
             TextView qc = new TextView(act);
-            qc.setText(quick[i][0]);
+            qc.setText(quickIcon[i] + quick[i][0]);
             qc.setTextSize(11.5f);
-            qc.setTextColor(Ui.textPrimary(act));
-            qc.setPadding(dp(act, 11), dp(act, 5), dp(act, 11), dp(act, 5));
+            qc.setGravity(Gravity.CENTER);
+            qc.setIncludeFontPadding(false);
+            qc.setTextColor(Ui.isDark(act) ? 0xFFE9E3FA : 0xFF564D78);
+            if (i == 0) {
+                // 稿：第一枚是 hot 态（紫底紫字紫边）
+                qc.setTextColor(Ui.isDark(act) ? 0xFFC9B4FF : 0xFF6C4DFF);
+                qc.getPaint().setFakeBoldText(true);
+            }
+            qc.setPadding(dp(act, 10), 0, dp(act, 10), 0);
             // 2.30.114：快捷词胶囊跟着主题强调色走 —— 原来写死白底 + 冷蓝边，
             // 换粉色主题还是白的，跟页面不是一个调子。
-            int qa = Theme.accent(act);
             GradientDrawable qbg = new GradientDrawable();
             qbg.setCornerRadius(dp(act, 999));
-            qbg.setColor(Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, qa,
-                    Ui.isDark(act) ? 0.18f : 0.10f));
-            qbg.setStroke(Math.max(1, dp(act, 1)),
-                    Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, qa,
-                            Ui.isDark(act) ? 0.42f : 0.26f));
+            if (i == 0) {
+                qbg.setColor(Ui.isDark(act) ? 0xFF2C2444 : 0xFFEFEAFF);
+                qbg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF5B4A94 : 0xFFC9BAFF);
+            } else {
+                qbg.setColor(Ui.isDark(act) ? 0xFF241F33 : 0xFFF6F3FF);
+                qbg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF3A3152 : 0xFFE2DAFA);
+            }
             qc.setBackground(qbg);
             qc.setTag(quick[i][1]);
-            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-2, -2);
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-2, dp(act, 29));
             qlp.rightMargin = dp(act, 6);
             chips.addView(qc, qlp);
         }
@@ -433,24 +508,26 @@ public final class AiSheet {
         inRow.setOrientation(LinearLayout.HORIZONTAL);
         inRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(-1, -2);
-        irlp.topMargin = dp(act, 6);
+        irlp.topMargin = dp(act, 8);
+        irlp.bottomMargin = dp(act, 0);
         card.addView(inRow, irlp);
 
         TextView clip = new TextView(act);
         clip.setText("＋");
-        clip.setTextSize(18f);
+        clip.setTextSize(20f);
         clip.setGravity(Gravity.CENTER);
-        // 2.30.114：＋ 跟着主题强调色，深色下不再是一块白，浅色下不再是铁打的蓝
-        int ca = Theme.accent(act);
-        clip.setTextColor(Ui.isDark(act)
-                ? Ui.alphaOver(0xFF16181F, ca, 0.85f)
-                : 0xFFFFFFFF);
-        clip.setBackground(Ui.gradient(act, Ui.R_BTN,
-                Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ca,
-                        Ui.isDark(act) ? 0.30f : 0.16f),
-                Ui.alphaOver(Ui.isDark(act) ? 0xFF16181F : 0xFFFFFFFF, ca,
-                        Ui.isDark(act) ? 0.16f : 0.06f)));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 38));
+        clip.setIncludeFontPadding(false);
+        // 稿 .plus-btn：40dp 圆 + 浅紫渐变 + 1.5px #D6CAFF 边 + 深紫加号
+        GradientDrawable pbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                Ui.isDark(act)
+                        ? new int[]{0xFF2E2547, 0xFF3A2F5C}
+                        : new int[]{0xFFF3EFFF, 0xFFE6DEFF});
+        pbg.setShape(GradientDrawable.OVAL);
+        pbg.setStroke(Math.max(1, dp(act, 1.5f)), Ui.isDark(act) ? 0xFF5B4A94 : 0xFFD6CAFF);
+        clip.setBackground(pbg);
+        clip.setTextColor(Ui.isDark(act) ? 0xFFC9B4FF : 0xFF6C4DFF);
+        clip.getPaint().setFakeBoldText(true);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 40), dp(act, 40));
         clp.rightMargin = dp(act, 8);
         inRow.addView(clip, clp);
 
@@ -458,25 +535,33 @@ public final class AiSheet {
         input.setHint("问点什么，或者「找 xx 软件」…");
         input.setHintTextColor(Ui.textSoft(act));
         input.setTextColor(Ui.textPrimary(act));
-        input.setTextSize(13.5f);
-        input.setBackground(null);
+        input.setTextSize(13f);
+        // 稿 .input-wrap：40dp 高、15dp 圆角、#F6F4FC 底 + 1.5px #E4DDF8
+        GradientDrawable ibg = new GradientDrawable();
+        ibg.setCornerRadius(dp(act, 15));
+        ibg.setColor(Ui.isDark(act) ? 0xFF241F33 : 0xFFF6F4FC);
+        ibg.setStroke(Math.max(1, dp(act, 1.5f)), Ui.isDark(act) ? 0xFF3A3152 : 0xFFE4DDF8);
+        input.setBackground(ibg);
         input.setMinHeight(dp(act, 40));
-        input.setPadding(dp(act, 6), dp(act, 6), dp(act, 6), dp(act, 6));
-        input.setMaxLines(4);
-        inRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+        input.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
+        input.setMaxLines(3);
+        inRow.addView(input, new LinearLayout.LayoutParams(0, dp(act, 40), 1f));
 
         final TextView send = new TextView(act);
-        send.setText("发送");
-        send.setTextSize(13f);
+        send.setText("发送 →");
+        send.setTextSize(13.5f);
         send.setGravity(Gravity.CENTER);
+        send.setIncludeFontPadding(false);
         send.setTextColor(0xFFFFFFFF);
         send.getPaint().setFakeBoldText(true);
-        int sa = Theme.accent(act);
-        send.setBackground(Ui.gradient(act, Ui.R_BTN,
-                Ui.alphaOver(0xFF000000, sa, 0.92f) | 0xFF000000,
-                sa));
-        LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(dp(act, 62), dp(act, 38));
+        // 稿 .send-btn：15dp 圆角、#7C5CFF→#9B7EFF 渐变
+        GradientDrawable sbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF7C5CFF, 0xFF9B7EFF});
+        sbg.setCornerRadius(dp(act, 15));
+        send.setBackground(sbg);
+        LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(-2, dp(act, 40));
         slp2.leftMargin = dp(act, 8);
+        send.setPadding(dp(act, 15), 0, dp(act, 15), 0);
         inRow.addView(send, slp2);
 
         // 2.30.54：以前只有正中间那条 EditText 的可点区域能进输入，点行内空白、点行上下边缘都没反应，
@@ -556,20 +641,18 @@ public final class AiSheet {
         clear.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                new androidx.appcompat.app.AlertDialog.Builder(act)
-                        .setTitle("清空聊天记录？")
-                        .setMessage("本地存的 " + AiStore.count(act) + " 条都会删掉，删了找不回来。")
-                        .setNegativeButton("留着", null)
-                        .setPositiveButton("清空", new android.content.DialogInterface.OnClickListener() {
+                // 2.30.369：统一玻璃确认小窗（原来是系统 AlertDialog）
+                MenuSheet.confirm(act, "清空聊天记录？",
+                        "本地存的 " + AiStore.count(act) + " 条都会删掉，删了找不回来。",
+                        "清空", new Runnable() {
                             @Override
-                            public void onClick(android.content.DialogInterface dlg, int which) {
+                            public void run() {
                                 AiStore.clear(act);
                                 list.removeAllViews();
                                 if (meta != null) meta.setText(metaText(act));
                                 Tip.show(act, "已清空");
                             }
-                        })
-                        .show();
+                        }, "留着", null);
             }
         });
 
@@ -611,9 +694,14 @@ public final class AiSheet {
         // 2.30.30：固定小窗 —— 不再按 0.78 屏撑满，取「0.6 屏」和 540dp 里更小的那个，
         // 消息区自己滚，窗口高度永远不动（内容多也不会把卡片顶高）
         int screenH = Ui.usableHeight(act);
-        int cardH = Math.min((int) (screenH * 0.6f), dp(act, 540));
+        if (screenH <= 0) screenH = act.getResources().getDisplayMetrics().heightPixels;
+        // 稿：面板顶在 76dp、底留 10dp，中间全给面板
+        int cardH = Math.max(dp(act, 360), screenH - dp(act, 76) - dp(act, 10));
+        cardH = Math.min(cardH, act.getResources().getDisplayMetrics().heightPixels - dp(act, 48));
         LinearLayout.LayoutParams clpw = new LinearLayout.LayoutParams(-1, cardH);
-        clpw.bottomMargin = 0;
+        clpw.leftMargin = dp(act, 8);
+        clpw.rightMargin = dp(act, 8);
+        clpw.bottomMargin = dp(act, 10);
         wrap.addView(card, clpw);
 
         wrap.setOnClickListener(new View.OnClickListener() {
@@ -624,7 +712,20 @@ public final class AiSheet {
         });
         card.setClickable(true);
 
-        d.setContentView(wrap);
+        d.setContentView(wrap, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // setContentView 之后再把窗口撑满一次 —— 有些 ROM 会把 Dialog 的宽高重置成 wrap，
+        // 真机上就表现为「面板只剩一条竖缝、内容全挤出框外」
+        Window w2 = d.getWindow();
+        if (w2 != null) {
+            WindowManager.LayoutParams wl = w2.getAttributes();
+            wl.width = WindowManager.LayoutParams.MATCH_PARENT;
+            wl.height = WindowManager.LayoutParams.MATCH_PARENT;
+            wl.gravity = Gravity.BOTTOM;
+            w2.setAttributes(wl);
+            w2.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
+        }
         d.setCanceledOnTouchOutside(true);
         d.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override
@@ -895,6 +996,8 @@ public final class AiSheet {
         String keyword = "";
         int offset = 0;
         Runnable scroll;
+        /** 2.30.379：true = 这一卡画的是「酷狗我的歌单」，点「打开」换成歌单里的歌。 */
+        boolean kgList = false;
     }
 
     /**
@@ -935,19 +1038,50 @@ public final class AiSheet {
     private static LinearLayout cardShell(final Activity act, final String tagText) {
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 8));
+        // 2.30.229 照稿：白卡 18dp 圆角、1px #E7E1FA 细边、内边距 11dp
+        box.setPadding(dp(act, 11), dp(act, 11), dp(act, 11), dp(act, 9));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(act, 14));
-        bg.setColor(Ui.glassFill(act));
-        bg.setStroke(Math.max(1, dp(act, 1)), Ui.glassLine(act));
+        bg.setCornerRadius(dp(act, 18));
+        bg.setColor(Ui.isDark(act) ? 0xFF1E1A2C : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF322C46 : 0xFFE7E1FA);
         box.setBackground(bg);
         box.setContentDescription(tagText);
         return box;
     }
 
+    /** 卡头重载：左计数 + 右小字说明（稿 .search-head 两端对齐） */
+    private static void addCardHead(final Activity act, final LinearLayout box,
+                                    final TextView head, String hint) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 2));
+        head.setTextSize(12.5f);
+        head.setTextColor(Ui.isDark(act) ? 0xFFF2EFFA : 0xFF2B2445);
+        head.getPaint().setFakeBoldText(true);
+        head.setSingleLine(true);
+        head.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (hint != null && !hint.isEmpty()) {
+            TextView h = new TextView(act);
+            h.setText(hint);
+            h.setTextSize(11f);
+            h.setSingleLine(true);
+            h.getPaint().setFakeBoldText(true);
+            h.setTextColor(Ui.isDark(act) ? 0xFF8E86A6 : 0xFF817996);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-2, -2);
+            hlp.leftMargin = dp(act, 6);
+            row.addView(h, hlp);
+        }
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.bottomMargin = dp(act, 2);
+        box.addView(row, rlp);
+    }
+
     private static void addCardHead(final Activity act, final LinearLayout box, final TextView head) {
-        head.setTextSize(11f);
-        head.setTextColor(Ui.textSoft(act));
+        head.setTextSize(12.5f);
+        head.setTextColor(Ui.isDark(act) ? 0xFFF2EFFA : 0xFF2B2445);
+        head.getPaint().setFakeBoldText(true);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
         hlp.bottomMargin = dp(act, 2);
         box.addView(head, hlp);
@@ -994,7 +1128,7 @@ public final class AiSheet {
                                       final Runnable scroll, final RepoCard c) {
         LinearLayout box = cardShell(act, "repo-card");
         c.head = new TextView(act);
-        addCardHead(act, box, c.head);
+        addCardHead(act, box, c.head, "继续问可翻页");
         c.rows = addCardRows(act, box);
         c.ops = addCardOps(act, box);
         c.box = box;
@@ -1013,7 +1147,7 @@ public final class AiSheet {
 
         c.rows.removeAllViews();
         c.ops.removeAllViews();
-        c.head.setText("站内搜到 " + total + " 个，第 " + (from + 1) + "–" + to + " 个：");
+        c.head.setText("站内搜到 " + total + " 个 · 第 " + (from + 1) + "–" + to + " 个");
 
         for (int i = from; i < to; i++) {
             final Repo r = c.all.get(i);
@@ -1021,29 +1155,67 @@ public final class AiSheet {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-            rlp.topMargin = dp(act, 6);
+            rlp.topMargin = dp(act, 8);
+            // 稿：每条结果是一张浅紫小卡，不是裸行
+            GradientDrawable rowBg = new GradientDrawable();
+            rowBg.setCornerRadius(dp(act, 14));
+            rowBg.setColor(Ui.isDark(act) ? 0xFF241F33 : 0xFFFAF9FF);
+            rowBg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF322C46 : 0xFFEEE9FC);
+            row.setBackground(rowBg);
+            row.setPadding(dp(act, 10), dp(act, 9), dp(act, 10), dp(act, 9));
 
             android.widget.ImageView av = new android.widget.ImageView(act);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(act, 26), dp(act, 26));
-            alp.rightMargin = dp(act, 8);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(act, 36), dp(act, 36));
+            alp.rightMargin = dp(act, 10);
             av.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             row.addView(av, alp);
             bindAvatar(act, av, r);
+            bindLetterFallback(act, av, r);
 
             LinearLayout txt = new LinearLayout(act);
             txt.setOrientation(LinearLayout.VERTICAL);
+            // 名字 + 星标 chip 同一行（稿：名字 13.5sp 800、星标暖黄胶囊）
+            LinearLayout nameRow = new LinearLayout(act);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
             TextView n = new TextView(act);
-            n.setText(r.fullName + (r.stars > 0 ? "   ★" + shortNum(r.stars) : ""));
-            n.setTextSize(12.5f);
-            n.setTextColor(Ui.textPrimary(act));
+            n.setText(r.fullName);
+            n.setTextSize(13.5f);
+            n.setTextColor(Ui.isDark(act) ? 0xFFF2EFFA : 0xFF1B1630);
             n.getPaint().setFakeBoldText(true);
-            txt.addView(n);
+            n.setMaxLines(1);
+            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nameRow.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (r.stars > 0) {
+                TextView star = new TextView(act);
+                star.setText("★ " + shortNum(r.stars));
+                star.setTextSize(10.5f);
+                star.setIncludeFontPadding(false);
+                star.setGravity(Gravity.CENTER);
+                star.getPaint().setFakeBoldText(true);
+                star.setTextColor(Ui.isDark(act) ? 0xFFF0A94C : 0xFFB96B06);
+                GradientDrawable sg = new GradientDrawable();
+                sg.setCornerRadius(dp(act, 6));
+                sg.setColor(Ui.isDark(act) ? 0xFF3D2E16 : 0xFFFFF3DC);
+                star.setBackground(sg);
+                star.setPadding(dp(act, 5), dp(act, 1), dp(act, 5), dp(act, 1));
+                LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-2, -2);
+                stlp.leftMargin = dp(act, 5);
+                nameRow.addView(star, stlp);
+            }
+            txt.addView(nameRow);
+
             TextView dd = new TextView(act);
             dd.setText(oneLine(r.desc));
-            dd.setTextSize(10.5f);
-            dd.setTextColor(Ui.textSoft(act));
-            dd.setMaxLines(2);
-            txt.addView(dd);
+            // 2.30.166：AI 资源卡描述接自动翻译
+            if (!android.text.TextUtils.isEmpty(r.desc)) AutoTr.into(act, dd, oneLine(r.desc));
+            dd.setTextSize(11f);
+            dd.setTextColor(Ui.isDark(act) ? 0xFF9A93AE : 0xFF7E7694);
+            dd.setMaxLines(1);
+            dd.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams ddlp = new LinearLayout.LayoutParams(-1, -2);
+            ddlp.topMargin = dp(act, 2);
+            txt.addView(dd, ddlp);
             row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
 
             // 作者没发过可下载文件时，这一格直接是「主页」：点一下进作者页，
@@ -1069,10 +1241,10 @@ public final class AiSheet {
             go.setText(noRes ? "主页" : "下载");
             go.setTextSize(11.5f);
             go.setGravity(Gravity.CENTER);
-            go.setTextColor(0xFFFFFFFF);
             go.getPaint().setFakeBoldText(true);
-            go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
+            styleRepoBtn(act, go, !noRes);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    noRes ? dp(act, 56) : dp(act, 54), dp(act, 28));
             glp.leftMargin = dp(act, 8);
             row.addView(go, glp);
             c.rows.addView(row, rlp);
@@ -1101,12 +1273,12 @@ public final class AiSheet {
                         @Override
                         public void onResult(Release rel, String error) {
                             go.setText("下载");
+                            styleRepoBtn(act, go, true);
                             go.setEnabled(true);
                             if (error != null || rel == null || rel.assets.isEmpty()) {
                                 // 无资产：按钮就地变成「主页」，用户下一步有路可走，不会被卡在提示上
                                 go.setText("主页");
-                                go.setBackground(Ui.subtle(act, Ui.R_BTN));
-                                go.setTextColor(Ui.col(act, R.color.accent_dark));
+                                styleRepoBtn(act, go, false);
                                 Tip.show(act, "没有可下文件，已切成「主页」，点它看作者");
                                 return;
                             }
@@ -1261,9 +1433,131 @@ public final class AiSheet {
         if (container != null) container.addView(box, lp);
     }
 
+    /**
+     * 2.30.379：酷狗我的歌单卡。每行「打开」→ 后台拉歌单歌曲（Kugou.playlistSongs）→
+     * 把同一张卡切成歌曲模式（kgList=false）重画，不叠新卡。
+     */
+    private static void fillKugouPlaylistCard(final MusicCard c) {
+        final Activity act = c.act;
+        final int total = c.all.size();
+        c.rows.removeAllViews();
+        c.ops.removeAllViews();
+        c.head.setText("酷狗我的歌单 · 共 " + total + " 个");
+
+        for (int i = 0; i < total; i++) {
+            final MediaClient.Item it = c.all.get(i);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.topMargin = dp(act, 6);
+
+            final android.widget.ImageView cov = new android.widget.ImageView(act);
+            cov.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable cbg = new GradientDrawable();
+            cbg.setCornerRadius(dp(act, 8));
+            cbg.setColor(0xFFDCE8FF);
+            cov.setBackground(cbg);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(act, 34), dp(act, 34));
+            clp.rightMargin = dp(act, 8);
+            row.addView(cov, clp);
+            if (it.cover != null && !it.cover.isEmpty()) {
+                ImageLoader.load(it.cover, new ImageLoader.Callback() {
+                    @Override
+                    public void onLoaded(final android.graphics.Bitmap b) {
+                        if (b == null) return;
+                        cov.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (b.isRecycled()) return;
+                                cov.setImageBitmap(b);
+                            }
+                        });
+                    }
+                });
+            }
+
+            LinearLayout txt = new LinearLayout(act);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            TextView n = new TextView(act);
+            n.setText(it.title == null ? "" : it.title);
+            n.setTextSize(12.5f);
+            n.setTextColor(Ui.textPrimary(act));
+            n.setMaxLines(2);
+            n.getPaint().setFakeBoldText(true);
+            txt.addView(n);
+            TextView dd = new TextView(act);
+            // 2.30.385：sub 后面带上 extra（VIP 标 + 时长）—— 以前 VIP 标只在数据里，界面上看不见，
+            // 用户以为会员曲压根没搜出来
+            boolean vip = it.extra != null && it.extra.startsWith("VIP");
+            String tail = it.extra == null ? "" : it.extra.trim();
+            dd.setText(oneLine(it.sub) + (tail.isEmpty() ? "" : " · " + tail));
+            dd.setTextSize(10.5f);
+            dd.setTextColor(vip ? 0xFF3B7BF6 : Ui.textSoft(act));
+            dd.setMaxLines(1);
+            txt.addView(dd);
+            row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            final TextView open = new TextView(act);
+            open.setText("打开");
+            open.setTextSize(11.5f);
+            open.setGravity(Gravity.CENTER);
+            open.setTextColor(0xFFFFFFFF);
+            open.getPaint().setFakeBoldText(true);
+            open.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(dp(act, 54), dp(act, 28));
+            olp.leftMargin = dp(act, 8);
+            row.addView(open, olp);
+            c.rows.addView(row, rlp);
+
+            open.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open.setText("拉取…");
+                    open.setEnabled(false);
+                    final String gid = it.id != null && it.id.startsWith("pl:")
+                            ? it.id.substring(3) : it.id;
+                    new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            final List<MediaClient.Item> songs = AiTools.kugouPlaylistSongs(gid);
+                            act.runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    open.setText("打开");
+                                    open.setEnabled(true);
+                                    if (songs == null || songs.isEmpty()) {
+                                        Tip.show(act, "这个歌单没拿到歌（可能没填酷狗 Cookie 或歌单是空的）");
+                                        return;
+                                    }
+                                    c.kgList = false;
+                                    c.keyword = it.title == null ? "" : it.title;
+                                    c.all.clear();
+                                    c.all.addAll(songs);
+                                    fillMusicCard(c, 0);
+                                    if (c.scroll != null) c.scroll.run();
+                                }
+                            });
+                        }
+                    }, "kg-list").start();
+                }
+            });
+        }
+
+        TextView info = new TextView(act);
+        info.setText("共 " + total + " 个歌单");
+        info.setTextSize(10.5f);
+        info.setTextColor(Ui.textSoft(act));
+        c.ops.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
     /** 重画同一张音乐卡：翻页也在卡内换，不叠新卡。 */
     private static void fillMusicCard(final MusicCard c, final int offset) {
         final Activity act = c.act;
+        if (c.kgList) {
+            fillKugouPlaylistCard(c);
+            return;
+        }
         final int total = c.all.size();
         int from = Math.max(0, Math.min(offset, total));
         int to = Math.min(from + PAGE, total);
@@ -1271,7 +1565,12 @@ public final class AiSheet {
 
         c.rows.removeAllViews();
         c.ops.removeAllViews();
-        c.head.setText("酷狗音乐 · " + c.keyword + "   第 " + (from + 1) + "–" + to + " 首 / 共 " + total + " 首");
+        int vipCnt = 0;
+        for (MediaClient.Item x : c.all) {
+            if (x.extra != null && x.extra.startsWith("VIP")) vipCnt++;
+        }
+        c.head.setText("网易云音乐 · " + c.keyword + "   第 " + (from + 1) + "–" + to + " 首 / 共 " + total + " 首"
+                + (vipCnt > 0 ? "（会员 " + vipCnt + "）" : ""));
 
         for (int i = from; i < to; i++) {
             final MediaClient.Item it = c.all.get(i);
@@ -1315,15 +1614,18 @@ public final class AiSheet {
             n.setMaxLines(2);
             n.getPaint().setFakeBoldText(true);
             txt.addView(n);
+            final boolean vip = it.extra != null && it.extra.startsWith("VIP");
+            String tail2 = it.extra == null ? "" : it.extra.trim();
             TextView dd = new TextView(act);
-            dd.setText(oneLine(it.sub));
+            dd.setText(oneLine(it.sub) + (tail2.isEmpty() ? "" : " · " + tail2));
             dd.setTextSize(10.5f);
-            dd.setTextColor(Ui.textSoft(act));
+            dd.setTextColor(vip ? 0xFF3B7BF6 : Ui.textSoft(act));
             dd.setMaxLines(1);
             txt.addView(dd);
             row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
 
             final TextView play = new TextView(act);
+            // 2.30.389：会员曲也能在 App 内放了（酷我补原唱），按钮回到「播放」
             play.setText("播放");
             play.setTextSize(11.5f);
             play.setGravity(Gravity.CENTER);
@@ -1340,20 +1642,40 @@ public final class AiSheet {
                 public void onClick(View v) {
                     play.setText("取源…");
                     play.setEnabled(false);
-                    MediaClient.songUrl(it.id, new MediaClient.UrlCb() {
+                    // 2.30.387：点下去必须看得见在动。10 秒还没回就自己恢复，
+                    // 以前按钮 disabled 卡死，用户只能说「点了没反应」
+                    final Runnable[] unstick = new Runnable[1];
+                    unstick[0] = new Runnable() {
                         @Override
-                        public void onUrl(final String url, String error) {
+                        public void run() {
+                            play.setText("播放");
+                            play.setEnabled(true);
+                            Tip.show(act, "10 秒没取到，网络慢；免费曲多试一次，会员曲要先在设置里登网易云");
+                        }
+                    };
+                    play.postDelayed(unstick[0], 10000);
+                    final Runnable cancelStick = unstick[0];
+                    // 2.30.383：把歌名一起给它 —— 会员曲取不到就自动换同曲免费版本
+                    // 2.30.386：带上歌手，替代源必须同歌手同歌名，不许拿别人的版本冒充原曲
+                    MediaClient.ensureAudioPerm(act);
+                    MediaClient.songUrlEx(it.id, it.title, it.singer, new MediaClient.UrlCb2() {
+                        @Override
+                        public void onUrl(final String url, String error, final String note) {
                             act.runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
+                                    play.removeCallbacks(cancelStick);
                                     play.setText("播放");
                                     play.setEnabled(true);
                                     if (url == null || url.isEmpty()) {
-                                        Tip.show(act, "这首取不到直链：" + (error == null ? "版权限制" : error));
+                                        Tip.show(act, error == null ? "这首取不到直链" : error);
                                         return;
                                     }
                                     try {
-                                        MediaBar.play(act, it.title, url);
+                                        String who = it.singer == null ? "" : it.singer.trim();
+                                        String barTitle = (who.isEmpty() ? it.title : it.title + " · " + who)
+                                                + (note == null ? "" : note);
+                                        MediaBar.play(act, barTitle, url);
                                     } catch (Throwable e) {
                                         Tip.show(act, "播放失败：" + e);
                                     }
@@ -1505,7 +1827,9 @@ public final class AiSheet {
             public void onErr(String message) {
                 removeRunRow(flow, runRow);
                 String r = "请求失败：" + message;
-                bubble.setText(r);
+                // 2.30.229 照稿：报错不再塞进灰气泡，改成独立错误卡
+                bubble.setVisibility(View.GONE);
+                addErrorCard(act, list, r, System.currentTimeMillis());
                 AiStore.append(act, "ai", r, null);
                 if (send != null) {
                     send.setEnabled(true);
@@ -1617,6 +1941,8 @@ public final class AiSheet {
                             c.all.clear();
                             c.all.addAll(items);
                             fillMusicCard(c, 0);
+                            // 2.30.384：卡片落盘，面板关了再进来还能点
+                            AiStore.appendMusicCard(act, kw, false, items);
                             silent[0] = true;
                             if (scroll != null) scroll.run();
                         } catch (Throwable ignored) {
@@ -1625,6 +1951,88 @@ public final class AiSheet {
                 });
             }
             return AiTools.describeMusic(items, kw);
+        }
+        if ("kugou_playlists".equals(name)) {
+            final List<MediaClient.Item> lists = AiTools.kugouPlaylists();
+            if (lists.isEmpty()) return AiTools.describePlaylists(lists);
+            final MusicCard liveP = (cardHolder != null && cardHolder[0] instanceof MusicCard)
+                    ? (MusicCard) cardHolder[0] : null;
+            if (act != null) {
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            MusicCard c = liveP;
+                            if (c == null || !(c.box.getParent() instanceof LinearLayout)) {
+                                c = new MusicCard();
+                                c.act = act;
+                                c.list = list;
+                                c.scroll = scroll;
+                                buildMusicCard(act, flow, scroll, c);
+                                if (cardHolder != null) cardHolder[0] = c;
+                            }
+                            c.kgList = true;
+                            AiStore.appendMusicCard(act, c.keyword, true, lists);
+                            c.keyword = "我的歌单";
+                            c.all.clear();
+                            c.all.addAll(lists);
+                            fillMusicCard(c, 0);
+                            silent[0] = true;
+                            if (scroll != null) scroll.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+            return AiTools.describePlaylists(lists);
+        }
+        if ("kugou_playlist_songs".equals(name)) {
+            final String want = quickArg(args, "query");
+            final List<MediaClient.Item> lists = AiTools.kugouPlaylists();
+            if (lists.isEmpty()) return "没拿到酷狗歌单（设置里没填 Cookie 或歌单为空）";
+            MediaClient.Item pick = lists.get(0);
+            if (!want.isEmpty()) {
+                for (MediaClient.Item l : lists) {
+                    if (l.title != null && l.title.contains(want)) {
+                        pick = l;
+                        break;
+                    }
+                }
+            }
+            final MediaClient.Item picked = pick;
+            final String gid = picked.id != null && picked.id.startsWith("pl:") ? picked.id.substring(3) : picked.id;
+            final List<MediaClient.Item> songs = AiTools.kugouPlaylistSongs(gid);
+            if (songs.isEmpty()) return "歌单「" + picked.title + "」里没拿到歌";
+            final MusicCard liveS = (cardHolder != null && cardHolder[0] instanceof MusicCard)
+                    ? (MusicCard) cardHolder[0] : null;
+            if (act != null) {
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            MusicCard c = liveS;
+                            if (c == null || !(c.box.getParent() instanceof LinearLayout)) {
+                                c = new MusicCard();
+                                c.act = act;
+                                c.list = list;
+                                c.scroll = scroll;
+                                buildMusicCard(act, flow, scroll, c);
+                                if (cardHolder != null) cardHolder[0] = c;
+                            }
+                            c.kgList = false;
+                            c.keyword = picked.title == null ? "" : picked.title;
+                            c.all.clear();
+                            c.all.addAll(songs);
+                            fillMusicCard(c, 0);
+                            AiStore.appendMusicCard(act, c.keyword, false, songs);
+                            silent[0] = true;
+                            if (scroll != null) scroll.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+            return AiTools.describeMusic(songs, picked.title == null ? "" : picked.title);
         }
 
         if ("web_search".equals(name) || "web_fetch".equals(name)
@@ -1687,7 +2095,7 @@ public final class AiSheet {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(act, 12));
         bg.setColor(0x33FFFFFF);
-        bg.setStroke(Math.max(1, dp(act, 1)), 0x1FA0AEC0);
+        bg.setStroke(Math.max(1, dp(act, 1)), Ui.rimSoft(act));
         tv.setBackground(bg);
         final boolean[] open = {false};
         tv.setOnClickListener(new View.OnClickListener() {
@@ -1919,10 +2327,281 @@ public final class AiSheet {
     }
 
     /** 候选行头像：26dp 圆形。取不到图就留淡色圆底，不闪白方块。 */
+    /** 稿 .error-card：独立报错卡 —— 图标 + 标题 + 等宽时间 + 正文 + 两枚可用动作 */
+    private static void addErrorCard(final Activity act, final LinearLayout list,
+                                     String raw, long t) {
+        String body = raw == null ? "" : raw.replaceFirst("^请求失败[:：]\\s*", "");
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(HTTP\\s*\\d{3})").matcher(body);
+        String code = m.find() ? m.group(1).replace("HTTP", "HTTP ") : "";
+        String titleTxt = code.isEmpty() ? "请求失败" : "请求失败 · " + code.trim();
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setCornerRadius(dp(act, 16));
+        cbg.setColor(Ui.isDark(act) ? 0xFF2A1B18 : 0xFFFFF8F6);
+        cbg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF6B3227 : 0xFFFFD9D0);
+        card.setBackground(cbg);
+        card.setPadding(dp(act, 12), dp(act, 11), dp(act, 12), dp(act, 11));
+
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ico = new TextView(act);
+        ico.setText("!");
+        ico.setTextSize(12f);
+        ico.setGravity(Gravity.CENTER);
+        ico.setIncludeFontPadding(false);
+        ico.getPaint().setFakeBoldText(true);
+        ico.setTextColor(Ui.isDark(act) ? 0xFFFFB6A4 : 0xFFD84A2A);
+        GradientDrawable ig = new GradientDrawable();
+        ig.setCornerRadius(dp(act, 7));
+        ig.setColor(Ui.isDark(act) ? 0xFF3B211C : 0xFFFFE6DF);
+        ico.setBackground(ig);
+        row.addView(ico, new LinearLayout.LayoutParams(dp(act, 22), dp(act, 22)));
+
+        TextView title = new TextView(act);
+        title.setText(titleTxt);
+        title.setTextSize(13f);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(Ui.isDark(act) ? 0xFFFF9A80 : 0xFFB8361A);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.leftMargin = dp(act, 7);
+        row.addView(title, tlp);
+
+        TextView tm = new TextView(act);
+        tm.setText(new SimpleDateFormat("HH:mm", Locale.CHINA)
+                .format(new Date(t > 0 ? t : System.currentTimeMillis())));
+        tm.setTextSize(10f);
+        tm.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tm.setTextColor(Ui.isDark(act) ? 0xFF8A6E66 : 0xFFB89892);
+        row.addView(tm);
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView bodyTv = new TextView(act);
+        bodyTv.setText(body);
+        bodyTv.setTextSize(12f);
+        bodyTv.setLineSpacing(dp(act, 3), 1f);
+        bodyTv.setTextColor(Ui.isDark(act) ? 0xFFC9A79D : 0xFF6E443C);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = dp(act, 6);
+        card.addView(bodyTv, blp);
+
+        LinearLayout ops = new LinearLayout(act);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+        olp.topMargin = dp(act, 8);
+        final TextView copy = errChip(act, "复制错误", true);
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            act.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText("ai-error", raw));
+                    Tip.show(act, "已复制");
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        ops.addView(copy);
+        TextView logs = errChip(act, "看日志", false);
+        logs.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    act.startActivity(new Intent(act, LogActivity.class));
+                } catch (Throwable e) {
+                    Tip.show(act, "打不开日志：" + e);
+                }
+            }
+        });
+        LinearLayout.LayoutParams glp2 = new LinearLayout.LayoutParams(-2, -2);
+        glp2.leftMargin = dp(act, 6);
+        ops.addView(logs, glp2);
+        card.addView(ops, olp);
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = dp(act, 9);
+        list.addView(card, clp);
+    }
+
+    private static TextView errChip(Activity act, String text, boolean primary) {
+        TextView b = new TextView(act);
+        b.setText(text);
+        b.setTextSize(11f);
+        b.setGravity(Gravity.CENTER);
+        b.setIncludeFontPadding(false);
+        b.getPaint().setFakeBoldText(true);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(act, 999));
+        if (primary) {
+            g.setColor(0xFFD84A2A);
+            b.setTextColor(0xFFFFFFFF);
+        } else {
+            g.setColor(Ui.isDark(act) ? 0xFF31201C : 0xFFFFFFFF);
+            g.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF6B3227 : 0xFFF5C2B5);
+            b.setTextColor(Ui.isDark(act) ? 0xFFFF9A80 : 0xFFC23E20);
+        }
+        b.setBackground(g);
+        b.setPadding(dp(act, 9), dp(act, 5), dp(act, 9), dp(act, 5));
+        return b;
+    }
+
+    /** 稿 .time-divider：居中胶囊 + 灰紫小字 */
+    private static void addTimeDivider(Activity act, LinearLayout list, String label) {
+        TextView tv = new TextView(act);
+        tv.setText(label);
+        tv.setTextSize(10.5f);
+        tv.setIncludeFontPadding(false);
+        tv.getPaint().setFakeBoldText(true);
+        tv.setTextColor(Ui.isDark(act) ? 0xFF8B84A0 : 0xFF9A92B2);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(act, 999));
+        g.setColor(Ui.isDark(act) ? 0xFF241F33 : 0xFFF2EFFA);
+        tv.setBackground(g);
+        tv.setPadding(dp(act, 9), dp(act, 2), dp(act, 9), dp(act, 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = dp(act, 10);
+        lp.bottomMargin = dp(act, 2);
+        list.addView(tv, lp);
+    }
+
+    private static String dayLabel(long t) {
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(t);
+        String hm = new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(t));
+        boolean sameDay = now.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR)
+                && now.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR);
+        if (sameDay) return "今天 " + hm;
+        now.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        boolean yesterday = now.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR)
+                && now.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR);
+        if (yesterday) return "昨天 " + hm;
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(t));
+    }
+
+    /** 聊天面板底板：30dp 圆角 + 白 97% + 1px 白边（稿 .chat-sheet） */
+    private static GradientDrawable chatSheetBg(Activity act, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(act, radiusDp));
+        g.setColor(Ui.isDark(act) ? 0xF21A1526 : 0xF7FBFAFF);
+        g.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF3A3152 : 0xFFFFFFFF);
+        return g;
+    }
+
+    /** AI 头像块：40dp 圆角方块紫渐变 + 白星 + 右下在线绿点 */
+    private static android.widget.FrameLayout aiAvatarBox(final Activity act) {
+        android.widget.FrameLayout box = new android.widget.FrameLayout(act);
+        View core = new View(act) {
+            private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path star = new android.graphics.Path();
+            // 2.30.368：渐变与矩形按尺寸缓存 —— 原来每次重绘都 new 一个 LinearGradient + RectF
+            private final android.graphics.RectF boxRect = new android.graphics.RectF();
+            private android.graphics.Shader bgShader;
+            private int bgW = -1, bgH = -1;
+
+            @Override
+            protected void onDraw(android.graphics.Canvas cv) {
+                float w = getWidth(), h = getHeight(), r = Math.min(w, h) * 0.35f;
+                if (bgShader == null || bgW != (int) w || bgH != (int) h) {
+                    bgShader = new android.graphics.LinearGradient(0, 0, w, h,
+                            new int[]{0xFFB79EFF, 0xFF7C5CFF, 0xFF5E3CE8},
+                            new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    bgW = (int) w;
+                    bgH = (int) h;
+                }
+                pt.setShader(bgShader);
+                boxRect.set(0, 0, w, h);
+                cv.drawRoundRect(boxRect, r, r, pt);
+                pt.setShader(null);
+                // 五角星（极坐标，外 0.34 内 0.145）
+                star.reset();
+                float cx = w * 0.46f, cy = h * 0.44f, R = Math.min(w, h) * 0.34f, r2 = R * 0.43f;
+                for (int i = 0; i < 10; i++) {
+                    double ang = -Math.PI / 2 + i * Math.PI / 5;
+                    float rad = (i % 2 == 0) ? R : r2;
+                    float x = cx + (float) (Math.cos(ang) * rad);
+                    float y = cy + (float) (Math.sin(ang) * rad);
+                    if (i == 0) star.moveTo(x, y); else star.lineTo(x, y);
+                }
+                star.close();
+                pt.setColor(0xFFFFFFFF);
+                cv.drawPath(star, pt);
+                pt.setAlpha(226);
+                cv.drawCircle(w * 0.72f, h * 0.74f, Math.min(w, h) * 0.09f, pt);
+                pt.setAlpha(255);
+            }
+        };
+        box.addView(core, new android.widget.FrameLayout.LayoutParams(-1, -1));
+
+        View dot = new View(act);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        dg.setColor(0xFF20C15A);
+        dg.setStroke(Math.max(1, dp(act, 2)), Ui.isDark(act) ? 0xFF1A1526 : 0xFFFFFFFF);
+        dot.setBackground(dg);
+        android.widget.FrameLayout.LayoutParams dlp = new android.widget.FrameLayout.LayoutParams(
+                dp(act, 10), dp(act, 10));
+        dlp.gravity = Gravity.END | Gravity.BOTTOM;
+        dlp.rightMargin = dp(act, 1);
+        dlp.bottomMargin = dp(act, 1);
+        box.addView(dot, dlp);
+        return box;
+    }
+
+    /** 头像没图时垫一枚字母块（稿：36dp 圆角 11dp、渐变底、大写首字母） */
+    private static void bindLetterFallback(final Activity act, final android.widget.ImageView iv, Repo r) {
+        String src = r == null ? "" : (r.name == null ? "" : r.name.trim());
+        String letter = src.isEmpty() ? "R" : src.substring(0, 1).toUpperCase(Locale.CHINA);
+        int[][] sets = {{0xFF8E7BFF, 0xFF5E42E8}, {0xFFFF88A8, 0xFFE04476}, {0xFF6EA0FF, 0xFF3D6EFF}};
+        int k = Math.abs((r == null || r.fullName == null ? letter : r.fullName).hashCode()) % 3;
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, sets[k]);
+        g.setCornerRadius(dp(act, 11));
+        iv.setBackground(g);
+        // 图没加载出来时，ImageView 里放一枚字母 —— 先塞进 tag，加载成功会被 setImageBitmap 覆盖
+        try {
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    dp(act, 36), dp(act, 36), android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            pt.setColor(0xFFFFFFFF);
+            pt.setTextSize(dp(act, 16));
+            pt.setFakeBoldText(true);
+            pt.setTextAlign(android.graphics.Paint.Align.CENTER);
+            pt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            float cy = bmp.getHeight() / 2f - (pt.descent() + pt.ascent()) / 2f;
+            cv.drawText(letter, bmp.getWidth() / 2f, cy, pt);
+            iv.setImageBitmap(bmp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 资源行的主次按钮：下载=紫渐变白字、主页=浅紫底紫字（稿的 repo-btn 两态） */
+    private static void styleRepoBtn(Activity act, TextView b, boolean primary) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(act, 999));
+        if (primary) {
+            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF7C5CFF, 0xFF9B7EFF});
+            g.setCornerRadius(dp(act, 999));
+            b.setTextColor(0xFFFFFFFF);
+        } else {
+            g.setColor(Ui.isDark(act) ? 0xFF2C2444 : 0xFFEFEAFF);
+            g.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF4A3E72 : 0xFFDDD3FF);
+            b.setTextColor(Ui.isDark(act) ? 0xFFBFAEFF : 0xFF6C4DFF);
+        }
+        b.setBackground(g);
+    }
+
     private static void bindAvatar(final Activity act, final android.widget.ImageView iv, Repo r) {
         GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(0x1A3B7BF6);
+        g.setCornerRadius(dp(act, 11));
+        g.setColor(0x1A7C5CFF);
         iv.setBackground(g);
         String url = r == null ? "" : r.avatarUrl;
         if (url == null || url.isEmpty()) return;
@@ -1956,7 +2635,8 @@ public final class AiSheet {
         m.postTranslate((d - src.getWidth() * scale) / 2f, (d - src.getHeight() * scale) / 2f);
         sh.setLocalMatrix(m);
         p.setShader(sh);
-        cv.drawCircle(d / 2f, d / 2f, d / 2f, p);
+        // 2.30.229 照稿：头像改成圆角方块（11/36 ≈ 0.30 半径），不再是纯圆
+        cv.drawRoundRect(new android.graphics.RectF(0, 0, d, d), d * 0.30f, d * 0.30f, p);
         return out;
     }
 
@@ -2004,6 +2684,69 @@ public final class AiSheet {
         return out;
     }
 
+    /** 音乐卡 items 反序列化（2.30.384）。字段缺了也不炸，缺 id 的行跳过。 */
+    private static List<MediaClient.Item> itemsFromJson(JSONArray arr) {
+        List<MediaClient.Item> out = new ArrayList<MediaClient.Item>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("id", "");
+            if (id.isEmpty()) continue;
+            MediaClient.Item it = new MediaClient.Item();
+            it.kind = MediaClient.MUSIC;
+            it.id = id;
+            it.title = o.optString("title", "");
+            it.sub = o.optString("sub", "");
+            it.extra = o.optString("extra", "");
+            it.cover = o.optString("cover", "");
+            it.singer = o.optString("singer", "");
+            out.add(it);
+        }
+        return out;
+    }
+
+    /**
+     * 拉酷狗 App 搜这首（会员身份在酷狗那边是真的，能放整首）。
+     *
+     * <p>2.30.387：三层依次试，每一层都尽量给出可见反馈 —— 以前只试 {@code kugou://search}，
+     * 有些酷狗版本不认这个 scheme 会静默吞掉，用户点了就是「没反应」。
+     */
+    private static void openKugou(Activity act, String title, String singer) {
+        String kw = ((singer == null ? "" : singer) + " " + (title == null ? "" : title)).trim();
+        if (kw.isEmpty()) kw = title == null ? "" : title;
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("kugou://search?keyword=" + android.net.Uri.encode(kw)));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            Tip.show(act, "已调酷狗，搜：" + kw);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.content.Intent li = act.getPackageManager()
+                    .getLaunchIntentForPackage("com.kugou.android");
+            if (li != null) {
+                li.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                act.startActivity(li);
+                Tip.show(act, "酷狗不认直接搜索，已打开 App，搜：" + kw);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.kugou.com/yy/html/search.html#searchType=song&searchKeyWord="
+                            + android.net.Uri.encode(kw)));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            Tip.show(act, "没装酷狗，已开网页搜：" + kw);
+        } catch (Throwable t) {
+            Tip.show(act, "酷狗拉不起来，手动搜：" + kw);
+        }
+    }
+
     private static String oneLine(String s) {
         if (s == null) return "";
         String t = s.replace('\n', ' ').trim();
@@ -2032,6 +2775,7 @@ public final class AiSheet {
         clp.gravity = user ? Gravity.END : Gravity.START;
         clp.leftMargin = user ? dp(act, 44) : 0;
         clp.rightMargin = user ? 0 : dp(act, 44);
+        col.setGravity(user ? Gravity.END : Gravity.START);
 
         if (fileName != null && !fileName.isEmpty()) {
             TextView f = new TextView(act);
@@ -2044,26 +2788,39 @@ public final class AiSheet {
 
         TextView tv = new TextView(act);
         tv.setText(text);
-        tv.setTextSize(12.5f);
+        tv.setTextSize(user ? 13.5f : 12.5f);
         tv.setTextColor(user ? 0xFFFFFFFF : Ui.textPrimary(act));
         tv.setLineSpacing(dp(act, 2), 1f);
-        tv.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(act, 14));
-        if (user) bg.setColor(0xFF3B7BF6);
-        else {
-            bg.setColor(Ui.glassFill(act));
-            bg.setStroke(Math.max(1, dp(act, 1)), Ui.glassLine(act));
+        if (user) {
+            tv.setPadding(dp(act, 15), dp(act, 8), dp(act, 15), dp(act, 8));
+            // 稿：135° 三段渐变 + 四角不等圆（右下 6dp 收口）+ 白 0.28 描边
+            GradientDrawable ub = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF7C5CFF, 0xFF6B6BFF, 0xFF4E8CFF});
+            ub.setCornerRadii(new float[]{
+                    dp(act, 18), dp(act, 18),
+                    dp(act, 18), dp(act, 18),
+                    dp(act, 18), dp(act, 18),
+                    dp(act, 6), dp(act, 6)});
+            ub.setStroke(Math.max(1, dp(act, 1)), 0x47FFFFFF);
+            tv.setBackground(ub);
+            tv.getPaint().setFakeBoldText(true);
+        } else {
+            tv.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(act, 18));
+            bg.setColor(Ui.isDark(act) ? 0xFF221C30 : 0xFFFFFFFF);
+            bg.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF322C46 : 0xFFE7E1FA);
+            tv.setBackground(bg);
         }
-        tv.setBackground(bg);
         tv.setTextIsSelectable(true);
         col.addView(tv);
 
         TextView time = new TextView(act);
         long now = t > 0 ? t : System.currentTimeMillis();
         time.setText(new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(now)));
-        time.setTextSize(9.5f);
-        time.setTextColor(Ui.textSoft(act));
+        time.setTextSize(10f);
+        time.setTypeface(android.graphics.Typeface.MONOSPACE);
+        time.setTextColor(Ui.isDark(act) ? 0xFF7E7694 : 0xFFA39BB8);
         time.setPadding(dp(act, 4), dp(act, 2), dp(act, 4), 0);
         col.addView(time);
 

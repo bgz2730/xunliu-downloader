@@ -1,6 +1,7 @@
 package com.xunliu.downloader;
 
 import android.content.Context;
+import android.os.Build;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ResolveInfo;
@@ -213,7 +214,8 @@ public final class Detect {
                     verMapAt = 0;
                     cacheAt = 0;      // 应用清单缓存一起失效，列表下次读就是新的
                 }
-            }, f);
+            }, f, Build.VERSION.SDK_INT >= 33
+                    ? Context.RECEIVER_NOT_EXPORTED : 0);   // 2.30.419：14+ 不写这个标志会抛 SecurityException
             verReceiverOn = true;
         } catch (Throwable ignored) {
         }

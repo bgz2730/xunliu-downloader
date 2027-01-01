@@ -1,6 +1,7 @@
 package com.xunliu.downloader;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -162,6 +163,7 @@ public class AppLibraryActivity extends AppCompatActivity {
             r.label = a.label;
             r.ver = a.ver;
             r.hits = Recognition.lookup(this, a.pkg);
+            Recognition.refineBySignature(this, a.pkg, r.hits);   // 2.30.162：同包名多仓时用签名指纹裁决
             if (!r.hits.isEmpty()) {
                 Recognition.Hit h = r.hits.get(0);
                 r.full = h.full;
@@ -379,6 +381,40 @@ public class AppLibraryActivity extends AppCompatActivity {
                 openRepo(r);
             }
         });
+        // 2.30.162：长按出菜单 —— 短按仍然是「打开仓库」，这条不改老习惯。
+        // 加「卸载」是为了让应用库真的能「管」应用，而不只是「查版本」。
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                com.xunliu.downloader.log.Track.click("AppLibrary", "长按 " + r.pkg);
+                MenuSheet.show(AppLibraryActivity.this,
+                        (r.label == null || r.label.isEmpty()) ? r.pkg : r.label,
+                        new String[]{"打开仓库", "卸载这个应用", "复制包名"},
+                        new String[]{
+                                "在站内看这个仓库的版本和资源",
+                                "交给系统卸载器（会弹一次确认）",
+                                r.pkg},
+                        new MenuSheet.Pick() {
+                            @Override
+                            public void onPick(int index) {
+                                if (index == 0) {
+                                    openRepo(r);
+                                } else if (index == 1) {
+                                    uninstall(r.pkg);
+                                } else if (index == 2) {
+                                    try {
+                                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                                getSystemService(Context.CLIPBOARD_SERVICE);
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("pkg", r.pkg));
+                                        Tip.show(AppLibraryActivity.this, "包名已复制", false);
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            }
+                        });
+                return true;
+            }
+        });
         list.addView(row);
     }
 
@@ -426,6 +462,21 @@ public class AppLibraryActivity extends AppCompatActivity {
         RepoSheet.open(this, Repo.of(r.full, ""), null);
     }
 
+    /**
+     * 2.30.162：卸载。走系统 ACTION_DELETE（会弹一次系统确认框），
+     * 需要清单里的 REQUEST_DELETE_PACKAGES —— 没有它部分 ROM 会把请求直接拒掉。
+     */
+    private void uninstall(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg));
+            i.putExtra(Intent.EXTRA_RETURN_RESULT, false);
+            startActivity(i);
+        } catch (Throwable t) {
+            Tip.show(this, "这个应用卸不了：" + (t.getMessage() == null ? "系统拒绝" : t.getMessage()), false);
+        }
+    }
+
     private static String letterOf(String label, String pkg) {
         String s = label == null ? "" : label.trim();
         if (s.isEmpty()) s = pkg == null ? "?" : pkg;
@@ -447,6 +498,7 @@ public class AppLibraryActivity extends AppCompatActivity {
         for (Detect.App a : apps) {
             if (a == null || a.system) continue;
             List<Recognition.Hit> hits = Recognition.lookup(this, a.pkg);
+            Recognition.refineBySignature(this, a.pkg, hits);   // 2.30.162：签名指纹裁决
             if (hits.size() != 1) continue;
             Recognition.Hit h = hits.get(0);
             if (!h.auto()) continue;

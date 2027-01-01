@@ -2,7 +2,7 @@
 
 一个把 GitHub / Gitee 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。仓库名仍是 `xunliu-downloader`，包名仍是 `com.xunliu.downloader.xl`，只是对外名称统一成 Git.App。
 
-> 当前版本 **2.30.72（versionCode 280）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+> 当前版本 **2.30.419（versionCode 619）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
 
 ---
 

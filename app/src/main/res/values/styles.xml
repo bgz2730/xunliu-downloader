@@ -24,6 +24,17 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- 2.30.305：搜索页的宿主窗口。必须是 AppCompat 主题 —— 卡里的「概览」走 WebActivity.open(...)，
+         那里要的是 AppCompatActivity，宿主是裸 Activity 时点击直接 return，看着就是「点了没反应」。
+         外观仍是全透明，键盘策略由 manifest 的 windowSoftInputMode=adjustNothing 钉住。 -->
+    <style name="SearchHost" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- 2.30.86：设置页改成「切页」进场 —— 从右侧推进来，和 activity 之间的切页同一套曲线 -->
     <style name="PageSlide">
         <item name="android:windowEnterAnimation">@anim/page_in</item>

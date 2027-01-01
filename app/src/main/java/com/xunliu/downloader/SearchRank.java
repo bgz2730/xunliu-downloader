@@ -2,7 +2,6 @@ package com.xunliu.downloader;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * 搜索结果的本地重排（照参考软件 GitApps 的 lib/engine/search_logic.dart 搬过来的 Java 版）。
@@ -103,30 +102,4 @@ final class SearchRank {
         return out;
     }
 
-    /**
-     * 严格模式：名称/全名强匹配才保留（过滤「描述里提过一嘴」的噪音）。
-     * 搜索页的「只看相关」开关用它；默认不开，避免把长尾结果全滤光。
-     */
-    static boolean strict(String query, Repo repo) {
-        String q = Fuzzy.normalize(query);
-        if (q.isEmpty()) return true;
-        String qc = Fuzzy.compact(query);
-        String name = Fuzzy.normalize(repo.name);
-        String full = Fuzzy.normalize(repo.fullName);
-        if (Fuzzy.compact(repo.name).equals(qc)) return true;
-        if (Fuzzy.compact(repo.fullName).equals(qc)) return true;
-        if (name.startsWith(q) || full.contains(q)) return true;
-        String[] tokens = q.split(" ");
-        boolean any = false, all = true;
-        for (String t : tokens) {
-            if (t.isEmpty()) continue;
-            any = true;
-            if (!name.contains(t)) all = false;
-        }
-        return any && all;
-    }
-
-    static String lower(String s) {
-        return s == null ? "" : s.toLowerCase(Locale.US);
-    }
 }

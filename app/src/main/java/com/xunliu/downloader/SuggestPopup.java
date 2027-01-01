@@ -241,6 +241,8 @@ public final class SuggestPopup {
             // 和搜索结果行一样截断：StaticLayout 的排版成本跟字符数成正比，
             // 之前这里是全量 desc，几个建议同时铺开就是几百毫秒的 LineBreaker
             d.setText(StoreAdapter.clip(r.desc, 110));
+            // 2.30.166：搜索建议行描述接自动翻译
+            AutoTr.into(act, d, StoreAdapter.clip(r.desc, 110));
             d.setTextSize(9.5f);
             d.setTextColor(Ui.textTertiary(act));
             d.setMaxLines(2);

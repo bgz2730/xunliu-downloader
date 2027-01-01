@@ -32,6 +32,21 @@ import java.util.List;
 public final class RepoSheet {
 
     /**
+     * 2.30.166：版本说明的中文缓存（原文 → 译文）。
+     * 同一个仓库反复开关弹窗、或在作者页连续点开好几个仓库，同一段说明不该翻第二遍。
+     * 满 60 条整体清空 —— 说明文本长、条数少，不需要精细淘汰。
+     */
+    private static final java.util.HashMap<String, String> NOTES_ZH = new java.util.HashMap<>();
+
+    private static void putNotesZh(String src, String zh) {
+        if (src == null || zh == null) return;
+        synchronized (NOTES_ZH) {
+            if (NOTES_ZH.size() > 60) NOTES_ZH.clear();
+            NOTES_ZH.put(src, zh);
+        }
+    }
+
+    /**
      * 预 inflate 好的面板视图（2.16.0）。
      *
      * 为什么：`dialog_assets` 有几十个 View，主线程 inflate 一次 100~300ms，全发生在「点击之后、
@@ -59,6 +74,12 @@ public final class RepoSheet {
                         act.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
+                                // 2.30.368：烘好到回主线程这段页面可能刚销毁 —— 这时候再塞进 PRE，
+                                // 静态缓存就抱着一个已销毁页面的 View 树不放
+                                if (act.isFinishing() || act.isDestroyed()) {
+                                    PRE_BUSY = false;
+                                    return;
+                                }
                                 PRE = vv;          // 交给主线程持有
                                 PRE_BUSY = false;
                             }
@@ -70,6 +91,19 @@ public final class RepoSheet {
             }, "sheet-preinflate").start();
         } catch (Throwable t) {
             PRE_BUSY = false;
+        }
+    }
+
+    /**
+     * 2.30.368 页面销毁时收尾：PRE 是用那个 Activity 当 Context inflate 的（View.getContext() == 该页），
+     * 留着会把整页钉在内存里；而且下次拿它去另一个页面用，主题/窗口也是旧的。
+     */
+    static void onActivityDestroyed(android.app.Activity a) {
+        if (a == null) return;
+        try {
+            View v = PRE;
+            if (v != null && v.getContext() == a) PRE = null;
+        } catch (Throwable ignored) {
         }
     }
 
@@ -204,7 +238,14 @@ public final class RepoSheet {
                 if (data == null || data.isEmpty()) {
                     // 作者没发过 release：记下来，列表里改显示「无资源 · 看主页」
                     RepoVer.setNoRes(cacheKey == null ? repo.fullName : cacheKey, true);
-                    toast(act, repo.name + " 没有可下载的文件");
+                    // 2.30.144：以前只丢一个 toast，用户看到「下载」按钮点下去像是没反应；
+                    // 现在给一张说明卡，并留「去作者主页」这条能走的路。
+                    if (!act.isFinishing()) {
+                        try {
+                            noResCard(act, repo);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                     // flow.open.repo.end（INFO，result=no_release）：这是用户可预期的正常结果，不该报 WARN
                     flow.endExpected(com.xunliu.downloader.log.LogEvents.FLOW_OPEN_REPO_END, "no_release",
                             failD(repo, "no-release", ph, "仓库没有发过 Release"), "无 Release");
@@ -326,6 +367,26 @@ public final class RepoSheet {
         // 本机安装状态的可更新盒子：先放后台算好的结果，应用清单热完之后再刷一次
         final Detect.Result[] insBox = {ins0};
         final Dialog d = new Dialog(act);
+        // 2.30.338：作者那层里又换了内容（GitHub 主页 / 讨论区）的时候，返回键先退回作者页，
+        // 不能一按就把整张卡关了 —— 外卡不动，退的是里面那一层。
+        d.setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
+            @Override
+            public boolean onKey(android.content.DialogInterface di, int code, android.view.KeyEvent e) {
+                if (code == android.view.KeyEvent.KEYCODE_BACK
+                        && e.getAction() == android.view.KeyEvent.ACTION_UP) {
+                    View p = d.findViewById(R.id.authorPane);
+                    Object t = p == null ? null : p.getTag(R.id.action);
+                    if (t instanceof View && ((View) t).getVisibility() == View.VISIBLE) {
+                        Object c = ((View) t).getTag(R.id.closeBtn);
+                        if (c instanceof Runnable) {
+                            ((Runnable) c).run();
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        });
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         View pre = PRE;
         if (pre != null) {
@@ -340,22 +401,29 @@ public final class RepoSheet {
         }
         // 点击链路打点：inflate 结束（含上面这次 hit/miss，日志里一眼看得出预烘有没有命中）
         com.xunliu.downloader.log.ClickChain.stage("inflate");
-        Sheet.style(d, act, R.id.card);
+        // 2.30.286：详情卡也走搜索卡那套数据 —— 卡高锁定（可用高 84%）、上两角 28dp 圆弧、
+        // 下两角直角、卡底贴屏幕物理底。原来它是 wrap_content，一个版本和二十二个版本的面板
+        // 高度差一倍，点不同资源进去卡顶位置全不一样。
+        Sheet.pierce(d, act, R.id.card);
+        // 壳换了，拖动关闭这条手势得补回来（pierce 只管壳，不挂手势）
+        Sheet.dragToDismiss(d, d.findViewById(R.id.card));
 
         final LayoutInflater inf = LayoutInflater.from(act);
         // 每行都 new 一个 GradientDrawable 也是一笔开销：外观完全一样，做一个共享给所有行
-        final android.graphics.drawable.Drawable linkBg = Ui.chip(act, Ui.R_BTN);   // 版本行右侧「链接」胶囊底
+        final android.graphics.drawable.Drawable linkBg =   // 2.30.210：浅灰圆钮底，不再是一颗 999 胶囊
+                Ui.solid(act, 13f, Ui.isDark(act) ? 0xFF20242C : 0xFFF2F4F8);
         // 2.30.114：资产行底不再全局共享同一个 Drawable 实例。
         // 共享的 Drawable 只有一个 mBounds 和一个 Callback，几十行叠着用会互相踩，
         // 视觉上就是那一大片连在一起、边缘发糊的圆斑。这里每行自己 new 一个。
-        final float assetRadius = Ui.R_CARD - 8f;   // 16dp：小卡片，不再是一排胖胶囊
+        final float assetRadius = 12f;   // 2.30.210：16 -> 12，跟作者卡 14 / 面板 26 拉开三级
 
         // ---------- 头部：图标 + 名称
         View iconBox = d.findViewById(R.id.iconBox);
         final TextView letter = d.findViewById(R.id.iconLetter);
         final ImageView icon = d.findViewById(R.id.repoIcon);
         int[] cs = repo.colors();
-        iconBox.setBackground(Ui.gradient(act, Ui.R_BTN, cs[0], cs[1]));
+        // 2.30.214：照稿 —— 52dp 方块 + 15dp 圆角 + 渐变底；有作者头像时圆角块被头像盖住，没头像时是字母块
+        iconBox.setBackground(Ui.gradient(act, 15f, cs[0], cs[1]));
         letter.setText(repo.letter());
         bindCircle(act, repo.avatarUrl, icon, letter);
 
@@ -417,23 +485,20 @@ public final class RepoSheet {
         } catch (Throwable ignored) {
         }
 
-        LinearLayout chips = new LinearLayout(act);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        int cp = Ui.dp(act, 9);
+        // 2.30.303：换成会换行的容器。横向 LinearLayout 不会换行，最后那颗「🌐 翻译说明」
+        // 被压成 0 宽后一字一行竖着排，把整行撑到三百多像素，下面那片空白就是它撑的。
+        WrapRow chips = new WrapRow(act, Ui.dp(act, 6));
         String[] facts = {
                 repo.stars > 0 ? "★ " + Fmt.count(repo.stars) : "",
                 repo.forks > 0 ? "⑂ " + Fmt.count(repo.forks) : "",
                 TextUtils.isEmpty(repo.category) ? "" : categoryCn(repo.category),
-                ins.exists() ? "本机已装 v" + ins.ver : ""
+                ins.exists() ? "已装 v" + ins.ver : ""
         };
         for (String f : facts) {
             if (TextUtils.isEmpty(f)) continue;
             TextView chipView = new TextView(act);
             chipView.setText(f);
-            chipView.setTextSize(10f);
-            chipView.setTextColor(Ui.textSecondary(act));
-            chipView.setBackground(Ui.chip(act, Ui.R_BTN));
-            chipView.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
+            metric(act, chipView);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             clp.rightMargin = Ui.dp(act, 6);
@@ -458,11 +523,7 @@ public final class RepoSheet {
                             if (first.getText().toString().startsWith("★")) return;
                             TextView cv = new TextView(act);
                             cv.setText("★ " + Fmt.count(repo.stars));
-                            cv.setTextSize(10f);
-                            cv.setTextColor(Ui.textSecondary(act));
-                            cv.setBackground(Ui.chip(act, Ui.R_BTN));
-                            int pdx = Ui.dp(act, 9);
-                            cv.setPadding(pdx, Ui.dp(act, 4), pdx, Ui.dp(act, 4));
+                            metric(act, cv);
                             LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
                                     LinearLayout.LayoutParams.WRAP_CONTENT,
                                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -479,12 +540,15 @@ public final class RepoSheet {
         // 只在最新版说明不是中文时才出现；点了弹一层译文，不改页面里正在显示的原文
         if (!rels.isEmpty() && !TextUtils.isEmpty(rels.get(0).body)) {
             final String trSrc = rels.get(0).body;
-            TextView trChip = new TextView(act);
-            trChip.setText("🌐 翻译说明");
-            trChip.setTextSize(10f);
-            trChip.setTextColor(Ui.textSecondary(act));
-            trChip.setBackground(Ui.chip(act, Ui.R_BTN));
-            trChip.setPadding(cp, Ui.dp(act, 4), cp, Ui.dp(act, 4));
+            // 2.30.166：进资源主页就自动译一次，不等用户点「翻译说明」。
+            // 译文存进 NOTES_ZH（原文 → 中文），切到别的仓库再回来直接命中，不重翻。
+            java.util.List<String> tl = Notes.summaryLines(trSrc, 40);
+            final String trFull = TextUtils.join("\n", tl);
+            final boolean trNeed = !TextUtils.isEmpty(trFull) && !Tr.isChinese(trFull);
+            final TextView trChip = new TextView(act);
+            final String[] trZh = {trNeed ? NOTES_ZH.get(trFull) : null};
+            trChip.setText(trZh[0] != null ? "🌐 中文" : (trNeed ? "🌐 翻译中" : "🌐 翻译"));
+            metricBlue(act, trChip);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             tlp.rightMargin = Ui.dp(act, 6);
@@ -492,20 +556,25 @@ public final class RepoSheet {
             trChip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    java.util.List<String> ls = Notes.summaryLines(trSrc, 40);
-                    final String src = TextUtils.join("\n", ls);
-                    if (TextUtils.isEmpty(src) || Tr.isChinese(src)) {
+                    if (!trNeed) {
                         toast(act, "这条说明本来就是中文");
                         return;
                     }
+                    if (trZh[0] != null) {
+                        MenuSheet.text(act, "中文说明 · 已自动翻译", trZh[0]);
+                        return;
+                    }
                     toast(act, "正在翻译…");
-                    Tr.translateAsync(act, src, new Tr.One() {
+                    Tr.translateAsync(act, trFull, new Tr.One() {
                         @Override
                         public void onText(String zh, String engine) {
                             if (TextUtils.isEmpty(zh)) {
                                 toast(act, "这次没翻成，稍后再试");
                                 return;
                             }
+                            trZh[0] = zh;
+                            putNotesZh(trFull, zh);
+                            trChip.setText("🌐 中文");
                             MenuSheet.text(act,
                                     "中文译文" + (TextUtils.isEmpty(engine) ? "" : " · " + engine), zh);
                         }
@@ -513,15 +582,27 @@ public final class RepoSheet {
                 }
             });
             chips.addView(trChip);
+            if (trNeed && trZh[0] == null) {
+                Tr.translateAsync(act, trFull, new Tr.One() {
+                    @Override
+                    public void onText(String zh, String engine) {
+                        if (TextUtils.isEmpty(zh)) {
+                            trChip.setText("🌐 翻译");
+                            return;
+                        }
+                        trZh[0] = zh;
+                        putNotesZh(trFull, zh);
+                        trChip.setText("🌐 中文");
+                    }
+                });
+            }
         }
 
-        final boolean hasChips = chips.getChildCount() > 0;
-        if (hasChips && sub.getParent() instanceof ViewGroup) {
-            ViewGroup sp = (ViewGroup) sub.getParent();
-            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            wlp.topMargin = Ui.dp(act, 7);
-            sp.addView(chips, Math.min(sp.indexOfChild(sub) + 1, sp.getChildCount()), wlp);
+        // 2.30.214：指标行改成 XML 里固定的 metricsBox（稿里挂在仓库行下面那一排胶囊）
+        final LinearLayout metricsBox = d.findViewById(R.id.metricsBox);
+        if (metricsBox != null) {
+            metricsBox.removeAllViews();
+            metricsBox.addView(chips);
         }
 
         // ---------- 关注 + 关注类型：紧挨着，先选要看哪类文件（全部 / APK / IPA），再决定关注
@@ -538,61 +619,66 @@ public final class RepoSheet {
         final String[] picked = {followed && rec != null && !TextUtils.isEmpty(rec.kind)
                 ? rec.kind : (types.size() == 2 ? types.get(1) : "全部")};
 
-        LinearLayout followRow = new LinearLayout(act);
-        followRow.setOrientation(LinearLayout.HORIZONTAL);
-        followRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        final TextView followBtn = new TextView(act);
-        followBtn.setTextSize(11f);
-        followBtn.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
-        paintFollow(act, followBtn, followed, true);
-        followRow.addView(followBtn, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        final LinearLayout typeChips = new LinearLayout(act);
-        typeChips.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tclp.leftMargin = Ui.dp(act, 8);
-        followRow.addView(typeChips, tclp);
-
-        final Runnable[] paintHolder = new Runnable[1];
-        final Runnable paintTypes = new Runnable() {
+        // ---------- 订阅控制（2.30.214 照稿）：一行「已订阅更新 / 订阅更新」+ 右侧分段（全部 / 仅 APK / 仅 IPA）
+        // 原来这里是「关注按钮 + 关注 全部 / 关注 APK」几个胶囊挤一排，三个词连读分不清是订阅还是筛选。
+        final LinearLayout segBox = d.findViewById(R.id.segBox);
+        final TextView subLabel = d.findViewById(R.id.subLabel);
+        final View subRowV = d.findViewById(R.id.subRow);
+        if (subRowV != null) subRowV.setBackground(softPill(act, 13f));
+        if (segBox != null) segBox.setBackground(trackBg(act));
+        final Runnable[] segPaint = new Runnable[1];
+        segPaint[0] = new Runnable() {
             @Override
             public void run() {
-                typeChips.removeAllViews();
+                if (segBox == null) return;
+                boolean on = Follows.is(act, repo.fullName);
+                Follows.Item rec2 = Follows.find(act, repo.fullName);
+                if (on && rec2 != null && !TextUtils.isEmpty(rec2.kind)) picked[0] = rec2.kind;
+                if (subLabel != null) {
+                    subLabel.setText(repo.isGitee() ? "Gitee 暂不支持订阅"
+                            : (on ? "已订阅更新" : "订阅更新"));
+                }
+                segBox.removeAllViews();
+                segBox.setVisibility(repo.isGitee() ? View.GONE : View.VISIBLE);
+                if (repo.isGitee()) return;
                 for (final String t : types) {
-                    TextView chip = new TextView(act);
-                    chip.setText("关注 " + t);
-                    chip.setTextSize(10f);
-                    boolean on = picked[0].equals(t);
-                    chip.setTextColor(on ? 0xFFFFFFFF : Ui.textSecondary(act));
-                    chip.setBackground(on ? Ui.gradient(act, Ui.R_BTN, 0xFF9BE3C0, 0xFF35C08A)
-                            : Ui.chip(act, Ui.R_BTN));
-                    chip.setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5));
-                    if (on) chip.getPaint().setFakeBoldText(true);
+                    TextView seg = new TextView(act);
+                    seg.setText("全部".equals(t) ? "全部" : "仅 " + t);
+                    seg.setTextSize(11f);
+                    seg.setGravity(Gravity.CENTER);
+                    seg.setIncludeFontPadding(false);
+                    seg.setPadding(Ui.dp(act, 10), 0, Ui.dp(act, 10), 0);
+                    boolean sel = on && picked[0].equals(t);
+                    seg.setTextColor(sel ? 0xFFFFFFFF
+                            : (Ui.isDark(act) ? 0xFF9A8F96 : 0xFF807078));
+                    seg.setBackground(sel ? Ui.solid(act, 99f, Theme.accent(act)) : null);
+                    seg.getPaint().setFakeBoldText(true);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-                    lp.rightMargin = Ui.dp(act, 5);
-                    chip.setLayoutParams(lp);
-                    chip.setOnClickListener(new View.OnClickListener() {
+                            LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(act, 20));
+                    lp.rightMargin = Ui.dp(act, 2);
+                    seg.setLayoutParams(lp);
+                    Anim.press(seg, 0.94f);
+                    seg.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            picked[0] = t;
-                            if (paintHolder[0] != null) paintHolder[0].run();
-                            // 已经关注着，改类型就是改这个关注的口味
-                            if (Follows.is(act, repo.fullName)) {
+                            boolean now = Follows.is(act, repo.fullName);
+                            if (!now) {
+                                Follows.toggle(act, repo, headTag, t);
+                                picked[0] = t;
+                                Tip.show(act, "已订阅 " + repo.name + "（" + t + "），发新版会提醒你");
+                            } else if (!picked[0].equals(t)) {
                                 Follows.setKind(act, repo.fullName, t);
-                                Tip.show(act, "关注类型已改为「" + t + "」，列表按 " + t + " 优先");
+                                picked[0] = t;
+                                Tip.show(act, "订阅类型已改为「" + t + "」");
+                            } else {
+                                Follows.toggle(act, repo, headTag, t);
+                                Tip.show(act, "已取消订阅");
                             }
-                            // 版本列表要按新类型重排（IPA 优先 / APK 优先 + 缺哪个就标未发布），
-                            // 重开一次弹窗最省事也最不容易出错
+                            com.xunliu.downloader.log.Track.click("RepoSheet", "订阅 " + t);
+                            if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                            // 版本列表要按新类型重排：重开一次面板最省事（跟以前同一套做法）
                             try {
-                                // ui.click（INFO）：改了关注口味（APK/IPA 优先）
-                                com.xunliu.downloader.log.Track.click("RepoSheet", "关注类型 " + t);
                                 d.dismiss();
-                                // 重开面板算一次新操作，起一个新 flow
                                 show(act, repo, rels, start,
                                         com.xunliu.downloader.log.Trace.begin("重开面板 " + repo.fullName),
                                         new Ph());
@@ -600,71 +686,54 @@ public final class RepoSheet {
                             }
                         }
                     });
-                    typeChips.addView(chip);
+                    segBox.addView(seg);
                 }
             }
         };
-        paintHolder[0] = paintTypes;
-        paintTypes.run();
-
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        flp.topMargin = Ui.dp(act, 9);
-        if (sub.getParent() instanceof ViewGroup) {
-            ViewGroup sp = (ViewGroup) sub.getParent();
-            int at = sp.indexOfChild(sub) + 1 + (hasChips ? 1 : 0);
-            sp.addView(followRow, Math.min(at, sp.getChildCount()), flp);
-        }
-        Anim.press(followBtn, 0.93f);
-        if (repo.isGitee()) {
-            // 关注 = 后台定时查 GitHub 的 releases/tags，这套通路对 Gitee 不成立。
-            // 与其做一个"关注了但永远不提醒"的假按钮，不如把限制说清楚。
-            typeChips.setVisibility(View.GONE);
-            followBtn.setText("Gitee 暂不支持关注");
-            followBtn.setTextColor(Ui.textTertiary(act));
-            followBtn.setBackground(Ui.subtle(act, Ui.R_BTN));
-        }
-        followBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (repo.isGitee()) {
-                    Tip.show(act, "Gitee 仓库暂不支持关注提醒，先手动来看新版本吧");
-                    return;
-                }
-                // ui.click（INFO）：点了关注 / 取消关注
-                com.xunliu.downloader.log.Track.click("RepoSheet", "关注 " + repo.name);
-                boolean now = Follows.toggle(act, repo, headTag, picked[0]);
-                paintFollow(act, followBtn, now, true);
-                if (now) {
-                    Tip.show(act, "已关注 " + repo.name + "（" + picked[0] + "），发新版会提醒你");
-                    d.dismiss();
-                    // 2.25.1：不再跳那个独立「我的关注」页面（和关注面板是两套界面，看着像串页），
-                    // 就地把当前页切到「关注」面板，刚关注的那条立刻能在列表里看到。
-                    if (act instanceof MainActivity) {
-                        ((MainActivity) act).openFollowTab();
-                    } else {
-                        Intent go = new Intent(act, MainActivity.class);
-                        go.putExtra("tab_follow", true);
-                        go.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                        act.startActivity(go);
+        segPaint[0].run();
+        if (subLabel != null) {
+            subLabel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (repo.isGitee()) {
+                        Tip.show(act, "Gitee 仓库暂不支持订阅提醒，先手动来看新版本吧");
+                        return;
                     }
-                } else {
-                    Tip.show(act, "已取消关注");
+                    if (!Follows.is(act, repo.fullName)) {
+                        Tip.show(act, "点右边选一类来订阅");
+                        return;
+                    }
+                    Follows.toggle(act, repo, headTag, picked[0]);
+                    Tip.show(act, "已取消订阅 " + repo.name);
+                    if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                    segPaint[0].run();
                 }
-                if (act instanceof MainActivity) {
-                    ((MainActivity) act).refreshMsgDot();
-                }
-            }
-        });
+            });
+        }
 
         // ---------- 作者行
         View authorCard = d.findViewById(R.id.authorCard);
-        authorCard.setBackground(Ui.subtle(act, Ui.R_BTN));
+        authorCard.setBackground(softPill(act, 13f));   // 2.30.214：照稿 —— 浅底 + 1px 粉边 + 13dp
+        TextView authorGoV = d.findViewById(R.id.authorGo);
+        if (authorGoV != null) {
+            // 2.30.214：照稿 —— 淡粉底 + 1px 粉边 + 99 圆角的「主页 ↗」
+            android.graphics.drawable.GradientDrawable ag =
+                    new android.graphics.drawable.GradientDrawable();
+            ag.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            ag.setCornerRadius(Ui.dp(act, 99f));
+            ag.setColor(Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x2E) : 0xFFFFE8F1);
+            ag.setStroke(Ui.dp(act, 1f),
+                    Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x66) : 0xFFF5C3D6);
+            authorGoV.setBackground(ag);
+            authorGoV.setTextColor(Ui.isDark(act) ? 0xFFFFC7DD : 0xFFD63872);
+        }
         final ImageView authorAvatar = d.findViewById(R.id.authorAvatar);
         final TextView authorName = d.findViewById(R.id.authorName);
         final TextView authorBio = d.findViewById(R.id.authorBio);
         authorName.setText("@" + repo.owner);
-        authorBio.setText("加载作者主页…");
+        // 2.30.210：原来先写「加载作者主页…」占位，卡里空一行；现在直接上仓库全名 + 星数，
+        // 作者信息回来再替换，卡里任何时候都有内容
+        authorBio.setText(repo.fullName + (repo.stars > 0 ? " · " + repo.starsText() : ""));
         if (repo.isGitee()) {
             // Gitee 的作者页没有对应接口可查，头像直接用搜索返回的，简介写实
             String av = TextUtils.isEmpty(repo.avatarUrl)
@@ -686,6 +755,8 @@ public final class RepoSheet {
                 String bio = o.bio == null ? "" : o.bio.trim();
                 if (!bio.isEmpty()) {
                     authorBio.setText(bio);
+                    // 2.30.166：资源主页里的作者简介接自动翻译（英文简介自动转中文）
+                    AutoTr.into(act, authorBio, bio);
                 } else {
                     authorBio.setText(o.followers + " 关注者 · " + o.repos + " 个仓库");
                 }
@@ -695,12 +766,87 @@ public final class RepoSheet {
         View.OnClickListener toAuthor = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                // 不再关掉资源弹窗：作者主页以浮窗形式盖在上面，返回就回到这一层
-                // Gitee 条目也走同一个作者页，只是页内改读 Gitee 的接口、链接指向 gitee.com
+                // 2.30.143：这一层本来就是从作者主页点进来的话，再开一个作者页只会叠成第二层，
+                // 返回还得点两次。原地提示即可。
+                if (act instanceof AuthorActivity) {
+                    String who = repo.owner == null || repo.owner.isEmpty() ? "作者" : repo.owner;
+                    Tip.show(act, "你已经在 " + who + " 的主页了");
+                    return;
+                }
+                // 2.30.271：不翻页、不叠窗 —— 就地在这张卡里把内容换成作者。
+                // 卡壳（宽度/圆角/描边/位置/高度）全是同一张，只有 repoBody 被 authorPane 盖住。
+                final View pane = d.findViewById(R.id.authorPane);
+                final View body = d.findViewById(R.id.repoBody);
+                if (pane != null) {
+                    // 2.30.283：作者这一层不再「长在详情卡里」，整张卡切到搜索卡那套数据 ——
+                    // 卡高锁死（可用高 84%），不会因为作者资源少就把卡缩成一小块；
+                    // 上两角 28dp 圆弧、下两角直角、卡底贴屏幕物理底，作者资源列表从卡底穿出去。
+                    final View cardV = d.findViewById(R.id.card);
+                    final android.view.ViewGroup.LayoutParams oldCardLp =
+                            cardV == null ? null : cardV.getLayoutParams();
+                    if (cardV != null) {
+                        Sheet.pierce(d, act, R.id.card);
+                    }
+                    // 面板整层铺满这张卡：卡自己的裁剪（outline 上圆下直）会把面板一起裁，
+                    // 所以面板自己不画底、不画圆角、不再裁一次。
+                    // 2.30.304：面板必须自己有底。2.30.283 把底去掉、指望外层卡兜，
+                    // 可这一层是「盖在卡内容之上」的叠层 —— 下面是还活着的资源详情（标题、
+                    // 版本列表全在），底一透，两层内容就叠印成一团（截图里 DSHgo 和作者名压一起）。
+                    // 底照卡自己的皮来：同色 + 上两角 28dp 圆弧、下两角直角。
+                    android.graphics.drawable.GradientDrawable pbg =
+                            new android.graphics.drawable.GradientDrawable();
+                    pbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                    pbg.setColor(Ui.isDark(act) ? 0xFF12151A : 0xFFFFFFFF);
+                    int prr = Ui.dp(act, 28f);
+                    pbg.setCornerRadii(new float[]{prr, prr, prr, prr, 0, 0, 0, 0});
+                    pane.setBackground(pbg);
+                    pane.setClipToOutline(false);
+                    android.view.ViewGroup.LayoutParams plp = pane.getLayoutParams();
+                    if (plp != null) {
+                        plp.width = -1;
+                        plp.height = -1;
+                        pane.setLayoutParams(plp);
+                    }
+                    final android.view.ViewGroup.LayoutParams bodyLpOld =
+                            body == null ? null : body.getLayoutParams();
+                    pane.setVisibility(View.VISIBLE);
+                    AuthorPane.attach(act, pane, repo.owner, repo.fullName, repo.source,
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    pane.setVisibility(View.GONE);
+                                    // 2.30.283：收回作者层时把卡壳还原成资源详情那一套 ——
+                                    // 内容自适应的高度、四角 14dp、底 18dp。不然详情卡会一直顶着
+                                    // 作者层那把 84% 的固定高度。
+                                    try {
+                                        Sheet.pierce(d, act, R.id.card);
+                                        // 卡壳不再回 wrap：详情卡本身就是搜索卡那套固定高
+                                        if (body != null && bodyLpOld != null) {
+                                            body.setLayoutParams(bodyLpOld);
+                                        }
+                                        android.view.ViewGroup.LayoutParams lp1 = pane.getLayoutParams();
+                                        if (lp1 != null) {
+                                            lp1.height = -1;
+                                            pane.setLayoutParams(lp1);
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            },
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    d.dismiss();
+                                }
+                            });
+                    return;
+                }
+                // 兜底（老布局没有面板位）：还是开作者页
                 Intent i = new Intent(act, AuthorActivity.class);
                 i.putExtra(AuthorActivity.EXTRA_LOGIN, repo.owner);
                 i.putExtra(AuthorActivity.EXTRA_REPO, repo.fullName);
                 i.putExtra(AuthorActivity.EXTRA_SOURCE, repo.source);
+                i.putExtra(AuthorActivity.EXTRA_EMBED, true);
                 act.startActivity(i);
             }
         };
@@ -729,9 +875,9 @@ public final class RepoSheet {
             gv.setText("概览");
             gv.setTextSize(11f);
             gv.setGravity(Gravity.CENTER);
-            gv.setTextColor(Ui.textSecondary(act));
-            gv.setBackground(Ui.chip(act, Ui.R_BTN));
-            gv.setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5));
+            gv.setTextColor(Ui.textTertiary(act));       // 2.30.214：稿里是纯文字「概览」，不带底
+            gv.setBackground(null);
+            gv.setPadding(Ui.dp(act, 10), Ui.dp(act, 2), 0, Ui.dp(act, 2));
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             glp.leftMargin = Ui.dp(act, 8);
@@ -754,7 +900,7 @@ public final class RepoSheet {
         if (VER_ZONE) {
             int screenH = Ui.usableHeight(act);
             ViewGroup.LayoutParams slp = scroll.getLayoutParams();
-            slp.height = Math.round(screenH * 0.52f);
+            slp.height = Math.round(screenH * 0.42f);   // 2.30.214：底下多了 42dp 操作栏，列表让出 10%
             scroll.setLayoutParams(slp);
         }
 
@@ -817,22 +963,36 @@ public final class RepoSheet {
             final View head = item.findViewById(R.id.relHead);
             final LinearLayout body = item.findViewById(R.id.relBody);
             final View arrow = item.findViewById(R.id.relArrow);
+            // 2.30.210：箭头 20dp 裸图标 -> 26dp 圆钮，跟「链接」钮同高
+            arrow.setBackground(circleBtn(act));
+            arrow.setPadding(Ui.dp(act, 7), Ui.dp(act, 7), Ui.dp(act, 7), Ui.dp(act, 7));
             final TextView note = item.findViewById(R.id.relNote);
+            // 2.30.210：AI 总结从「裸文本铺在版本卡里」改成一张浅灰小卡
+            note.setBackground(softPill(act, 13f));
+            note.setPadding(Ui.dp(act, 12), Ui.dp(act, 11), Ui.dp(act, 12), Ui.dp(act, 11));
+            note.setTextSize(10.5f);
+            note.setLineSpacing(Ui.dp(act, 3), 1.2f);
             final TextView tag = item.findViewById(R.id.relTag);
             final TextView badge = item.findViewById(R.id.relBadge);
             TextView meta = item.findViewById(R.id.relMeta);
 
             tag.setText(TextUtils.isEmpty(rel.tag) ? rel.name : rel.tag);
             // 每个版本右边挂一个「链接」：点开就是分类好的复制菜单
+            // 2.30.210：「链接」两个字 -> 26dp 圆钮上的一个链环符号，和右侧箭头等高等宽
             TextView linkChip = new TextView(act);
-            linkChip.setText("链接");
-            linkChip.setTextSize(10f);
+            linkChip.setText("⧉");
+            linkChip.setTextSize(12f);
             linkChip.setTextColor(Ui.textSecondary(act));
-            linkChip.setPadding(Ui.dp(act, 9), Ui.dp(act, 3), Ui.dp(act, 9), Ui.dp(act, 3));
-            linkChip.setBackground(linkBg);
-            LinearLayout.LayoutParams linkLp = new LinearLayout.LayoutParams(-2, -2);
+            linkChip.setGravity(Gravity.CENTER);
+            linkChip.setBackground(circleBtn(act));
+            LinearLayout.LayoutParams linkLp = new LinearLayout.LayoutParams(
+                    Ui.dp(act, 26), Ui.dp(act, 26));
             linkLp.rightMargin = Ui.dp(act, 6);
-            if (head instanceof LinearLayout) {
+            // 2.30.214：两枚圆钮收进 relIcons（复制链接在左、展开箭头在右），跟稿的 ver-icons 一致
+            View relIcons = item.findViewById(R.id.relIcons);
+            if (relIcons instanceof LinearLayout) {
+                ((LinearLayout) relIcons).addView(linkChip, 0, linkLp);
+            } else if (head instanceof LinearLayout) {
                 ((LinearLayout) head).addView(linkChip, ((LinearLayout) head).getChildCount() - 1, linkLp);
             }
             linkChip.setOnClickListener(new View.OnClickListener() {
@@ -860,7 +1020,10 @@ public final class RepoSheet {
 
             if (first) {
                 badge.setVisibility(View.VISIBLE);
-                badge.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF8CEBA1, 0xFF35C86E));
+                // 2.30.210：绿渐变 -> accent 淡胶囊。绿跟紫主题是两个色相，一屏就这一块扎眼
+                badge.setBackground(Ui.solid(act, 99f,
+                        Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x2E) : 0xFFFFF0F6));
+                badge.setTextColor(Ui.isDark(act) ? 0xFFFFC7DD : 0xFFD63872);
             }
 
             // 按类型归类：安装包（APK/IPA）→ 附带源码 → 其他文件，分组带小标题
@@ -931,18 +1094,36 @@ public final class RepoSheet {
                     lastGroup = group;
                     TextView groupTitle = new TextView(act);
                     groupTitle.setText(group);
-                    groupTitle.setTextSize(10f);
+                    groupTitle.setTextSize(10.5f);
                     groupTitle.setTextColor(Ui.textHint(act));
-                    groupTitle.setPadding(Ui.dp(act, 4), Ui.dp(act, 6), 0, Ui.dp(act, 3));
+                    groupTitle.getPaint().setFakeBoldText(true);
+                    groupTitle.setLetterSpacing(0.02f);
+                    // 2.30.214：照稿 —— 分组标题缩进到文字列，上 11 下 5
+                    groupTitle.setPadding(Ui.dp(act, 1), Ui.dp(act, 11), 0, Ui.dp(act, 5));
                     body.addView(groupTitle);
                 }
                 View row = assetRow(act);
-                row.setBackground(Ui.subtle(act, assetRadius));
+                boolean firstRow = "APK".equals(a.kind()) || "IPA".equals(a.kind());
+                row.setBackground(fileRowBg(act, firstRow));
                 TextView name = row.findViewById(R.id.assetName);
                 TextView am = row.findViewById(R.id.assetMeta);
                 TextView go = row.findViewById(R.id.assetGo);
                 name.setText(a.name);
                 String kind = a.kind();
+                // 类型块：安装包写 APK/IPA（粉底粉字），源码写 ZIP（灰），其余写 #
+                TextView icoV = (TextView) ((ViewGroup) row).getChildAt(0);
+                if (icoV != null) {
+                    String tag0 = ("APK".equals(kind) || "IPA".equals(kind)) ? kind
+                            : ("源码".equals(kind) ? "ZIP" : "#");
+                    icoV.setText(tag0);
+                    boolean hot = "APK".equals(kind) || "IPA".equals(kind);
+                    icoV.setTextColor(hot
+                            ? (Ui.isDark(act) ? 0xFFFFC7DD : 0xFFD63872)
+                            : (Ui.isDark(act) ? 0xFFB0A6AC : 0xFF7C6F76));
+                    icoV.setBackground(Ui.solid(act, 9f, hot
+                            ? (Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x2E) : 0xFFFFE5EF)
+                            : (Ui.isDark(act) ? 0xFF262B33 : 0xFFF0ECEF)));
+                }
                 String sizeText = a.size > 0 ? Fmt.size(a.size) : "按需生成";
                 boolean installable = "APK".equals(kind) || "IPA".equals(kind);
                 boolean source = "源码".equals(kind);
@@ -988,10 +1169,18 @@ public final class RepoSheet {
                         goText = "重装";
                     }
                 }
-                go.setBackground(upgrading
-                        ? Ui.gradient(act, Ui.R_BTN, 0xFFFFC978, 0xFFF08A2C)
-                        : (installable ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6)
-                        : Ui.subtle(act, Ui.R_BTN)));
+                // 2.30.210：橙 / 蓝 / 描边 三色收成一色三档 —— 实心 accent（能装）/ 13% 底（源码）/ 浅灰（其他）
+                // 2.30.214：照稿三档 —— 能装 = 实心渐变白字；源码 = 白底粉字粉边；其他 = 灰底灰字
+                if (upgrading || installable) {
+                    go.setTextColor(0xFFFFFFFF);
+                    go.setBackground(Ui.gradient(act, 99f, Theme.accent(act), Theme.accentDeep(act)));
+                } else if (source) {
+                    go.setTextColor(Ui.isDark(act) ? 0xFFFFC7DD : 0xFFD63872);
+                    go.setBackground(softBtn(act));
+                } else {
+                    go.setTextColor(Ui.textSecondary(act));
+                    go.setBackground(Ui.solid(act, 99f, Ui.isDark(act) ? 0xFF262B33 : 0xFFF1EDF0));
+                }
                 go.setText(a.webOnly ? "去网页" : goText);
                 if (upgrading) go.getPaint().setFakeBoldText(true);
                 Anim.press(go, 0.92f);
@@ -1017,7 +1206,8 @@ public final class RepoSheet {
                                 // 仓库标识带上平台：Gitee 与 GitHub 的同名仓库不能算同一份下载，
                                 // GitHub 那条仍旧传 owner/repo（Detect 的本机已装回填依赖这个格式）
                                 Task t = DownloadEngine.get(act).addTask(a.url,
-                                        repo.isGitee() ? ("gitee.com/" + repo.fullName) : repo.fullName);
+                                        repo.isGitee() ? ("gitee.com/" + repo.fullName) : repo.fullName,
+                                        a.sha256);   // 2.30.163：把发布摘要一起带进任务，下完校验
                                 if (t != null) toast(act, "已加入下载：" + a.name);
                                 if (start != null) start.onStart(a, t);
                             }
@@ -1028,11 +1218,18 @@ public final class RepoSheet {
             }
             // 连 tag 都没有的极少数情况才提示
             if (!hasSource(rel)) {
+                // 2.30.214：照稿的 .hint-bar —— 浅底 9dp 圆角 + 「ⓘ」前缀
                 TextView none = new TextView(act);
-                none.setText("本版没有 tag，拿不到对应的源码归档");
-                none.setTextSize(10f);
+                none.setText("ⓘ  本版没有 tag，拿不到对应的源码归档");
+                none.setTextSize(10.5f);
                 none.setTextColor(Ui.textHint(act));
-                none.setPadding(Ui.dp(act, 4), Ui.dp(act, 6), 0, Ui.dp(act, 2));
+                none.setBackground(Ui.solid(act, 9f,
+                        Ui.isDark(act) ? 0xFF20242C : 0xFFF8F4F6));
+                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                nlp.topMargin = Ui.dp(act, 8);
+                none.setLayoutParams(nlp);
+                none.setPadding(Ui.dp(act, 9), Ui.dp(act, 6), Ui.dp(act, 9), Ui.dp(act, 6));
                 body.addView(none);
             }
 
@@ -1041,14 +1238,36 @@ public final class RepoSheet {
             final java.util.List<String> ai = Notes.summaryLines(rel.body, 20);
             ph.notesMs += android.os.SystemClock.uptimeMillis() - tNotes;   // 摘要累计（毫秒）
             if (!ai.isEmpty()) {
-                note.setText(aiText(ai, false));
+                note.setText(aiSpanned(act, ai, false));
                 brief = aiText(ai, false);
                 // 英文更新说明自动翻中文：先上原文，译文回来再替换
                 Tr.lines(act, ai, new Tr.Cb() {
                     @Override
                     public void onLines(java.util.List<String> lines, boolean translated) {
                         if (!translated) return;
-                        note.setText(aiText(lines, true));
+                        note.setText(aiSpanned(act, lines, true));
+                        // 2.30.172：机翻只译中一部分时，整块丢给内置 AI 再翻一次（一次请求，别逐条）。
+                        // 这是「AI 总结 20 条全英文、标题却写已自动翻译」那次的正解：
+                        // 标签已经把谎去掉了，剩下的补一刀让它真变中文。
+                        int cn = 0;
+                        for (String l : lines) if (l != null && Tr.isChinese(l)) cn++;
+                        if (cn * 2 >= lines.size()) return;
+                        final String all = android.text.TextUtils.join("\n", ai);
+                        Tr.translateAsync(act, all, new Tr.One() {
+                            @Override
+                            public void onText(String zh, String engine) {
+                                if (zh == null || zh.trim().isEmpty()) return;
+                                java.util.List<String> nl = new java.util.ArrayList<>();
+                                for (String row : zh.split("\n")) {
+                                    String v = row.trim();
+                                    while (v.startsWith("·") || v.startsWith("-") || v.startsWith("*")) {
+                                        v = v.substring(1).trim();
+                                    }
+                                    if (!v.isEmpty()) nl.add(v);
+                                }
+                                if (!nl.isEmpty()) note.setText(aiSpanned(act, nl, true));
+                            }
+                        });
                     }
                 });
             } else if (!TextUtils.isEmpty(brief)) {
@@ -1151,9 +1370,91 @@ public final class RepoSheet {
                 d.dismiss();
             }
         };
-        d.findViewById(R.id.cancel).setBackground(Ui.subtle(act, Ui.R_BTN));
-        d.findViewById(R.id.cancel).setOnClickListener(close);
+        // 2.30.214：底部那枚巨大「关闭」撤掉，换成稿里的双钮操作栏（主：下载最新 / 次：仓库主页）。
         d.findViewById(R.id.close).setOnClickListener(close);
+
+        final TextView primV = d.findViewById(R.id.sheetPrimary);
+        final TextView secV = d.findViewById(R.id.sheetSecondary);
+        // 主钮绑「最新一个能装的包」：APK 优先，没有 APK 再退 IPA
+        Asset pickA = null;
+        Release pickR = null;
+        for (String wantK : new String[]{"APK", "IPA"}) {
+            for (Release r : rels) {
+                for (Asset a : r.assets) {
+                    if (wantK.equals(a.kind()) && !a.webOnly) {
+                        pickA = a;
+                        pickR = r;
+                        break;
+                    }
+                }
+                if (pickA != null) break;
+            }
+            if (pickA != null) break;
+        }
+        final Asset mainAsset = pickA;
+        final Release mainRel = pickR;
+        if (primV != null) {
+            primV.setBackground(Ui.gradient(act, 14f, Theme.accent(act), Theme.accentDeep(act)));
+            Anim.press(primV, 0.96f);
+            if (mainAsset == null) {
+                primV.setText("去网页看附件");
+                primV.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (!(act instanceof androidx.appcompat.app.AppCompatActivity)) return;
+                        WebActivity.open((androidx.appcompat.app.AppCompatActivity) act,
+                                repo.webUrl(),
+                                repo.fullName + (repo.isGitee() ? " · Gitee" : " · GitHub"),
+                                repo.isGitee());
+                    }
+                });
+            } else {
+                boolean canUpd = ins.exists() && ins.sure && mainRel != null
+                        && ins.compareTo(mainRel.tag) > 0;
+                primV.setText((canUpd ? "↓ 更新到最新 " : "↓ 下载最新 ") + mainAsset.kind());
+                Anim.press(primV, 0.96f);
+                primV.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        com.xunliu.downloader.log.Track.click("RepoSheet", "底栏下载 " + mainAsset.name);
+                        DownloadChoice.ask(act, mainAsset.name, mainAsset.url, mainAsset.size,
+                                new DownloadChoice.Pick() {
+                                    @Override
+                                    public void inApp() {
+                                        if (d.isShowing()) d.dismiss();
+                                        Task t = DownloadEngine.get(act).addTask(mainAsset.url,
+                                                repo.isGitee()
+                                                        ? ("gitee.com/" + repo.fullName) : repo.fullName,
+                                                mainAsset.sha256);
+                                        if (t != null) toast(act, "已加入下载：" + mainAsset.name);
+                                        if (start != null) start.onStart(mainAsset, t);
+                                    }
+                                });
+                    }
+                });
+            }
+        }
+        if (secV != null) {
+            secV.setText(repo.isGitee() ? "Gitee 仓库" : "GitHub 仓库");
+            android.graphics.drawable.GradientDrawable sg =
+                    new android.graphics.drawable.GradientDrawable();
+            sg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            sg.setCornerRadius(Ui.dp(act, 14f));
+            sg.setColor(Ui.isDark(act) ? 0xFF20242C : 0xFFF7F2F5);
+            sg.setStroke(Ui.dp(act, 1f), Ui.isDark(act) ? 0x26FFFFFF : 0xFFEADFE5);
+            secV.setBackground(sg);
+            Anim.press(secV, 0.96f);
+            secV.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!(act instanceof androidx.appcompat.app.AppCompatActivity)) return;
+                    WebActivity.open((androidx.appcompat.app.AppCompatActivity) act,
+                            repo.webUrl(),
+                            repo.fullName + (repo.isGitee() ? " · Gitee" : " · GitHub"),
+                            repo.isGitee());
+                }
+            });
+        }
 
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
@@ -1209,11 +1510,24 @@ public final class RepoSheet {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 10), Ui.dp(act, 10));
+        // 2.30.214：照稿的 .file-row —— 30dp 圆角 9 的类型块 + 两行文字 + 右侧按钮，内距 9/8
+        row.setPadding(Ui.dp(act, 9), Ui.dp(act, 8), Ui.dp(act, 9), Ui.dp(act, 8));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = Ui.dp(act, 5);
+        rlp.bottomMargin = Ui.dp(act, 6);
         row.setLayoutParams(rlp);
+
+        // 类型块（APK / ZIP / #）：调用处按 kind 填字，第 0 个子就是它
+        TextView ico = new TextView(act);
+        ico.setText("");
+        ico.setTextSize(9.5f);
+        ico.setGravity(Gravity.CENTER);
+        ico.setIncludeFontPadding(false);
+        ico.getPaint().setFakeBoldText(true);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                Ui.dp(act, 30), Ui.dp(act, 30));
+        ilp.rightMargin = Ui.dp(act, 9);
+        row.addView(ico, ilp);
 
         LinearLayout left = new LinearLayout(act);
         left.setOrientation(LinearLayout.VERTICAL);
@@ -1223,9 +1537,10 @@ public final class RepoSheet {
         name.setId(R.id.assetName);
         name.setTextSize(12f);
         name.setTextColor(Ui.textPrimary(act));
-        name.setMaxLines(2);
-        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setMaxLines(1);
+        name.setEllipsize(TextUtils.TruncateAt.END);
         name.setIncludeFontPadding(false);
+        name.getPaint().setFakeBoldText(true);
         left.addView(name, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -1238,18 +1553,20 @@ public final class RepoSheet {
         meta.setIncludeFontPadding(false);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = Ui.dp(act, 3);
+        mlp.topMargin = Ui.dp(act, 2);
         left.addView(meta, mlp);
 
         TextView go = new TextView(act);
         go.setId(R.id.assetGo);
-        go.setTextSize(12f);
+        go.setTextSize(11f);
         go.setTextColor(Ui.textPrimary(act));
         go.setGravity(Gravity.CENTER);
-        go.setPadding(Ui.dp(act, 16), Ui.dp(act, 8), Ui.dp(act, 16), Ui.dp(act, 8));
+        go.setIncludeFontPadding(false);
+        go.getPaint().setFakeBoldText(true);
+        go.setPadding(Ui.dp(act, 11), 0, Ui.dp(act, 11), 0);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        glp.leftMargin = Ui.dp(act, 10);
+                LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(act, 27));
+        glp.leftMargin = Ui.dp(act, 9);
         row.addView(go, glp);
         return row;
     }
@@ -1292,17 +1609,154 @@ public final class RepoSheet {
         return "其他";
     }
 
+    /**
+     * 2.30.210：无描边的浅灰块。
+     *
+     * <p>原来是 Ui.subtle() —— 它在液态风格下默认带一根 1dp 强调色描边（Ui.java:667）。
+     * 面板里作者卡 + 每张资产行都挂这根线，加上面板自己那根，一屏就是七八个同款框。
+     * 这里只留底色，层级交给「白 / 浅灰」的深浅。
+     */
+    private static android.graphics.drawable.Drawable flatBlock(Activity act, float radiusDp) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(Ui.dp(act, radiusDp));
+        g.setColor(Ui.isDark(act) ? 0xFF20242C : 0xFFF7F8FA);
+        return g;
+    }
+
+    /** 2.30.214：稿里那一圈「浅底 + 1px 粉边」的卡（订阅行 / 作者卡 / AI 总结）。 */
+    private static android.graphics.drawable.Drawable softPill(Activity act, float radiusDp) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(act, radiusDp));
+        g.setColor(Ui.isDark(act) ? 0xFF1D2229 : 0xFFFAF6F8);
+        g.setStroke(Ui.dp(act, 1f),
+                Ui.isDark(act) ? 0x26FFFFFF : 0xFFF0E4EA);
+        return g;
+    }
+
+    /** 分段控件的轨道底（稿里的 .seg 外壳）。 */
+    private static android.graphics.drawable.Drawable trackBg(Activity act) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(act, 99f));
+        g.setColor(Ui.isDark(act) ? 0xFF262B33 : 0xFFEFE5EA);
+        return g;
+    }
+
+    /** 版本卡右上那两枚 26dp 圆钮（复制链接 / 展开收起）。 */
+    private static android.graphics.drawable.Drawable circleBtn(Activity act) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(Ui.isDark(act) ? 0xFF262B33 : 0xFFF5F1F3);
+        return g;
+    }
+
+    /** 文件行：能装的那种用淡粉底 + 粉边，其余用浅底 + 浅边（稿里的 .file-row / .file-row.primary）。 */
+    private static android.graphics.drawable.Drawable fileRowBg(Activity act, boolean primary) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(act, 12f));
+        if (primary) {
+            g.setColor(Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x1F) : 0xFFFFF6FA);
+            g.setStroke(Ui.dp(act, 1f),
+                    Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x4D) : 0xFFF4D6E3);
+        } else {
+            g.setColor(Ui.isDark(act) ? 0xFF1D2229 : 0xFFFAF7F9);
+            g.setStroke(Ui.dp(act, 1f), Ui.isDark(act) ? 0x1FFFFFFF : 0xFFF1E7EC);
+        }
+        return g;
+    }
+
+    /** 「源码」那种白底粉字粉边的小钮。 */
+    private static android.graphics.drawable.Drawable softBtn(Activity act) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(act, 99f));
+        g.setColor(Ui.isDark(act) ? 0xFF1D2229 : 0xFFFFFFFF);
+        g.setStroke(Ui.dp(act, 1f),
+                Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x66) : 0xFFF3C3D6);
+        return g;
+    }
+
+    /** 指标胶囊（★ / ↓ / 分类 / 本机）：99 圆角、10.5sp、600 字。 */
+    private static void metric(Activity act, TextView v) {
+        v.setTextSize(10.5f);
+        v.setTextColor(Ui.isDark(act) ? 0xFFB9AEB4 : 0xFF665A61);
+        v.setIncludeFontPadding(false);
+        v.setBackground(Ui.solid(act, 99f, Ui.isDark(act) ? 0xFF262B33 : 0xFFF6F2F4));
+        v.setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3));
+        v.getPaint().setFakeBoldText(true);
+    }
+
+    /** 蓝色指标胶囊（「🌐 中文说明」那枚）。 */
+    private static void metricBlue(Activity act, TextView v) {
+        v.setTextSize(10.5f);
+        v.setTextColor(Ui.isDark(act) ? 0xFF7FB2E8 : 0xFF3479C7);
+        v.setIncludeFontPadding(false);
+        v.setBackground(Ui.solid(act, 99f, Ui.isDark(act) ? 0xFF1B2534 : 0xFFEEF5FD));
+        v.setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3));
+        v.getPaint().setFakeBoldText(true);
+    }
+
+    /**
+     * 2.30.210：AI 总结的「标题行 + 正文」两段式。
+     *
+     * <p>原来标题和 20 条正文拼在一个 StringBuilder 里塞进同一个 TextView，
+     * 字号行距完全一样，看着就是一整坨。这里给标题加粗、「已翻译 · N 条」缩到 0.82 倍染成 accent，
+     * 正文单独一档次级色。
+     */
+    private static CharSequence aiSpanned(Activity act, java.util.List<String> lines, boolean translated) {
+        boolean zh = false;
+        if (translated && lines != null && !lines.isEmpty()) {
+            int cn = 0;
+            for (String l : lines) {
+                if (l != null && Tr.isChinese(l)) cn++;
+            }
+            zh = cn * 2 >= lines.size();
+        }
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        b.append("AI 总结");
+        int h1 = b.length();
+        b.append("  ").append(zh ? "已翻译" : "原文")
+                .append(" · ").append(String.valueOf(lines == null ? 0 : lines.size()))
+                .append(" 条\n");
+        int h2 = b.length();
+        if (lines != null) {
+            for (String l : lines) {
+                if (TextUtils.isEmpty(l)) continue;
+                if (b.length() > h2) b.append('\n');
+                b.append("· ").append(l);
+            }
+        }
+        b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                0, h1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.ForegroundColorSpan(Theme.accent(act)),
+                h1, h2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.82f),
+                h1, h2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.ForegroundColorSpan(Ui.textSecondary(act)),
+                h2, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
+    }
+
     /** 关注按钮的样子：关注是描边胶囊，已关注是实心淡蓝。 */
     private static void paintFollow(Activity act, TextView v, boolean followed, boolean pill) {
         if (followed) {
-            v.setText("♥ 已关注");
+            v.setText("已关注");
             v.setTextColor(0xFFFFFFFF);
-            v.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF8CD6FF, 0xFF3A9BF0));
+            // 2.30.210：蓝渐变 -> accent 实心 + 9dp 小圆角，跟行内按钮同一套尺码
+            v.setBackground(Ui.gradient(act, 9f, Theme.accent(act), Theme.accentDeep(act)));
             v.getPaint().setFakeBoldText(true);
         } else {
-            v.setText("♡ 关注");
-            v.setTextColor(Ui.col(act, R.color.accent));
-            v.setBackground(Ui.chip(act, Ui.R_BTN));
+            v.setText("关注");
+            v.setTextColor(Theme.accent(act));
+            v.setBackground(Ui.solid(act, 9f, Ui.withAlpha(Theme.accent(act), 0x1C)));
             v.getPaint().setFakeBoldText(false);
         }
     }
@@ -1357,7 +1811,19 @@ public final class RepoSheet {
         // 2.30.116：展开的版本原本整块挂一个 R_BTN（999 圆角）浅底，把标题 + 一长串资产
         // 包成一只巨大胶囊，屏幕上看就是那一圈跨半个面板的弧。这里不再挂整块底：
         // 标题直接平铺，资产各自一张小卡（16dp），弧线消失。
-        r.item.setBackground(null);
+        // 2.30.210：版本卡从「无底平铺」改成一张白卡（14dp + 1px 6% 黑边）。
+        // 2.30.116 去掉的是 999 圆角的巨大胶囊，不是「卡片」这件事本身 ——
+        // 版本区没有底，里面的浅灰资产行就浮在白面板上，看不出是一组。
+        // 2.30.214：照稿的 .ver-card —— 16dp 圆角、纯白、1px 淡粉边、内距全交给 XML
+        android.graphics.drawable.GradientDrawable relCard =
+                new android.graphics.drawable.GradientDrawable();
+        relCard.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        relCard.setCornerRadius(Ui.dp(act, 16));
+        relCard.setColor(Ui.isDark(act) ? 0xFF171A20 : 0xFFFFFFFF);
+        relCard.setStroke(Math.max(1, Ui.dp(act, 1)),
+                Ui.isDark(act) ? Ui.withAlpha(Theme.accent(act), 0x3D) : 0xFFEFE3E9);
+        r.item.setBackground(relCard);
+        r.item.setPadding(0, 0, 0, 0);
     }
 
     private static void bindCircle(final Activity act, String url, final ImageView iv,
@@ -1389,10 +1855,25 @@ public final class RepoSheet {
         return d;
     }
 
-    /** 版本更新文案：英文时自动转中文，标题上标出「已翻译」。 */
+    /**
+     * 版本更新文案：英文时自动转中文，标题上标出「已翻译」。
+     *
+     * <p>2.30.172：标题这句不能只信调用方传的 {@code translated}。原来只要 Tr.lines 回来
+     * {@code translated=true} 就写「已自动翻译」，而 Tr 那边是「翻到一条算成功」——
+     * 结果是 20 条里翻中 1 条、其余 19 条仍是英文，标题照样写「已自动翻译」
+     * （ShizuCoreFetch 那次整块英文配这个标题）。现在按内容核对：过半行确实是中文才敢标。
+     */
     private static String aiText(java.util.List<String> lines, boolean translated) {
+        boolean zh = false;
+        if (translated && lines != null && !lines.isEmpty()) {
+            int cn = 0;
+            for (String line : lines) {
+                if (line != null && Tr.isChinese(line)) cn++;
+            }
+            zh = cn * 2 >= lines.size();
+        }
         StringBuilder sb = new StringBuilder("AI 总结 · 本版更新（" + lines.size() + " 条"
-                + (translated ? " · 已自动翻译" : "") + "）");
+                + (zh ? " · 已自动翻译" : "") + "）");
         for (String line : lines) sb.append("\n· ").append(line);
         return sb.toString();
     }
@@ -1407,23 +1888,159 @@ public final class RepoSheet {
      * 为什么要它：打开的耗时全在网络（日志 flow.open.repo.end 里 networkMs 1088–4202ms），
      * 这期间界面只有一个首页 toast，用户会觉得「点了没反应」。卡片一出，至少点击是有回执的。
      */
-    private static Dialog loadingCard(final Activity act, final Repo repo) {
-        Dialog d = new Dialog(act);
+    /**
+     * 2.30.144：这个仓库没有可下载的安装包时的说明卡。
+     * 原来只有一个 toast（「xxx 没有可下载的文件」），用户点完按钮像是没反应；
+     * 现在明确说清楚为什么没有、并给「去作者主页」这条路。
+     */
+    private static void noResCard(final Activity act, final Repo repo) {
+        final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(act, Ui.R_CARD));
+        wrap.setBackground(Ui.sheetBg(act, SheetKit.R));
         int p = Ui.dp(act, 18);
-        wrap.setPadding(p, Ui.dp(act, 16), p, Ui.dp(act, 14));
+        wrap.setPadding(p, Ui.dp(act, 18), p, Ui.dp(act, 14));
 
-        // 2.30.67：标题行左边挂转圈，右边名字 —— 一眼看出「在跑」
+        TextView t = new TextView(act);
+        t.setText(repo.name + " 没有可下载的安装包");
+        t.setTextSize(15f);
+        t.setTextColor(Ui.textPrimary(act));
+        t.getPaint().setFakeBoldText(true);
+        wrap.addView(t);
+
+        TextView sub = new TextView(act);
+        sub.setText("这个仓库只放了源码/文档，作者没发过 Release，所以没有 APK 能下。\n可以进 TA 的主页看别的仓库。");
+        sub.setTextSize(12f);
+        sub.setLineSpacing(Ui.dp(act, 4), 1f);
+        sub.setTextColor(Ui.textSecondary(act));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = Ui.dp(act, 8);
+        wrap.addView(sub, slp);
+
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = Ui.dp(act, 16);
+        wrap.addView(row, rlp);
+
+        TextView close = new TextView(act);
+        close.setText("关闭");
+        close.setTextSize(13.5f);
+        close.setGravity(android.view.Gravity.CENTER);
+        close.setTextColor(Ui.textSecondary(act));
+        close.getPaint().setFakeBoldText(true);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setCornerRadius(Ui.dp(act, 999));
+        cbg.setColor(0xCCFFFFFF);
+        cbg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.rimLine(act));
+        close.setBackground(cbg);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f);
+        lp1.rightMargin = Ui.dp(act, 10);
+        row.addView(close, lp1);
+
+        TextView go = new TextView(act);
+        go.setText("去作者主页");
+        go.setTextSize(13f);
+        go.setGravity(android.view.Gravity.CENTER);
+        go.setTextColor(0xFFFFFFFF);
+        go.getPaint().setFakeBoldText(true);
+        go.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+        row.addView(go, new LinearLayout.LayoutParams(0, Ui.dp(act, 44), 1f));
+
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+                if (act instanceof AuthorActivity) {   // 已经在主页：不叠第二层
+                    String who = repo.owner == null || repo.owner.isEmpty() ? "作者" : repo.owner;
+                    Tip.show(act, "你已经在 " + who + " 的主页了");
+                    return;
+                }
+                try {
+                    Intent i = new Intent(act, AuthorActivity.class);
+                    i.putExtra(AuthorActivity.EXTRA_LOGIN, repo.owner);
+                    i.putExtra(AuthorActivity.EXTRA_REPO, repo.fullName);
+                    i.putExtra(AuthorActivity.EXTRA_SOURCE, repo.source);
+                    act.startActivity(i);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        d.setContentView(wrap);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = android.view.Gravity.CENTER;
+            int screen = act.getResources().getDisplayMetrics().widthPixels;
+            lp.width = Math.min(screen - Ui.dp(act, 40), Math.max(Ui.dp(act, 260), Ui.dp(act, 320)));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+        }
+        try {
+            Ui.showSafe(d);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 取版本列表期间的等待卡（2.30.218 照稿重做）：
+     * 居中 310dp 白卡、22dp 圆角、42dp 图标框 + 仓库名 + 「正在获取版本列表…」、
+     * 6dp 圆头滑动进度条，右下两枚 30dp 胶囊 ——「后台等待」关掉卡去别处逛，「取消」同样是关。
+     */
+    private static Dialog loadingCard(final Activity act, final Repo repo) {
+        final Dialog d = new SheetDialog(act);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        boolean dark = Ui.isDark(act);
+
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(act, 18);
+        wrap.setPadding(p, p, p, Ui.dp(act, 14));
+
+        android.graphics.drawable.GradientDrawable cardBg =
+                new android.graphics.drawable.GradientDrawable();
+        cardBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cardBg.setCornerRadius(Ui.dp(act, 14));
+        cardBg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x1FFFFFFF : 0xFFEDE5F8);
+        wrap.setBackground(cardBg);
+
+        // 顶行：图标框 +（仓库名 / 正在获取版本列表…）
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
 
+        android.widget.FrameLayout icoBox = new android.widget.FrameLayout(act);
+        android.graphics.drawable.GradientDrawable ibg =
+                new android.graphics.drawable.GradientDrawable();
+        ibg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        ibg.setCornerRadius(Ui.dp(act, 12));
+        ibg.setColor(dark ? 0xFF262B3A : 0xFFF3EEFC);
+        ibg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x1FFFFFFF : 0xFFE1D7F5);
+        icoBox.setBackground(ibg);
+        head.addView(icoBox, new LinearLayout.LayoutParams(Ui.dp(act, 42), Ui.dp(act, 42)));
+
         SpinView spin = new SpinView(act);
-        spin.setColor(Ui.col(act, R.color.accent));
-        head.addView(spin, new LinearLayout.LayoutParams(Ui.dp(act, 20), Ui.dp(act, 20)));
+        spin.setColor(Theme.accent(act));
+        android.widget.FrameLayout.LayoutParams slp = new android.widget.FrameLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16));
+        slp.gravity = android.view.Gravity.CENTER;
+        icoBox.addView(spin, slp);
+
+        LinearLayout texts = new LinearLayout(act);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.leftMargin = Ui.dp(act, 11);
+        head.addView(texts, tlp);
 
         TextView t = new TextView(act);
         t.setText(repo.name);
@@ -1432,43 +2049,74 @@ public final class RepoSheet {
         t.getPaint().setFakeBoldText(true);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tlp.leftMargin = Ui.dp(act, 10);
-        head.addView(t, tlp);
-        wrap.addView(head);
+        texts.addView(t);
 
         TextView sub = new TextView(act);
-        sub.setText("正在取版本列表…");
-        sub.setTextSize(12f);
-        sub.setTextColor(Ui.textSecondary(act));
-        sub.setPadding(Ui.dp(act, 30), Ui.dp(act, 4), 0, 0);
-        wrap.addView(sub);
+        sub.setText("正在获取版本列表…");
+        sub.setTextSize(11.5f);
+        sub.setTextColor(Ui.textTertiary(act));
+        sub.setPadding(0, Ui.dp(act, 2), 0, 0);
+        texts.addView(sub);
+        wrap.addView(head);
 
         // 不确定进度条：来回扫一段亮色，说明「在跑，还没完」
         SpinBar bar = new SpinBar(act);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 3));
-        blp.topMargin = Ui.dp(act, 12);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 6));
+        blp.topMargin = Ui.dp(act, 14);
         wrap.addView(bar, blp);
+
+        // 右下两枚胶囊：后台等待（浅紫实底）+ 取消（白底描边）
+        LinearLayout acts = new LinearLayout(act);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        acts.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.topMargin = Ui.dp(act, 12);
+        wrap.addView(acts, alp);
+
+        TextView bgWait = new TextView(act);
+        bgWait.setText("后台等待");
+        bgWait.setTextSize(12f);
+        bgWait.setGravity(android.view.Gravity.CENTER);
+        bgWait.setIncludeFontPadding(false);
+        bgWait.getPaint().setFakeBoldText(true);
+        bgWait.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5744CF);
+        bgWait.setBackground(Ui.solid(act, 99f, dark ? 0xFF2A2740 : 0xFFECE6FB));
+        bgWait.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
+        acts.addView(bgWait, new LinearLayout.LayoutParams(-2, Ui.dp(act, 30)));
 
         TextView cancel = new TextView(act);
         cancel.setText("取消");
         cancel.setTextSize(12f);
+        cancel.setGravity(android.view.Gravity.CENTER);
+        cancel.setIncludeFontPadding(false);
+        cancel.getPaint().setFakeBoldText(true);
         cancel.setTextColor(Ui.textSecondary(act));
-        cancel.setGravity(android.view.Gravity.END);
-        cancel.setPadding(0, Ui.dp(act, 10), 0, 0);
-        cancel.setOnClickListener(new View.OnClickListener() {
+        android.graphics.drawable.GradientDrawable cbg =
+                new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cbg.setCornerRadius(Ui.dp(act, 99));
+        cbg.setColor(dark ? 0xFF23272F : 0xFFF5F1FB);
+        cbg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x24FFFFFF : 0xFFE1D8F3);
+        cancel.setBackground(cbg);
+        cancel.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, Ui.dp(act, 30));
+        clp.leftMargin = Ui.dp(act, 8);
+        acts.addView(cancel, clp);
+
+        View.OnClickListener dismiss = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
-        });
-        wrap.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
+        };
+        bgWait.setOnClickListener(dismiss);
+        cancel.setOnClickListener(dismiss);
 
         d.setContentView(wrap);
         if (d.getWindow() != null) {
             d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(Ui.dp(act, 300),
-                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 60)), -2);
+            d.getWindow().setLayout(Math.min(Ui.dp(act, 310),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
         }
         // 转圈要转起来：Dialog 内容的 visibility 变化不一定回调到 SpinView，这里手动点一下
         spin.start();

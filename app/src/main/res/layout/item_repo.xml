@@ -1,26 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  搜索结果 / 商店列表的一行。
-  以前是「竖直 LinearLayout > 水平 LinearLayout > 竖直 LinearLayout > TextView」四层，
-  每行绘制要走 4 层 drawChild/dispatchDraw；搜索一屏几十行一起画，日志里就是 6~7 层嵌套 + 2130ms 的 frame.stall。
-  现在压平成一层 RelativeLayout（图标 / 标题 / 副标题 / 标签 / 描述 / 按钮 全是一级子 View），每行少两层容器。
-  没有改用 ConstraintLayout：本机 gradle 缓存里没有这个依赖，离线构建会直接失败，而这两种布局都是简单相对定位，效果等价。
+  搜索结果 / 商店列表的一行（2.30.213 照方案D「奶油粉 Bento」重排）。
+  一层 RelativeLayout 压平（图标 / 标题 / 仓库名 / 分类标 + 元信息 / 描述 / 按钮 全是一级子 View），
+  不再套容器 —— 搜索一屏几十行一起画，多一层就是一层 drawChild。
+  分类标从「独立一行」挪进标签行首位，跟方案D 的「粉色小 tag + 灰色统计」同一行；
+  行内尺寸按稿：图标 42 / 名称 13.5 / 仓库名 10.5 / tag 9.5 / 统计 10 / 描述 11 / 按钮 27。
 -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="0dp"
+    android:layout_marginStart="0dp"
+    android:layout_marginEnd="0dp"
+    android:layout_marginBottom="8dp"
     android:background="@android:color/transparent"
-    android:paddingStart="0dp"
+    android:paddingStart="14dp"
     android:paddingTop="13dp"
-    android:paddingEnd="0dp"
+    android:paddingEnd="14dp"
     android:paddingBottom="13dp">
 
     <FrameLayout
         android:id="@+id/tile"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:layout_alignParentStart="true"
         android:layout_alignParentTop="true">
 
@@ -31,13 +33,13 @@
             android:gravity="center"
             android:text="G"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <ImageView
             android:id="@+id/avatar"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:contentDescription="icon"
             android:scaleType="centerCrop"
             android:visibility="invisible" />
@@ -46,19 +48,19 @@
     <TextView
         android:id="@+id/action"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="32dp"
         android:layout_alignParentEnd="true"
         android:layout_alignParentTop="true"
         android:layout_marginStart="8dp"
         android:gravity="center"
-        android:minWidth="52dp"
-        android:paddingStart="10dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="5dp"
-        android:text="获取"
-        android:textColor="@color/accent_dark"
-        android:textSize="12.5sp"
+        android:minWidth="0dp"
+        android:paddingStart="13dp"
+        android:paddingTop="0dp"
+        android:paddingEnd="13dp"
+        android:paddingBottom="0dp"
+        android:text="下载"
+        android:textColor="@color/accent"
+        android:textSize="12sp"
         android:textStyle="bold" />
 
     <TextView
@@ -66,7 +68,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignTop="@id/tile"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="10dp"
         android:layout_toEndOf="@id/tile"
         android:layout_toStartOf="@id/action"
         android:ellipsize="end"
@@ -82,8 +84,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@id/name"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="3dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="1dp"
         android:layout_toEndOf="@id/tile"
         android:layout_toStartOf="@id/action"
         android:ellipsize="end"
@@ -91,87 +93,79 @@
         android:lines="1"
         android:text="TeamNewPipe/NewPipe"
         android:textColor="@color/link"
-        android:textSize="12sp" />
+        android:textSize="11sp" />
 
-    <!--
-      标签行：照 GitApps 卡片那排小胶囊（已安装 / 星标 / 下载量 / 最新版 / 语言）。
-      这些原来是拼在 meta 一行里的一段文字，读起来连成一片；拆成胶囊后一眼能挑出「装了没、多少人用」。
-      空的不显示，不占位。
-    -->
+    <!-- 标签行：分类标（粉 tag）在最前，后面跟一条点分隔的星标 / 下载量 / 语言 / 版本。
+         空的不显示，不占位。 -->
     <LinearLayout
         android:id="@+id/chips"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@id/meta"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="6dp"
-        android:layout_marginEnd="6dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="4dp"
         android:layout_toEndOf="@id/tile"
         android:layout_toStartOf="@id/action"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
+            android:id="@+id/catTag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:includeFontPadding="false"
+            android:paddingStart="6dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="2dp"
+            android:text=""
+            android:textColor="@color/accent"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/cState"
             style="@style/ChipTag"
-            android:textColor="@color/accent_dark" />
+            android:textColor="@color/accent" />
 
         <TextView
             android:id="@+id/cStar"
             style="@style/ChipTag"
-            android:textColor="@color/ink_note" />
+            android:textColor="@color/text_tertiary"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/cDl"
             style="@style/ChipTag"
-            android:textColor="@color/ink_note" />
+            android:textColor="@color/text_tertiary" />
 
         <TextView
             android:id="@+id/cVer"
             style="@style/ChipTag"
-            android:textColor="@color/accent_dark" />
+            android:textColor="@color/accent" />
 
         <TextView
             android:id="@+id/cLang"
             style="@style/ChipTag"
-            android:textColor="@color/ink_note" />
+            android:textColor="@color/text_tertiary" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/catTag"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/chips"
-        android:layout_marginTop="7dp"
-        android:paddingStart="7dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="7dp"
-        android:paddingBottom="2dp"
-        android:text=""
-        android:textColor="@color/link"
-        android:textSize="10sp" />
 
     <TextView
         android:id="@+id/desc"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@id/catTag"
-        android:layout_marginTop="5dp"
+        android:layout_below="@id/chips"
+        android:layout_marginTop="4dp"
         android:breakStrategy="simple"
         android:ellipsize="end"
         android:hyphenationFrequency="none"
         android:includeFontPadding="false"
-        android:lineSpacingExtra="3dp"
+        android:lineSpacingExtra="1.5dp"
         android:maxLines="2"
         android:text=""
         android:textColor="@color/muted"
         android:textSize="11.5sp" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_below="@id/desc"
-        android:layout_marginTop="13dp"
-        android:background="@color/divider_soft" />
 
 </RelativeLayout>

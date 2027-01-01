@@ -67,6 +67,11 @@ public final class GithubApi {
         // 用户看到的就是「登录了我的 GitHub，限流提示还在、额度还是不生效」。
         if (token != null && !token.equals(old)) {
             ApiCache.clearLimit();
+            // 2.30.342：换号先丢掉「我的」那几条旧缓存（/user、/user/repos），别顶着上一个账号的皮
+            try {
+                ApiCache.dropByPrefix("https://api.github.com/user");
+            } catch (Throwable ignored) {
+            }
             // 2.30.83：换新令牌也把 GithubClient 里「令牌失效」的冷却清掉，否则 10 分钟内还在按匿名跑
             try {
                 GithubClient.clearTokenDead();
@@ -77,6 +82,11 @@ public final class GithubApi {
 
     public static void logout(Context c) {
         sp(c).edit().remove(KEY_TOKEN).remove(KEY_USER).apply();
+        // 2.30.342：退出登录把「我的」接口缓存一起清掉
+        try {
+            ApiCache.dropByPrefix("https://api.github.com/user");
+        } catch (Throwable ignored) {
+        }
     }
 
     // ------------------------------------------------------------ 核心请求
@@ -112,6 +122,18 @@ public final class GithubApi {
             int code = c.getResponseCode();
             in = code >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = read(in);
+            // 2.30.344：把官方响应头里的额度快照（上限 / 剩余 / 重置时刻）记下来，
+            // 「我的 GitHub」页的额度数字从这里取真实值，不再写死 5000 / 86%。
+            try {
+                String lim = c.getHeaderField("X-RateLimit-Limit");
+                String rem = c.getHeaderField("X-RateLimit-Remaining");
+                String rst = c.getHeaderField("X-RateLimit-Reset");
+                if (lim != null && rem != null) {
+                    ApiCache.quota(Integer.parseInt(lim.trim()), Integer.parseInt(rem.trim()),
+                            rst == null ? 0L : Long.parseLong(rst.trim()) * 1000L);
+                }
+            } catch (Throwable ignored) {
+            }
             if (code == 401) throw new Exception("Token 无效或已过期，请重新填写");
             if (code == 403) {
                 String low = text == null ? "" : text.toLowerCase();

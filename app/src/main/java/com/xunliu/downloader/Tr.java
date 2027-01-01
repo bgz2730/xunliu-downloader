@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -130,6 +131,7 @@ public final class Tr {
         if (lines == null || lines.isEmpty() || cb == null) return;
         if (!needTranslate(lines)) return;
         final Context app = c.getApplicationContext();
+        bind(app);
 
         // 命中缓存就直接给译文
         List<String> cached = new ArrayList<>();
@@ -179,6 +181,7 @@ public final class Tr {
             return;
         }
         final Context app = c.getApplicationContext();
+        bind(app);
         final String hit = get(app, text);
         if (hit != null) {
             cb.onText(hit, "缓存");
@@ -187,7 +190,7 @@ public final class Tr {
         POOL.execute(new Runnable() {
             @Override
             public void run() {
-                final String zh = fetch(text);
+                final String zh = fetch(text, true);
                 if (zh != null && !zh.trim().isEmpty()) put(app, text, zh);
                 final String engine = lastEngine;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
@@ -200,16 +203,32 @@ public final class Tr {
         });
     }
 
-    /** 单段翻译（同步，必须在后台线程调；失败返回 null）。 */
+    /** 单段翻译（同步，必须在后台线程调；失败返回 null）。批量列表用这个，AI 通道不参与。 */
     public static String fetch(String text) {
+        return fetch(text, false);
+    }
+
+    /**
+     * @param allowAi 允许走内置 AI。批量列表传 false —— AI 一条 2~5 秒，20 条卡片描述会拖到半分钟；
+     *                单条（详情页的「翻译说明」「AI 总结」）传 true，质量明显好于机翻口。
+     */
+    public static String fetch(String text, boolean allowAi) {
         if (text == null || text.trim().isEmpty()) return null;
         if (looksLikeCredential(text)) return null;      // 凭据形态不外发
         long now = android.os.SystemClock.elapsedRealtime();
-        for (String id : CHAIN) {
+        // 2.30.171：顺序不再写死，交给 TrEngine——它按「用户置顶 → 成功率/耗时打分 → 国内优先」排，
+        // 并且过滤掉设置里关掉的引擎。没有 Context（极少数入口）时退回出厂 CHAIN。
+        String[] chain = APP != null ? TrEngine.order(APP, true) : CHAIN;
+        for (String id : chain) {
+            if (!allowAi && !TrEngine.batchable(id)) continue;
             Long until = COOL.get(id);
             if (until != null && until > now) continue;   // 冷却中，跳过
+            long t0 = android.os.SystemClock.elapsedRealtime();
             String t = via(id, text);
-            if (t != null && !t.trim().isEmpty() && !t.trim().equalsIgnoreCase(text.trim())) {
+            long cost = android.os.SystemClock.elapsedRealtime() - t0;
+            boolean ok = t != null && !t.trim().isEmpty() && !t.trim().equalsIgnoreCase(text.trim());
+            TrEngine.note(APP, id, cost, ok);
+            if (ok) {
                 COOL.remove(id);
                 lastEngine = engineLabel(id);
                 return t;
@@ -223,18 +242,28 @@ public final class Tr {
         return lastEngine;
     }
 
+    /** 2.30.171：fetch(String) 没有 Context，这里留一份应用 Context 给引擎池查开关与延迟表。 */
+    private static volatile Context APP;
+
+    public static void bind(Context c) {
+        if (c != null && APP == null) APP = c.getApplicationContext();
+    }
+
+    public static Context app() {
+        return APP;
+    }
+
     private static String engineLabel(String id) {
-        if ("edge".equals(id)) return "微软";
-        if ("bing".equals(id)) return "必应";
-        if ("youdao".equals(id)) return "有道";
-        if ("google".equals(id)) return "Google";
-        return "MyMemory";
+        return TrEngine.name(id);
     }
 
     private static long coolMs(String id) {
         if ("edge".equals(id)) return 5 * 60 * 1000L;
         if ("google".equals(id)) return 20 * 60 * 1000L;  // 国内基本不通，别每次都等超时
+        if ("gtx5".equals(id)) return 20 * 60 * 1000L;    // 同 gtx 系，国内大概率不通
         if ("mymemory".equals(id)) return 2 * 60 * 1000L;
+        if ("simply".equals(id)) return 30 * 60 * 1000L;  // 公共实例挂起来能挂很久
+        if ("ai".equals(id)) return 60 * 1000L;
         return 3 * 60 * 1000L;
     }
 
@@ -243,6 +272,9 @@ public final class Tr {
         if ("bing".equals(id)) return viaBing(text);
         if ("youdao".equals(id)) return viaYoudao(text);
         if ("google".equals(id)) return viaGoogle(text);
+        if ("gtx5".equals(id)) return viaGtx5(text);
+        if ("simply".equals(id)) return viaSimply(text);
+        if ("ai".equals(id)) return viaAi(text);
         return viaMyMemory(text);
     }
 
@@ -476,6 +508,131 @@ public final class Tr {
         return out.isEmpty() ? null : out;
     }
 
+    /**
+     * 2.30.171（抄自 GitApps 1.8.0.1 的 {@code /translate_a/single} + {@code clients5} 双通道）：
+     * gtx 的第二条免费入口。同一套参数、同一套返回格式，换 clients5.google.com 域，
+     * 国内比 translate.googleapis.com 稍容易通，通的时候跟它一样快。
+     */
+    private static String viaGtx5(String text) {
+        StringBuilder all = new StringBuilder();
+        for (String chunk : split(text, 1500)) {
+            try {
+                String url = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
+                        + "&sl=auto&tl=zh-CN&q=" + enc(chunk);
+                String body = httpGet(url, 512 * 1024);
+                if (body == null) return null;
+                Object o = new JSONTokener(body).nextValue();
+                String one = digText(o);
+                if (one == null) return null;
+                all.append(one);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        String out = all.toString().trim();
+        return out.isEmpty() ? null : out;
+    }
+
+    /** clients5 的返回有时是 ["译文",...]，有时是 [[["译文",...]]]，逐层往下挖第一段文字。 */
+    private static String digText(Object o) {
+        try {
+            if (o instanceof String) return (String) o;
+            if (o instanceof JSONArray) {
+                JSONArray a = (JSONArray) o;
+                for (int i = 0; i < a.length(); i++) {
+                    Object v = a.opt(i);
+                    if (v instanceof String) {
+                        String s = (String) v;
+                        if (!s.trim().isEmpty()) return s;
+                    }
+                    if (v instanceof JSONArray) {
+                        String s = digText(v);
+                        if (s != null && !s.trim().isEmpty()) return s;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * 内置 AI 通道（2.30.172）：跟 App 自己的助手同一个服务商、同一个 key，
+     * 只发一句「翻译成简体中文，只输出译文」的指令，拿回纯译文。
+     *
+     * <p>为什么加它：机翻口现在没一条稳的 —— edge 的 auth 接口 404、google 与 clients5 国内不通、
+     * simplytranslate 上游报错、MyMemory 当日额度会用尽。而内置 AI 的服务商是能通的（登录/聊天都在用），
+     * 质量也远好于机翻。代价是慢（2~5 秒一条），所以只在<b>单条</b>翻译时用它，
+     * 批量列表走 {@link #fetch(String)} 那条不带 AI 的快链。
+     */
+    private static String viaAi(String text) {
+        Context c = APP;
+        if (c == null) return null;
+        try {
+            String base = AiClient.base(c);
+            String key = AiClient.key(c);
+            String model = AiClient.model(c);
+            if (base == null || base.trim().isEmpty() || key == null || key.trim().isEmpty()) return null;
+            base = base.trim();
+            if (!base.endsWith("/")) base = base + "/";
+            String url = base + "chat/completions";
+
+            JSONArray msgs = new JSONArray();
+            JSONObject sys = new JSONObject();
+            sys.put("role", "system");
+            sys.put("content", "你是翻译器。把用户给的文本译成简体中文，只输出译文本身："
+                    + "不要解释、不要加引号、不要附原文、不要保留 Markdown 之外的多余格式。");
+            msgs.put(sys);
+            JSONObject usr = new JSONObject();
+            usr.put("role", "user");
+            usr.put("content", text);
+            msgs.put(usr);
+
+            JSONObject body = new JSONObject();
+            body.put("model", model);
+            body.put("messages", msgs);
+            body.put("temperature", 0);
+            body.put("max_tokens", 2000);
+
+            String raw = httpPostJson(url, body.toString(), key);
+            if (raw == null) return null;
+            JSONObject o = new JSONObject(raw);
+            JSONArray ch = o.optJSONArray("choices");
+            if (ch == null || ch.length() == 0) return null;
+            JSONObject m0 = ch.optJSONObject(0);
+            if (m0 == null) return null;
+            JSONObject msg = m0.optJSONObject("message");
+            if (msg == null) return null;
+            String t = msg.optString("content", "");
+            t = t == null ? "" : t.trim();
+            if (t.isEmpty() || t.equalsIgnoreCase(text.trim())) return null;
+            return t;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** SimplyTranslate 公共实例（他 1.8 链里 {@code simplytranslate.pussthecat.org} 那条）。 */
+    private static final String[] SIMPLY_HOSTS = {
+            "https://simplytranslate.pussthecat.org"
+    };
+
+    private static String viaSimply(String text) {
+        for (String host : SIMPLY_HOSTS) {
+            try {
+                String url = host + "/api/translate/?engine=google&from=auto&to=zh-Hans&text=" + enc(text);
+                String body = httpGetFast(url, 128 * 1024);
+                if (body == null) continue;
+                JSONObject o = new JSONObject(body);
+                String t = o.optString("result", "");
+                if (t.trim().isEmpty() || t.trim().equalsIgnoreCase(text.trim())) continue;
+                return t;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
     /** mymemory 单次上限约 500 字符，长句按句子切开翻再拼回去。 */
     private static String viaMyMemory(String text) {
         StringBuilder all = new StringBuilder();
@@ -501,7 +658,11 @@ public final class Tr {
             String t = rd.optString("translatedText");
             if (t == null || t.trim().isEmpty()) return null;
             String low = t.toLowerCase(Locale.US);
-            if (low.startsWith("query length limit") || low.contains("invalid") || low.contains("no query")) {
+            // 2.30.171：MyMemory 当日额度用尽时会**把警告文案当译文返回**，原来只挡了 query length limit，
+            // 结果「MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY」被当成中文译文贴到卡片上。
+            if (low.startsWith("query length limit") || low.contains("invalid") || low.contains("no query")
+                    || low.contains("mymemory warning") || low.contains("all available free translations")
+                    || low.contains("used all available")) {
                 return null;
             }
             if (t.trim().equalsIgnoreCase(text.trim())) return null;
@@ -675,7 +836,7 @@ public final class Tr {
     public static Map<String, String> health() {
         Map<String, String> out = new LinkedHashMap<>();
         long now = android.os.SystemClock.elapsedRealtime();
-        for (String id : CHAIN) {
+        for (String id : TrEngine.ALL) {
             Long until = COOL.get(id);
             out.put(id, until != null && until > now ? "冷却中" : "可用");
         }

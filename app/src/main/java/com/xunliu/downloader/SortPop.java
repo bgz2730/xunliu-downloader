@@ -38,7 +38,7 @@ public final class SortPop {
         card.setOrientation(LinearLayout.VERTICAL);
         int p = Ui.dp(act, 8);
         card.setPadding(p, Ui.dp(act, 8), p, Ui.dp(act, 8));
-        card.setBackground(Ui.sheetBg(act, Ui.R_CARD));
+        card.setBackground(Ui.sheetBg(act, SheetKit.R));
 
         if (title != null && !title.isEmpty()) {
             TextView head = new TextView(act);

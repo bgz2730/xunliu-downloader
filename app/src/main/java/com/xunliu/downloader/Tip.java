@@ -108,7 +108,7 @@ public final class Tip {
                     Ui.isDark(a) ? new int[]{0xF024272D, 0xEE191B20}
                             : new int[]{0xFAFFFFFF, 0xF0F7FAFF});
             bg.setCornerRadius(Ui.dp(a, 18));
-            bg.setStroke(Ui.dp(a, 1), Ui.isDark(a) ? 0x33FFFFFF : 0xE6FFFFFF);
+            bg.setStroke(Ui.dp(a, 1), Ui.rimLine(a));
             w.pill.setBackground(bg);
             w.pill.setElevation(Ui.dp(a, 10));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(

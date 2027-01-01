@@ -47,32 +47,33 @@ public final class FloatHub {
      * 挂两颗球。同一个 Activity 只挂一次（用 tag 判重，onResume 会被反复调到）。
      */
     public static void attach(final Activity act) {
+        try {
+            attachInner(act);
+        } catch (Throwable ignored) {
+            // 2.30.145：decor 还没 attach、内存紧、ROM 改了 Window 行为时 addView 会抛。
+            // 一个装饰浮窗挂了不该把整页带崩，吞掉即可。
+        }
+    }
+
+    private static void attachInner(final Activity act) {
         if (act == null || act.isFinishing()) return;
         if (!(act.getWindow().getDecorView() instanceof ViewGroup)) return;
         final ViewGroup decor = (ViewGroup) act.getWindow().getDecorView();
         final int side = Ui.dp(act, SIDE);
 
-        // AI 球：净化模式开着就不挂（净化里明确要求收敛入口）
-        if (!Prefs.purify(act) && decor.findViewWithTag("floatAi") == null) {
-            TextView t = new TextView(act);
-            t.setTag("floatAi");
-            t.setText("AI");
-            t.setTextSize(14f);
-            t.setTextColor(0xFFFFFFFF);
-            t.getPaint().setFakeBoldText(true);
-            t.setGravity(Gravity.CENTER);
-            t.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-            t.setElevation(Ui.dp(act, 8));
-            decor.addView(t, ballLp(act, decor, "ai", 0.93f, 176f, side));   // 2.30.75 抬高+贴右，别压住右侧「下载 vX」按钮
-            drag(act, decor, t, "ai", side, new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        AiSheet.open(act);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
+        // 2.30.139：圆头像球下线，改成一个 3D 手办小人（AiModel）：站在角落慢慢转台，
+        // 拖着能挪、轻点开 AI。位置沿用同一套 float_hub 记忆（ai_x / ai_y）。
+        // 2.30.352：净化模式不再拦这一层。原来这里写着「净化里要求收敛入口」就不挂，
+        // 结果是净化下全软件一个 AI 入口都没有（用户报「AI 助手不见了」就是这个）。
+        // 小G 现在全局常驻：商店 / 设置 / 关注 / 消息 / 面板 / 净化下都在。
+        if (decor.findViewWithTag("floatAi") == null) {
+            AiModel model = new AiModel(act);
+            model.setTag("floatAi");
+            decor.addView(model, model.lpFor(decor));
+        } else {
+            // 2.30.357：已经有小G 了（切回这个页面 / 从后台回来）—— 让它打个招呼，
+            // 内部有 75 秒冷却，来回点不会念个没完
+            AiModel.greetIn(act);
         }
 
         // 2.30.71：右下角那颗下载圆钮下线，只留一颗 AI 球

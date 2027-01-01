@@ -27,6 +27,8 @@ public class Task {
     public String publicPath = "";
     public String dir = "";
     public String error = "";
+    /** 2.30.163：期望的 SHA-256（小写 hex，来自 Release 的 digest）。空 = 不校验。 */
+    public String sha256 = "";
     public long size = 0;
     public long done = 0;
     public long speed = 0;

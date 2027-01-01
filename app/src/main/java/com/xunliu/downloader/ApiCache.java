@@ -46,6 +46,10 @@ final class ApiCache {
     private static int quotaLimit = 0;
     private static int quotaLeft = 0;
     private static long quotaAt = 0;
+    /** 2.30.344：额度重置时刻（X-RateLimit-Reset 转毫秒）。 */
+    private static long quotaResetAt = 0;
+    /** 2.30.345：这份快照是谁的（令牌指纹 / anon）—— 换号或退出后旧数字不能顶着显示。 */
+    private static String quotaOwner = "";
 
     private ApiCache() {
     }
@@ -62,7 +66,33 @@ final class ApiCache {
         return 5 * 60 * 1000L;
     }
 
+    /**
+     * 2.30.342：GitHub 接口的缓存键按「当前令牌指纹」分桶。
+     * 以前只按 URL 存 —— 换账号之后 /user、/user/repos 直接命中上一个账号的响应，
+     * 页面上就顶着陌生人头像、陌生人资料和别人的仓库（点开头像进作者页却是本人）。
+     */
+    /** 2.30.345：当前身份指纹 —— 有令牌取令牌 hash，没令牌是 anon。 */
+    private static String authTag() {
+        String tk = "";
+        try {
+            android.content.Context c = GithubApi.AppHolder.ctx();
+            if (c != null) tk = GithubApi.token(c);
+        } catch (Throwable ignored) {
+        }
+        if (tk == null) tk = "";
+        tk = tk.trim();
+        return tk.isEmpty() ? "anon" : Integer.toHexString(tk.hashCode());
+    }
+
+    private static String scoped(String key) {
+        if (key == null || !key.startsWith("https://api.github.com/")) return key;
+        String tag = authTag();
+        if ("anon".equals(tag)) return key;
+        return key + "#t" + tag;
+    }
+
     static synchronized String get(String key) {
+        key = scoped(key);
         Rec e = MAP.get(key);
         if (e == null) return null;
         if (System.currentTimeMillis() - e.at > e.ttl) return null;
@@ -71,6 +101,7 @@ final class ApiCache {
 
     /** 过期也认（限流 / 断网时用来兜底，比直接报错好）。 */
     static synchronized String getStale(String key) {
+        key = scoped(key);
         Rec e = MAP.get(key);
         if (e == null) return null;
         if (System.currentTimeMillis() - e.at > 6 * 60 * 60 * 1000L) return null;
@@ -94,6 +125,7 @@ final class ApiCache {
 
     static synchronized void put(String key, String body) {
         if (key == null || body == null || body.trim().isEmpty()) return;
+        key = scoped(key);
         if (body.length() > MAX_BODY) return;   // 超大 JSON 不缓存，避免把预算吃光
         Rec old = MAP.remove(key);
         if (old != null) totalBytes -= bytesOf(old.body);
@@ -141,6 +173,19 @@ final class ApiCache {
         return Math.max(0, before - totalBytes);
     }
 
+    /** 2.30.342：按前缀丢条目（换账号 / 退出登录时清掉「我的」那几条，别把上个账号的 /user 留给下一位）。 */
+    static synchronized void dropByPrefix(String prefix) {
+        if (prefix == null || prefix.isEmpty()) return;
+        java.util.Iterator<Map.Entry<String, Rec>> it = MAP.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Rec> en = it.next();
+            if (en.getKey().startsWith(prefix)) {
+                totalBytes -= bytesOf(en.getValue().body);
+                it.remove();
+            }
+        }
+    }
+
     /** 全清（手动「回收列表内存」用）。 */
     static synchronized void clear() {
         MAP.clear();
@@ -157,10 +202,27 @@ final class ApiCache {
 
     /** 每次请求回来记一次额度（X-RateLimit-Limit / X-RateLimit-Remaining）。 */
     static synchronized void quota(int limit, int left) {
+        quota(limit, left, 0L);
+    }
+
+    /** 2.30.344：多记一个重置时刻（X-RateLimit-Reset，毫秒）。 */
+    static synchronized void quota(int limit, int left, long resetAtMs) {
         if (limit <= 0) return;
+        // 2.30.346：本机没令牌时口径只能是匿名 60，来了个上千的上限说明是别人身份的回包，丢掉
+        if ("anon".equals(authTag()) && limit > 100) return;
         quotaLimit = limit;
         quotaLeft = Math.max(0, left);
         quotaAt = System.currentTimeMillis();
+        if (resetAtMs > 0) quotaResetAt = resetAtMs;
+        quotaOwner = authTag();
+    }
+
+    /** 2.30.344：最近一次额度快照 {limit, left, resetAt(ms), at(ms)}；没抓过 limit=0。 */
+    static synchronized long[] quotaSnap() {
+        // 2.30.345：快照不是当前这个身份的（换号 / 退出登录）就当没有 ——
+        // 否则未登录页会先闪一下登录时那串 4,998，再跳回 0/60。
+        if (!authTag().equals(quotaOwner)) return new long[]{0, 0, 0, 0};
+        return new long[]{quotaLimit, quotaLeft, quotaResetAt, quotaAt};
     }
 
     /** 有没有令牌额度（最近一次请求带令牌时 GitHub 给的上限是 5000，匿名是 60）。 */

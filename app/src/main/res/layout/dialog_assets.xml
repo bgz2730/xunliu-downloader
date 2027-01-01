@@ -1,24 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  资源详情弹层（2.30.214 照 ui-preview-d.html 整块重做，原布局废掉）。
+  骨架顺序跟稿一致：把手 → 应用头（图标 / 名字 / 仓库行 / 指标行 / 关闭钮）
+  → 订阅行（浅底 + 分段）→ 作者卡 → 版本区标题 → 可滚版本列表 → 底部双钮操作栏。
+  所有 id 沿用旧名，只把「关闭」大按钮换成底部操作栏。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/card"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingStart="18dp"
-    android:paddingTop="18dp"
-    android:paddingEnd="18dp"
-    android:paddingBottom="10dp">
+    android:layout_height="wrap_content">
 
+    <!-- 2.30.271：原内容整块下沉进 repoBody，卡根改 FrameLayout 好让作者面板整层盖上。 -->
+    <!-- 点作者不再另开一页，就是这张卡原地换内容（卡高由 repoBody 撑着，换内容卡不动）。 -->
+    <LinearLayout
+        android:id="@+id/repoBody"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <!-- ============ 应用头 ============ -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:gravity="top"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="0dp">
 
         <FrameLayout
             android:id="@+id/iconBox"
-            android:layout_width="46dp"
-            android:layout_height="46dp">
+            android:layout_width="52dp"
+            android:layout_height="52dp">
 
             <TextView
                 android:id="@+id/iconLetter"
@@ -26,8 +40,8 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="X"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textColor="#FFFFFF"
+                android:textSize="21sp"
                 android:textStyle="bold" />
 
             <ImageView
@@ -50,51 +64,104 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="选择安装包"
+                android:text=""
                 android:textColor="@color/text_primary"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/subtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="middle"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text=""
                 android:textColor="@color/text_soft"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
+
+            <!-- 指标行（★ / ↓ / 分类 / 中文说明）：由代码往里塞胶囊 -->
+            <LinearLayout
+                android:id="@+id/metricsBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:orientation="horizontal" />
         </LinearLayout>
 
         <ImageView
             android:id="@+id/close"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginStart="6dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:padding="8dp"
-            android:src="@drawable/ic_close" 
-                    android:tint="@color/text_primary" />
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="关闭"
+            android:padding="7dp"
+            android:src="@drawable/ic_close"
+            android:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- 作者信息：点头像或这一整行进作者主页 -->
+    <!-- ============ 订阅行：已订阅更新 + 分段（全部 / 仅 APK / 仅 IPA）============ -->
+    <LinearLayout
+        android:id="@+id/subRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/subLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:includeFontPadding="false"
+            android:text="订阅更新"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/segBox"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="3dp"
+            android:paddingBottom="3dp" />
+    </LinearLayout>
+
+    <!-- ============ 作者卡 ============ -->
     <LinearLayout
         android:id="@+id/authorCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="13dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="16dp"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingStart="10dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="8dp">
 
         <ImageView
             android:id="@+id/authorAvatar"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_avatar_placeholder"
             android:scaleType="centerCrop" />
 
@@ -110,40 +177,49 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text=""
                 android:textColor="@color/text_primary"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/authorBio"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text=""
-                android:textColor="@color/text_soft"
-                android:textSize="10sp" />
+                android:textColor="@color/text_tertiary"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/authorGo"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="26dp"
             android:layout_marginStart="8dp"
-            android:text="主页 ›"
-            android:textColor="@color/link"
-            android:textSize="11sp" />
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="主页 ↗"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 2.30.116：上一版误把整块拔掉了，这里恢复显示；用户要移除的是展开版本外面那圈大圆角底 -->
+    <!-- ============ 版本区标题：全部版本（N）｜展开全部 · 概览 ============ -->
     <LinearLayout
         android:id="@+id/verZone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
         android:layout_marginTop="14dp"
+        android:layout_marginEnd="16dp"
         android:layout_marginBottom="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -153,30 +229,38 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:letterSpacing="0.1"
+            android:includeFontPadding="false"
             android:text="全部版本"
-            android:textColor="@color/text_tertiary"
-            android:textSize="11sp" />
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/expandAll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:includeFontPadding="false"
             android:paddingStart="8dp"
             android:paddingTop="2dp"
-            android:paddingEnd="2dp"
+            android:paddingEnd="4dp"
             android:paddingBottom="2dp"
-            android:text="全部展开"
-            android:textColor="@color/link"
+            android:text="展开全部"
+            android:textColor="@color/text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- 2.30.286：滚动区改成「吃满卡内剩余高度」—— 原来 wrap_content + maxHeight 430dp，
+         一个版本的面板就矮、十三个版本的面板就高，点不同资源进来看起来卡高忽高忽低。
+         现在卡高固定（Sheet.pierce 的 84%），滚动区把剩下的空间全吃掉。 -->
     <ScrollView
         android:id="@+id/scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:maxHeight="430dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="13dp"
+        android:paddingEnd="13dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -186,15 +270,49 @@
             android:orientation="vertical" />
     </ScrollView>
 
-    <TextView
-        android:id="@+id/cancel"
+    <!-- ============ 底部操作栏（替代原来那枚巨大「关闭」）============ -->
+    <LinearLayout
+        android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center"
-        android:paddingTop="13dp"
-        android:paddingBottom="13dp"
-        android:text="关闭"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp" />
-</LinearLayout>
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp">
+
+        <TextView
+            android:id="@+id/sheetPrimary"
+            android:layout_width="0dp"
+            android:layout_height="42dp"
+            android:layout_weight="1.5"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="下载最新 APK"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/sheetSecondary"
+            android:layout_width="0dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="GitHub 仓库"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+    </LinearLayout>
+
+    <!-- 作者面板：默认 gone，点作者卡后整层盖上来 -->
+    <FrameLayout
+        android:id="@+id/authorPane"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+</FrameLayout>

@@ -3,6 +3,7 @@ package com.xunliu.downloader;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -14,20 +15,43 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 下载任务页。
  * 这里刻意不用 RecyclerView：之前点通知栏进来偶发
  * 「Cannot call this method while RecyclerView is computing a layout」闪退，
  * 任务数量本来就不多，直接 ScrollView + 手动铺行，彻底避开那类崩溃。
+ *
+ * 2.30.217：照 ui-preview-d.html 整页重做 ——
+ * 顶栏「圆底 ← + 19sp 标题 + 清空完成胶囊」、路径条、三枚带计数的筛选 pill、
+ * 带环形百分比的任务卡（线程矩阵在里面）、已完成小区、底部悬浮迷你条 + 助手胶囊，
+ * 空态换成 112dp 圆环 + 两枚引导按钮 + 三个能力 chip。
  */
 public class DownloadsActivity extends AppCompatActivity implements DownloadEngine.Listener {
 
+    /** 三个筛选维度：全部 / 下载中（含暂停、排队、失败）/ 已完成。 */
+    private static final String F_ALL = "all";
+    private static final String F_RUN = "run";
+    private static final String F_DONE = "done";
+
     private DownloadEngine engine;
     private LinearLayout list;
+    private LinearLayout filters;
     private View empty;
+    private View clearDone;
     private boolean building = false;
+
+    private String filter = F_ALL;
+    private int cntAll = 0;
+    private int cntRun = 0;
+    private int cntDone = 0;
+    /** 当前铺出来的「活任务行」指纹（id:状态），跟 sync() 比对用；一变就整页重建。 */
+    private String rowSig = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,15 +96,33 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                         androidx.core.graphics.Insets b = insets.getInsets(
                                 androidx.core.view.WindowInsetsCompat.Type.systemBars()
                                         | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
-                        bar.setPadding(Ui.dp(DownloadsActivity.this, 12), b.top + Ui.dp(DownloadsActivity.this, 6),
-                                Ui.dp(DownloadsActivity.this, 14), Ui.dp(DownloadsActivity.this, 6));
+                        bar.setPadding(Ui.dp(DownloadsActivity.this, 16),
+                                b.top + Ui.dp(DownloadsActivity.this, 2),
+                                Ui.dp(DownloadsActivity.this, 16),
+                                Ui.dp(DownloadsActivity.this, 8));
                         return insets;
                     }
                 });
         ViewCompat.requestApplyInsets(content);
 
         list = findViewById(R.id.list);
+        filters = findViewById(R.id.filters);
         empty = findViewById(R.id.empty);
+        clearDone = findViewById(R.id.clearDone);
+
+        // 路径条：稿里写「📁 Download/迅流下载/」，这块是固定说明，不再写成长句
+        TextView sumDir = (TextView) findViewById(R.id.sumDir);
+        if (sumDir != null) sumDir.setText("📁 Download/迅流下载/");
+        View pathOpen = findViewById(R.id.pathOpen);
+        if (pathOpen != null) {
+            pathOpen.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openDir();
+                }
+            });
+        }
+
         View go = findViewById(R.id.emptyGo);
         if (go != null) {
             go.setOnClickListener(new View.OnClickListener() {
@@ -90,9 +132,14 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                 }
             });
         }
-        TextView sumDir = findViewById(R.id.sumDir);
-        if (sumDir != null) {
-            sumDir.setText("文件保存到 Download/迅流下载/ · 下完保留在列表，右上角可清空完成项");
+        View dir = findViewById(R.id.emptyDir);
+        if (dir != null) {
+            dir.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openDir();
+                }
+            });
         }
 
         View back = findViewById(R.id.back);
@@ -104,9 +151,8 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                 }
             });
         }
-        View clear = findViewById(R.id.clearDone);
-        if (clear != null) {
-            clear.setOnClickListener(new View.OnClickListener() {
+        if (clearDone != null) {
+            clearDone.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     engine.clearFinished();
@@ -115,8 +161,169 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                 }
             });
         }
+        paintChrome();
         rebuild();
         Anim.pageIn(this);
+    }
+
+    /** 静态壳子配色：路径条 / 空态圆环 / 圆底返回钮 / 悬浮条的底和边。 */
+    private void paintChrome() {
+        boolean dark = Prefs.dark(this);
+        // 返回钮：稿里 32dp 白圆 + 1px 边
+        View back = findViewById(R.id.back);
+        if (back != null) {
+            back.setBackground(round(99f, dark ? 0xFF23272F : 0xFFFFFFFF,
+                    Ui.dp(this, 1f), dark ? 0x24FFFFFF : 0xFFE6DFF2));
+            back.setPadding(Ui.dp(this, 7), Ui.dp(this, 7), Ui.dp(this, 7), Ui.dp(this, 7));
+        }
+
+        // 路径条
+        View pathBar = sumDirParent();
+        if (pathBar != null) {
+            pathBar.setBackground(round(12f, dark ? 0xFF1D2229 : 0xFFFFFFFF,
+                    Ui.dp(this, 1f), dark ? 0x1FFFFFFF : 0xFFEBE4F4));
+        }
+
+        // 空态：112dp 圆环 + 内层 56dp 浅紫方块
+        View ring = findViewById(R.id.empty);
+        if (ring != null && ring instanceof LinearLayout) {
+            LinearLayout col = (LinearLayout) ring;
+            View holder = col.getChildCount() > 0 ? col.getChildAt(0) : null;
+            if (holder != null) {
+                holder.setBackground(round(999f, dark ? 0xFF1D2229 : 0xFFFFFFFF,
+                        Ui.dp(this, 1f), dark ? 0x1FFFFFFF : 0xFFEBE2F7));
+                Ui.elev(holder, 2);
+                if (holder instanceof android.view.ViewGroup
+                        && ((android.view.ViewGroup) holder).getChildCount() > 0) {
+                    View icoBox = ((android.view.ViewGroup) holder).getChildAt(0);
+                    icoBox.setBackground(round(18f, dark ? 0xFF262B3A : 0xFFF1ECFC, 0, 0));
+                    Ui.clipRound(icoBox, 18f);
+                }
+            }
+        }
+
+        // 空态主钮：稿里 40dp、13dp 圆角、渐变
+        View emptyGo = findViewById(R.id.emptyGo);
+        if (emptyGo != null) {
+            emptyGo.setBackground(Ui.gradient(this, 13f,
+                    Theme.accent(this), Theme.accentDeep(this)));
+            Ui.elev(emptyGo, 2);
+        }
+        // 空态次钮：白底 1px 13dp
+        View emptyDir = findViewById(R.id.emptyDir);
+        if (emptyDir != null) {
+            emptyDir.setBackground(round(13f, dark ? 0xFF23272F : 0xFFFFFFFF,
+                    Ui.dp(this, 1f), dark ? 0x24FFFFFF : 0xFFE3DAF2));
+        }
+        // 三个能力 chip：白底 1px 99 圆
+        View emptyBox = findViewById(R.id.empty);
+        if (emptyBox instanceof LinearLayout) {
+            LinearLayout col = (LinearLayout) emptyBox;
+            View tips = col.getChildCount() > 0 ? col.getChildAt(col.getChildCount() - 1) : null;
+            if (tips instanceof LinearLayout) {
+                LinearLayout tipRow = (LinearLayout) tips;
+                for (int i = 0; i < tipRow.getChildCount(); i++) {
+                    View chip = tipRow.getChildAt(i);
+                    chip.setBackground(round(99f, dark ? 0xFF23272F : 0xFFFFFFFF,
+                            Ui.dp(this, 1f), dark ? 0x1FFFFFFF : 0xFFEBE3F6));
+                }
+            }
+        }
+
+    }
+
+    /** 路径条那行（sumDir 的父容器）。找一次就够了。 */
+    private View sumDirParent() {
+        View v = findViewById(R.id.sumDir);
+        return v == null ? null : (View) v.getParent();
+    }
+
+    private android.graphics.drawable.GradientDrawable round(float dp, int fill, int strokeW, int stroke) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, dp));
+        g.setColor(fill);
+        if (strokeW > 0 && stroke != 0) g.setStroke(strokeW, stroke);
+        return g;
+    }
+
+    /** 打开下载目录：走 OutDir 那套「文件夹 URI → 文件管理器，不行退路径」的兜底。 */
+    private void openDir() {
+        File dir = OutDir.root(this);
+        String fallback = OutDir.openFolder(this, dir);
+        if (fallback != null) Tip.show(this, "文件管理器没接住，路径：" + fallback);
+    }
+
+    /** 三枚筛选 pill：全部 / 下载中 / 已完成，每枚右侧挂计数。 */
+    private void buildFilters() {
+        if (filters == null) return;
+        filters.removeAllViews();
+        String[] keys = {F_ALL, F_RUN, F_DONE};
+        String[] labels = {"全部", "下载中", "已完成"};
+        int[] nums = {cntAll, cntRun, cntDone};
+        boolean dark = Prefs.dark(this);
+        int accent = Theme.accent(this);
+        int accentDeep = Theme.accentDeep(this);
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            boolean on = key.equals(filter);
+            LinearLayout pill = new LinearLayout(this);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 11), 0);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 28));
+            if (i > 0) plp.leftMargin = Ui.dp(this, 6);
+            pill.setLayoutParams(plp);
+            if (on) {
+                pill.setBackground(Ui.gradient(this, 99f, accent, accentDeep));
+                if (!dark) pill.setElevation(Ui.dp(this, 2f));
+            } else {
+                pill.setBackground(round(99f, dark ? 0xFF23272F : 0xFFFFFFFF,
+                        Ui.dp(this, 1f), dark ? 0x24FFFFFF : 0xFFE6DFF2));
+            }
+
+            TextView lab = new TextView(this);
+            lab.setText(labels[i]);
+            lab.setTextSize(11f);
+            lab.setSingleLine(true);
+            lab.setIncludeFontPadding(false);
+            lab.setTextColor(on ? 0xFFFFFFFF : (dark ? 0xFFB9B2C7 : 0xFF6E657F));
+            if (on) lab.getPaint().setFakeBoldText(true);
+            pill.addView(lab);
+
+            TextView n = new TextView(this);
+            n.setText(String.valueOf(nums[i]));
+            n.setTextSize(10f);
+            n.setSingleLine(true);
+            n.setIncludeFontPadding(false);
+            n.setGravity(Gravity.CENTER);
+            n.getPaint().setFakeBoldText(true);
+            n.setPadding(Ui.dp(this, 5), Ui.dp(this, 1), Ui.dp(this, 5), Ui.dp(this, 1));
+            if (on) {
+                n.setTextColor(0xFFFFFFFF);
+                n.setBackground(Ui.solid(this, 99f, 0x38FFFFFF));
+            } else {
+                n.setTextColor(dark ? 0xFFC7BEF5 : 0xFF6654DB);
+                n.setBackground(Ui.solid(this, 99f, dark ? 0xFF2F3442 : 0xFFF0EBFA));
+            }
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nlp.leftMargin = Ui.dp(this, 4);
+            pill.addView(n, nlp);
+
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (key.equals(filter)) return;
+                    filter = key;
+                    com.xunliu.downloader.log.Track.click("Downloads", "筛选 " + key);
+                    rebuild();
+                }
+            });
+            filters.addView(pill);
+        }
     }
 
     private final TaskAdapter.Callback cb = new TaskAdapter.Callback() {
@@ -146,23 +353,22 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         public void onLongPress(Task t) {
             if (t == null) return;
             try {
-                new android.app.AlertDialog.Builder(DownloadsActivity.this)
-                        .setTitle(t.name)
-                        .setItems(new CharSequence[]{"暂停（进度保留，可续传）", "取消下载并删除文件"}, new android.content.DialogInterface.OnClickListener() {
+                // 2.30.369：长按菜单从系统 AlertDialog 换成统一玻璃小窗
+                MenuSheet.show(DownloadsActivity.this, t.name,
+                        new String[]{"暂停（进度保留，可续传）", "取消下载并删除文件"},
+                        new MenuSheet.Pick() {
                             @Override
-                            public void onClick(android.content.DialogInterface d, int which) {
+                            public void onPick(int which) {
                                 if (which == 0) {
                                     // 暂停：保住已下字节，点继续能续传
                                     engine.pause(t);
                                 } else {
-                                    // 取消：掐连接 + 摘任务 + 删半截文件（所以文案写清「并删除文件」）
+                                    // 取消：掐连接 + 摘任务 + 删半截文件
                                     engine.cancel(t, "user_longpress");
                                 }
                                 rebuild();
                             }
-                        })
-                        .setNegativeButton("返回", null)
-                        .show();
+                        });
             } catch (Throwable ignored) {
             }
         }
@@ -176,62 +382,274 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         }
     };
 
-    /** 任务 id → 行 View。有了它，进度刷新只改文字和进度条，不再整页重建。 */
+    /** 任务 id → 行 View。有了它，进度刷新只改文字和进度环，不再整页重建。 */
     private final java.util.LinkedHashMap<String, View> rows = new java.util.LinkedHashMap<>();
 
+    /** 当前筛选下这条任务该不该出现在「活任务」区。 */
+    private boolean match(String f, Task t) {
+        if (t == null) return false;
+        if (F_ALL.equals(f)) return true;
+        if (F_RUN.equals(f)) return t.status != Task.DONE;
+        return t.status == Task.DONE;
+    }
+
     /**
-     * 重新铺行：先清空再逐个 inflate，任何时刻都不存在“排版中改数据”。
-     * 只在「任务增删」时走这里，进度刷新走 sync()。
+     * 重新铺行：先清空再逐个 inflate，任何时刻都不存在「排版中改数据」。
+     * 只在「任务增删 / 状态迁移 / 换筛选」时走这里，进度刷新走 sync()。
+     * 2.30.217：已完成的任务从主列挪到下面的「已完成」小区，用小卡显示。
      */
     private void rebuild() {
         if (isFinishing() || list == null) return;
         building = true;
         list.removeAllViews();
         rows.clear();
-        List<Task> tasks = new java.util.ArrayList<>(engine.getTasks());
+
+        List<Task> all = new ArrayList<>(engine.getTasks());
+        List<Task> live = new ArrayList<>();
+        List<Task> done = new ArrayList<>();
+        cntAll = all.size();
+        cntDone = 0;
+        cntRun = 0;
+        for (Task t : all) {
+            if (t != null && t.status == Task.DONE) {
+                done.add(t);
+                cntDone++;
+            } else {
+                live.add(t);
+                cntRun++;
+            }
+        }
+
         LayoutInflater inf = LayoutInflater.from(this);
         int i = 0;
-        for (Task t : tasks) {
-            View row = inf.inflate(R.layout.item_task, list, false);
-            TaskAdapter.bindRow(this, row, t, cb);
-            // 新出现的行浮上来一点
-            if (i < 8) Anim.riseIn(row, 35L * i);
-            list.addView(row);
-            rows.put(t.id, row);
-            i++;
+        StringBuilder sig = new StringBuilder();
+        // 先铺还没完的任务（下载中 / 排队 / 暂停 / 失败）
+        if (!F_DONE.equals(filter)) {
+            for (Task t : live) {
+                if (t == null) continue;
+                View row = inf.inflate(R.layout.item_task, list, false);
+                TaskAdapter.bindRow(this, row, t, cb);
+                if (i < 8) Anim.riseIn(row, 35L * i);
+                list.addView(row);
+                rows.put(t.id, row);
+                i++;
+                sig.append(t.id).append(':').append(t.status).append(';');
+            }
         }
-        if (empty != null) empty.setVisibility(tasks.isEmpty() ? View.VISIBLE : View.GONE);
+        // 再铺已完成小区（稿里那块「已完成 + 保留在列表，可批量清空」）
+        if (!F_RUN.equals(filter)) {
+            if (!done.isEmpty()) {
+                list.addView(sectionHead("已完成",
+                        done.size() + " 项 · 保留在列表，可批量清空"));
+                for (Task t : done) {
+                    if (t == null) continue;
+                    list.addView(doneRow(t));
+                }
+            }
+        }
+        rowSig = sig.toString();
+
+        if (!all.isEmpty()) {
+            if (F_RUN.equals(filter) && live.isEmpty()) {
+                list.addView(hintRow("这一栏没有下载中的任务，切到「全部」看已完成的"));
+            }
+            if (F_DONE.equals(filter) && done.isEmpty()) {
+                list.addView(hintRow("还没有完成的任务"));
+            }
+        }
+
+        boolean none = all.isEmpty();
+        if (empty != null) empty.setVisibility(none ? View.VISIBLE : View.GONE);
         if (list.getParent() instanceof View) {
-            ((View) list.getParent()).setVisibility(tasks.isEmpty() ? View.GONE : View.VISIBLE);
+            ((View) list.getParent()).setVisibility(none ? View.GONE : View.VISIBLE);
         }
+        paintClearDone();
+        buildFilters();
         building = false;
     }
 
+    /** 「清空完成」钮：有完成项才亮（浅紫底紫字），没有就半透明摆着。 */
+    private void paintClearDone() {
+        if (clearDone == null) return;
+        boolean dark = Prefs.dark(this);
+        boolean on = cntDone > 0;
+        TextView tv = (TextView) clearDone;
+        tv.setText(on ? "清空完成 (" + cntDone + ")" : "清空完成");
+        tv.setTextColor(on ? (dark ? 0xFFC5BAF3 : 0xFF5846CF)
+                : (dark ? 0xFF8E879B : 0xFF6E6481));
+        clearDone.setBackground(round(99f,
+                on ? (dark ? 0xFF2A2740 : 0xFFF0EBFC) : (dark ? 0xFF23272F : 0xFFFFFFFF),
+                Ui.dp(this, 1f),
+                on ? (dark ? 0x33A594F0 : 0xFFD6CBF5) : (dark ? 0x24FFFFFF : 0xFFE5DEF1)));
+        clearDone.setAlpha(on ? 1f : 0.5f);
+        clearDone.setEnabled(true);
+    }
+
+    /** 已完成区的小行：34dp 浅绿 ✓ + 名称/副行 + 打开/安装胶囊。 */
+    private View doneRow(final Task t) {
+        boolean dark = Prefs.dark(this);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9));
+        card.setBackground(round(14f, dark ? 0xFF1D2229 : 0xFFFFFFFF,
+                Ui.dp(this, 1f), dark ? 0x1FFFFFFF : 0xFFECE5F5));
+        Ui.elev(card, 1);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = Ui.dp(this, 9);
+        card.setLayoutParams(clp);
+
+        TextView ico = new TextView(this);
+        ico.setText("✓");
+        ico.setTextSize(15f);
+        ico.setGravity(Gravity.CENTER);
+        ico.setIncludeFontPadding(false);
+        ico.setTextColor(dark ? 0xFF6BE0A2 : 0xFF1F9D58);
+        ico.setBackground(Ui.solid(this, 10f, dark ? 0xFF1E3327 : 0xFFEAF7EF));
+        card.addView(ico, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        blp.leftMargin = Ui.dp(this, 9);
+        card.addView(body, blp);
+
+        TextView nm = new TextView(this);
+        nm.setText(t.name == null ? "" : t.name);
+        nm.setTextSize(12f);
+        nm.setTextColor(Ui.textPrimary(this));
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nm.getPaint().setFakeBoldText(true);
+        body.addView(nm);
+
+        TextView sub = new TextView(this);
+        String size = t.size > 0 ? Fmt.size(t.size) : "未知大小";
+        sub.setText(size + " · 下载完成 · " + when(t));
+        sub.setTextSize(10f);
+        sub.setTextColor(Ui.textHint(this));
+        sub.setSingleLine(true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 2);
+        body.addView(sub, slp);
+
+        final TextView btn = new TextView(this);
+        boolean apk = "APK".equals(t.ext());
+        btn.setText(apk ? "安装" : "打开");
+        btn.setTextSize(11f);
+        btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
+        btn.getPaint().setFakeBoldText(true);
+        btn.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5744CF);
+        btn.setBackground(Ui.solid(this, 99f, dark ? 0xFF262B3A : 0xFFF0EBFC));
+        btn.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 9);
+        card.addView(btn, tlp);
+
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open(t);
+            }
+        });
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                open(t);
+            }
+        });
+        return card;
+    }
+
+    /** 完成时间：优先用文件落盘时间，取不到再退回任务创建时间。 */
+    private String when(Task t) {
+        long ms = 0;
+        try {
+            File f = new File(t.path);
+            if (f.exists()) ms = f.lastModified();
+        } catch (Throwable ignored) {
+        }
+        if (ms <= 0) ms = t.createdAt;
+        if (ms <= 0) return "刚刚";
+        try {
+            return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(ms));
+        } catch (Throwable e) {
+            return "刚刚";
+        }
+    }
+
+    /** 已完成区的小标题行：左边「已完成」，右边那行灰字说明。 */
+    private View sectionHead(String title, String note) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 2);
+        lp.bottomMargin = Ui.dp(this, 4);
+        head.setLayoutParams(lp);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(12f);
+        tv.setTextColor(Ui.textPrimary(this));
+        tv.getPaint().setFakeBoldText(true);
+        head.addView(tv);
+
+        View sp = new View(this);
+        head.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView nt = new TextView(this);
+        nt.setText(note);
+        nt.setTextSize(10f);
+        nt.setTextColor(Ui.textHint(this));
+        nt.setSingleLine(true);
+        nt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(nt);
+        return head;
+    }
+
+    private View hintRow(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(11.5f);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextColor(Ui.textHint(this));
+        tv.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 26));
+        return tv;
+    }
+
+
+
     /**
-     * 每秒一次的进度刷新：任务集合没变就地更新（只改文字/进度条/速度），
-     * 集合变了（新增、删除、完成被清掉）才重建。以前这里每次都整页 removeAllViews + inflate，
-     * 主线程被占满，状态栏那条进度就会一顿一顿的。
+     * 每秒两次的进度刷新：任务集合没变就地更新（只改文字/进度环/速度），
+     * 集合变了（新增、删除、状态迁移、完成被清掉）才重建。
      */
     private void sync() {
         if (isFinishing() || list == null) return;
         if (building) return;
-        List<Task> tasks = new java.util.ArrayList<>(engine.getTasks());
-        boolean same = tasks.size() == rows.size();
-        if (same) {
-            int i = 0;
-            for (String id : rows.keySet()) {
-                if (!id.equals(tasks.get(i++).id)) {
-                    same = false;
-                    break;
-                }
-            }
+        List<Task> all = new ArrayList<>(engine.getTasks());
+        StringBuilder sig = new StringBuilder();
+        for (Task t : all) {
+            if (t == null) continue;
+            if (!match(filter, t)) continue;
+            if (t.status == Task.DONE) continue;   // 已完成行不刷进度
+            sig.append(t.id).append(':').append(t.status).append(';');
         }
-        if (!same) {
+        if (!sig.toString().equals(rowSig)) {
             rebuild();
             return;
         }
-        for (Task t : tasks) {
-            TaskAdapter.update(this, rows.get(t.id), t);
+        for (Task t : all) {
+            if (t == null || t.status == Task.DONE) continue;
+            View row = rows.get(t.id);
+            if (row != null) TaskAdapter.update(this, row, t);
         }
     }
 
@@ -281,7 +699,6 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
             engine.setListener(this);
             rebuild();
             // dl.state（INFO/WARN）：进下载页必打一条/每任务一条，把「现在什么状态、线程还在不在」记下来。
-            // 卡住的下载以前进页面什么都不会记，只能靠猜；现在打开一次就有现场。
             engine.logTaskStates("downloads");
         }
     }

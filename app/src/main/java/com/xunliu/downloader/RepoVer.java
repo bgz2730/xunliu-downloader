@@ -140,9 +140,19 @@ public final class RepoVer {
         if (TextUtils.isEmpty(full)) return false;
         String k = full.toLowerCase(java.util.Locale.US);
         Long at = NO_AT.get(k);
+        if (at == null) {
+            // 2.30.143：写的地方（RepoSheet）带平台前缀 github.com/o/r，读的地方（首页/作者主页的
+            // StoreAdapter）只传 o/r —— 两边键对不上，标记永远读不到。这里两种都认。
+            if (!k.startsWith("github.com/") && !k.startsWith("gitee.com/")) {
+                at = NO_AT.get("github.com/" + k);
+                if (at == null) at = NO_AT.get("gitee.com/" + k);
+            }
+        }
         if (at == null) return false;
         if (System.currentTimeMillis() - at > NO_RES_TTL) {   // 过期自动重新问
             NO_AT.remove(k);
+            NO_AT.remove("github.com/" + k);
+            NO_AT.remove("gitee.com/" + k);
             save();
             return false;
         }

@@ -8,7 +8,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -44,6 +43,7 @@ public final class HomePanel {
     private LinearLayout msgList;
     private TextView msgSummary;
     private LinearLayout msgChips;
+    private LinearLayout msgChips2;
     private String msgFilter = "";
     private android.widget.ScrollView msgScroll;
     private String msgSig = "";
@@ -63,7 +63,9 @@ public final class HomePanel {
         // 面板要挡住下面的首页内容，用接近实的底色（留一点透明让光晕透上来）
         // 必须完全不透明：之前 97% 透明，首页的时间卡会从底下透上来，看着像「时间残留」
         // 2.19.0：关注/消息面板不再是「纯白/淡灰底」，直接铺首页同一张极光（opaque，仍能挡住底下的商店内容）
-        host.setBackground(Ui.pageBg(act));
+        // 2.30.156：实底 + 主题背景。粉主题的渐变带 alpha，只铺它的话吸顶带里的搜索框、
+        // 快捷入口（下载任务那排图标）会从面板底下透上来，看着像「背景有所属不干净的残影」。
+        host.setBackground(Ui.opaquePageBg(act));
         // 2.30.111：面板必须压过首页那两层。吸顶带 elevation 是 3、仓库卡也是 3，
         // 面板没有 elevation 时它们会画在面板上 —— 看着就是「商店内容浮在关注/消息页上」。
         host.setElevation(Ui.dp(act, 4));
@@ -78,8 +80,18 @@ public final class HomePanel {
         host.addView(ghPane);
         root.addView(host);
         // 导航条永远在最上面
+        // 2.30.233：玻璃壳（dockBg）必须和 navBar 一起抬到顶层 —— 只抬 navBar 的话，
+        // 壳还留在 host 下面，铺上不透明页面底之后整块玻璃就「消失」了，
+        // 真机看到的是一条没有壳、只有图标浮在页面上的底栏。
+        View dockShell = root.findViewById(R.id.dockBg);
+        if (dockShell != null) {
+            android.view.ViewParent dp2 = dockShell.getParent();
+            if (dp2 instanceof android.view.ViewGroup) ((android.view.ViewGroup) dp2).removeView(dockShell);
+            dockShell.setElevation(Ui.dp(act, 5));   // 面板 4、壳 5、图标条本身 10
+            root.addView(dockShell);            // 先壳
+        }
         root.removeView(navBar);
-        root.addView(navBar);
+        root.addView(navBar);                   // 再图标，压在壳上（要在壳之上）
     }
 
     /** 系统导航栏高度（三键 48dp / 手势 24dp 左右），底部留白要加上它。 */
@@ -166,15 +178,15 @@ public final class HomePanel {
         title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         head.addView(title);
 
+        // 主按钮：检查。底色跟着主题 accent 走，不再写死蓝字白胶囊
         TextView check = new TextView(act);
         check.setText("检查");
-        check.setTextSize(13f);
-        check.setTextColor(Ui.col(act, R.color.accent_dark));
+        check.setTextSize(12.5f);
         check.setGravity(Gravity.CENTER);
-        check.setMinWidth(Ui.dp(act, 86));
-        check.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
-        // 浅玻璃胶囊：#CCFFFFFF + 1dp #66FFFFFF 边 + 999dp，文字 #2563EB 13sp Bold
-        check.setBackgroundResource(R.drawable.bg_pill_glass_blue);
+        check.setPadding(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
+        int mAcc = Theme.accent(act);
+        check.setBackground(Ui.gradient(act, Ui.R_BTN, Ui.alphaOver(0xFFFFFFFF, mAcc, 0.34f), mAcc));
+        check.setTextColor(0xFF171210);
         check.getPaint().setFakeBoldText(true);
         check.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -187,7 +199,8 @@ public final class HomePanel {
                         act.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
-                                rebuild();
+                                msgSig = "";
+                                buildMsg();
                                 Tip.show(act, error != null ? "检查出错：" + error
                                         : (updates > 0 ? "检查完成，新增 " + updates + " 条"
                                         : "检查完成，暂无更新"), error != null);
@@ -197,57 +210,70 @@ public final class HomePanel {
                 });
             }
         });
-        head.addView(check, new LinearLayout.LayoutParams(-2, Ui.dp(act, 34)));   // 胶囊固定 34dp 高
+        head.addView(check, new LinearLayout.LayoutParams(-2, Ui.dp(act, 30)));
 
-        {
-            // 与「检查」同高同底：13sp Bold、34dp、同一张半透明白玻璃胶囊，只是文字色是深灰
-            TextView clear = new TextView(act);
-            clear.setText("清空");
-            clear.setTextSize(13f);
-            clear.getPaint().setFakeBoldText(true);
-            clear.setTextColor(Ui.textSecondary(act));
-            clear.setGravity(Gravity.CENTER);
-            clear.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
-            clear.setBackgroundResource(R.drawable.bg_pill_glass_blue);
-            LinearLayout.LayoutParams clrp = new LinearLayout.LayoutParams(-2, Ui.dp(act, 34));
-            clrp.leftMargin = Ui.dp(act, 8);
-            clear.setLayoutParams(clrp);
-            clear.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (Msgs.of(act, "").isEmpty()) {
-                        Tip.show(act, "消息列表已经是空的");
-                        return;
+        // 「⋯」：清空这类不可逆动作收进菜单，不占头部主位
+        TextView msgMore = new TextView(act);
+        msgMore.setText("⋯");
+        msgMore.setTextSize(16f);
+        msgMore.setGravity(Gravity.CENTER);
+        msgMore.setTextColor(Ui.textSecondary(act));
+        msgMore.setBackground(Ui.chip(act, Ui.R_BTN));
+        LinearLayout.LayoutParams msgMoreLp = new LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30));
+        msgMoreLp.leftMargin = Ui.dp(act, 8);
+        msgMore.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                MenuSheet.show(act, "消息", new String[]{"全部标为已读", "清空消息列表"}, new MenuSheet.Pick() {
+                    @Override
+                    public void onPick(int index) {
+                        if (index == 0) {
+                            for (Msgs.M one : Msgs.of(act, "")) Msgs.markRead(act, one.id);
+                            msgSig = "";
+                            buildMsg();
+                            if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                        } else {
+                            MenuSheet.confirm(act, "清空消息列表？",
+                                    "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
+                                    "清空", new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            Msgs.clear(act);
+                                            msgSig = "";
+                                            buildMsg();
+                                            if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                                        }
+                                    }, "取消", null);
+                        }
                     }
-                    MenuSheet.confirm(act, "清空消息列表？",
-                            "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
-                            "清空", new Runnable() {
-                                @Override
-                                public void run() {
-                                    Msgs.clear(act);
-                                    buildMsg();
-                                }
-                            }, "取消", null);
-                }
-            });
-            head.addView(clear);
-        }
+                });
+            }
+        });
+        head.addView(msgMore, msgMoreLp);
 
         TextView sum = new TextView(act);
         sum.setTextSize(12.5f);
         sum.setTextColor(Ui.col(act, R.color.muted));
         sum.setSingleLine(true);
         sum.setEllipsize(TextUtils.TruncateAt.END);
-        sum.setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 14));   // 标题↔副标题 6dp，副标题↔chips 14dp
+        sum.setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 12));   // 标题↔副标题 6dp，副标题↔chips 12dp
         sum.setLineSpacing(Ui.dp(act, 3), 1f);
         band.addView(sum);
 
-        LinearLayout chips = new LinearLayout(act);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        HorizontalScrollView chipScroll = new HorizontalScrollView(act);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        chipScroll.addView(chips);
-        band.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
+        // 六个分类拆成两行三格：原来横滑，第 6 个默认在屏幕外
+        LinearLayout chips;
+        LinearLayout chipWrap = new LinearLayout(act);
+        chipWrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout chipRow1 = new LinearLayout(act);
+        chipRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout chipRow2 = new LinearLayout(act);
+        chipRow2.setOrientation(LinearLayout.HORIZONTAL);
+        chipWrap.addView(chipRow1, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(-1, -2);
+        row2Lp.topMargin = Ui.dp(act, 6);
+        chipWrap.addView(chipRow2, row2Lp);
+        band.addView(chipWrap, new LinearLayout.LayoutParams(-1, -2));
+        chips = chipRow1;
 
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -257,6 +283,7 @@ public final class HomePanel {
         msgSummary = sum;
         msgList = list;
         msgChips = chips;
+        msgChips2 = chipRow2;
 
         // 固定带高度变化（这里只会因为字体/分类换了行数微调）就把 ScrollView 的顶部让出来
         final android.widget.ScrollView fsc = sc;
@@ -304,16 +331,15 @@ public final class HomePanel {
      */
     private void slideIn(final View v, final int fromDp) {
         if (v == null) return;
+        // 2.30.245：关注 / 消息 / GitHub 三页切过去时不再从下往上滑，直接固定落位。
+        // 位移进场每切一次都重播一遍，看着像整页往上顶一下；这三个面板是「同一层级的兄弟视图」，
+        // 硬切到位反而干净。留着方法名与参数，调用点不用动。
         v.animate().cancel();
+        v.setTranslationY(0f);
         v.setVisibility(View.VISIBLE);
         v.setAlpha(1f);
         v.setScaleX(1f);
         v.setScaleY(1f);
-        if (v.getTranslationY() == 0f) v.setTranslationY(Ui.dp(act, fromDp));
-        v.animate().translationY(0f)
-                .setDuration(Motion.D_TAB)
-                .setInterpolator(Motion.EASE_STANDARD)
-                .start();
     }
 
     /** 整页往下滑出，结束后收掉并复位位移。 */
@@ -367,7 +393,8 @@ public final class HomePanel {
         if (host.getVisibility() != View.VISIBLE) {
             // 第一次打开：整层淡入（不再给 followPane 单独做 translationY —— 那会让「打开」和「切换」手感不一致）
             followPane.setTranslationY(0);
-            host.setTranslationY(host.getHeight() > 0 ? host.getHeight() : Ui.dp(act, 120));
+            // 2.30.245：第一次打开也不再从底下顶上来，直接到位
+            host.setTranslationY(0f);
             slideIn(host, 0);
             if (nextPane != null && nextPane != host) nextPane.setVisibility(View.VISIBLE);
         } else if (prevPane != null && prevPane != nextPane) {
@@ -505,6 +532,29 @@ public final class HomePanel {
         }, Motion.D_EXIT + 20);
     }
 
+    /**
+     * 2.30.151：把面板「本帧只掉透明度」地收掉，真正的 GONE 留给调用方下一帧做。
+     *
+     * <p>为什么和 {@link #forceClose()} 分开：forceClose 里 <code>setVisibility(GONE)</code> 会让
+     * 底下首页那一整页重新生成 RenderNode、整页重绘 —— 点「商店」首帧 draw 27~31ms 的主因之一。
+     * 拆成两步后：本帧只改 alpha / translationY（属性，走合成层，不重绘），
+     * 下一帧（转场已经过了）再 GONE，那一帧只掉一个不可见层，成本几乎为 0。
+     */
+    public void fadeAway() {
+        try {
+            if (host == null) return;
+            tab = TAB_STORE;
+            if (pendingBuild != null) {
+                host.removeCallbacks(pendingBuild);
+                pendingBuild = null;
+            }
+            host.animate().cancel();
+            host.setAlpha(0f);
+            host.setTranslationY(act == null ? 0f : act.getResources().getDisplayMetrics().density * 10f);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 硬收：不管动画走到哪，立刻把面板摘掉（点商店/返回键走这个兜底路径）。 */
     public void forceClose() {
         tab = TAB_STORE;
@@ -523,11 +573,12 @@ public final class HomePanel {
 
     /**
      * 净化模式落到面板上（2.30.26）：GitHub 面板没有入口了，正开着就收回去。
+     * 2.30.348：关注 tab 也一起收了 —— 净化下底栏只剩商店 + 设置。
      * 只碰可见性 / 只收回当前面板，别的面板、数据、逻辑一律不动。
      */
     public void applyPurify(boolean on) {
         if (!on) return;
-        if (tab == TAB_GH || tab == TAB_MSG) close();
+        if (tab == TAB_GH || tab == TAB_MSG || tab == TAB_FOLLOW) close();
     }
 
     public void rebuild() {
@@ -572,7 +623,7 @@ public final class HomePanel {
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
         // 底部 140dp + 系统导航栏 inset：最后一张卡不会被悬浮导航/搜索圆钮压住
-        col.setPadding(Ui.dp(act, 20), Ui.dp(act, 24), Ui.dp(act, 20),
+        col.setPadding(Ui.dp(act, 18), Ui.dp(act, 22), Ui.dp(act, 18),
                 Ui.dp(act, 140) + navInset(act));
         sc.addView(col, new android.widget.ScrollView.LayoutParams(-1, -2));
 
@@ -587,32 +638,60 @@ public final class HomePanel {
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         headRow.addView(titleCol);
 
+        // 2.30.218 照稿：24sp 标题 + 11sp 单行副标
         TextView title = new TextView(act);
         title.setText("我的 GitHub");
-        title.setTextSize(26f);
+        title.setTextSize(24f);
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
+        title.setLetterSpacing(-0.03f);
+        title.setIncludeFontPadding(false);
         titleCol.addView(title);
 
         TextView sub = new TextView(act);
-        sub.setText("令牌在软件内就能拿 · 账号、仓库、额度都在这一页");
-        sub.setTextSize(12.5f);
+        sub.setText("令牌在本机 · 仓库、额度、Release 都在这页管");
+        sub.setTextSize(11f);
         sub.setTextColor(Ui.textTertiary(act));
-        sub.setPadding(0, Ui.dp(act, 4), 0, Ui.dp(act, 12));
+        sub.setPadding(0, Ui.dp(act, 4), 0, 0);
         sub.setSingleLine(true);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(sub);
 
+        // 右侧：「● 正在同步」小胶囊 + 32dp 圆刷新钮（稿里并排，胶囊是不是按钮，只报状态）
+        LinearLayout headRight = new LinearLayout(act);
+        headRight.setOrientation(LinearLayout.HORIZONTAL);
+        headRight.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(-2, -2);
+        hrlp.leftMargin = Ui.dp(act, 8);
+        headRow.addView(headRight, hrlp);
+
+        final TextView syncChip = new TextView(act);
+        syncChip.setText("正在同步");
+        syncChip.setTextSize(10f);
+        syncChip.setSingleLine(true);
+        syncChip.setIncludeFontPadding(false);
+        syncChip.getPaint().setFakeBoldText(true);
+        syncChip.setGravity(Gravity.CENTER);
+        syncChip.setTextColor(Ui.isDark(act) ? 0xFFC5BAF3 : 0xFF5745CF);
+        android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable();
+        sg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        sg.setCornerRadius(Ui.dp(act, 99));
+        sg.setColor(Ui.isDark(act) ? 0xFF262B3A : 0xFFF4F0FB);
+        sg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.isDark(act) ? 0x24FFFFFF : 0xFFE7DFF3);
+        syncChip.setBackground(sg);
+        syncChip.setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3));
+        headRight.addView(syncChip);
+
         FrameLayout refreshFab = new FrameLayout(act);
         refreshFab.setBackgroundResource(R.drawable.bg_nav_circle);   // 白色圆玻璃 #E8FFFFFF + 1dp 白边
         refreshFab.setElevation(Ui.dp(act, 2));
-        LinearLayout.LayoutParams rflp = new LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44));
-        rflp.leftMargin = Ui.dp(act, 12);
-        headRow.addView(refreshFab, rflp);
+        LinearLayout.LayoutParams rflp = new LinearLayout.LayoutParams(Ui.dp(act, 32), Ui.dp(act, 32));
+        rflp.leftMargin = Ui.dp(act, 6);
+        headRight.addView(refreshFab, rflp);
         android.widget.ImageView rIcon = new android.widget.ImageView(act);
         rIcon.setImageResource(R.drawable.ic_refresh);
         rIcon.setColorFilter(Ui.col(act, R.color.ink_brand));
-        FrameLayout.LayoutParams rilp = new FrameLayout.LayoutParams(Ui.dp(act, 19), Ui.dp(act, 19));
+        FrameLayout.LayoutParams rilp = new FrameLayout.LayoutParams(Ui.dp(act, 15), Ui.dp(act, 15));
         rilp.gravity = Gravity.CENTER;
         refreshFab.addView(rIcon, rilp);
         refreshFab.setOnClickListener(new View.OnClickListener() {
@@ -622,8 +701,10 @@ public final class HomePanel {
             }
         });
 
-        gh = new GithubPane(act);
-        col.addView(gh.view());
+        gh = new GithubPane(act, syncChip);
+        LinearLayout.LayoutParams ghlp = new LinearLayout.LayoutParams(-1, -2);
+        ghlp.topMargin = Ui.dp(act, 10);
+        col.addView(gh.view(), ghlp);
         gh.refresh();
         return wrap;
     }
@@ -706,13 +787,15 @@ public final class HomePanel {
 
     private void buildMsg() {
         msgChips.removeAllViews();
+        msgChips2.removeAllViews();
         int[] n = Msgs.counts(act);
-        addMsgChip("", "全部", n[0]);
-        addMsgChip(Msgs.OLD, "可更新", n[1]);
-        addMsgChip(Msgs.NEW, "新版本", n[2]);
-        addMsgChip(Msgs.AUTHOR, "作者动态", n[3]);
-        addMsgChip(Msgs.CHAT, "交流", n.length > 5 ? n[5] : 0);
-        addMsgChip("bot", "机器人", n[4]);
+        int unread = Msgs.unread(act);
+        addMsgChip(msgChips, "", "全部", n[0]);
+        addMsgChip(msgChips, Msgs.OLD, "可更新", n[1]);
+        addMsgChip(msgChips, Msgs.NEW, "新版本", n[2]);
+        addMsgChip(msgChips2, Msgs.AUTHOR, "作者动态", n[3]);
+        addMsgChip(msgChips2, Msgs.CHAT, "交流", n[5]);
+        addMsgChip(msgChips2, "bot", "机器人", n[4]);
 
         List<Msgs.M> items = Msgs.of(act, msgFilter);
         StringBuilder sigB = new StringBuilder(msgFilter).append('|').append(items.size());
@@ -726,15 +809,16 @@ public final class HomePanel {
         if (items.isEmpty()) {
             msgSummary.setText(n[0] == 0 ? "关注的作者发新版、或本机装的是旧版时，会在这里提醒"
                     : "这个分类下暂无消息");
+            if (n[0] == 0) msgList.addView(emptyMsg());
             return;
         }
-        msgSummary.setText(items.size() + " 条 · " + watchText());
+        msgSummary.setText(items.size() + " 条 · "
+                + (unread > 0 ? unread + " 条没看 · " : "") + watchText());
         SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
-        // 分区与顺序（对齐预览稿）：
+        // 分区与顺序：
         // ① 可更新 / 新版本 / 作者动态 —— 置顶，是「要你动手」的那一类
         // ② 交流评论 —— 别人在仓库里的讨论
         // ③ 机器人播报 —— 批量机器日志，默认折叠成一行
-        // 选了具体分类 chip 时不平铺分组标题，只出这一类。
         boolean group = TextUtils.isEmpty(msgFilter);
         List<Msgs.M> pin = new ArrayList<>(), chat = new ArrayList<>(), bot = new ArrayList<>();
         for (Msgs.M m : items) {
@@ -757,26 +841,45 @@ public final class HomePanel {
                 return Long.compare(b.time, a.time);
             }
         });
+
+        // 一次 build 只有一张卡：组头、行、分割线全塞进这个 box
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(glassCard(20f));
+        box.setClipToOutline(true);
+        box.setElevation(Ui.dp(act, 2));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(-1, -2);
+        boxLp.bottomMargin = Ui.dp(act, 12);
+        msgList.addView(box, boxLp);
+
+        boolean needLine = false;
         int i = 0;
         if (group && !pin.isEmpty()) {
-            msgList.addView(msgSectionHead("作者发布 / 可更新"));
-            i = 0;
+            box.addView(msgSectionHead("要你动手 · " + pin.size()));
+            needLine = false;
         }
         for (Msgs.M m : pin) {
             View r = Msgs.AUTHOR.equals(m.kind) ? authorCard(m) : msgRow(m, fmt);
             if (msgFirst && i < 6) Anim.riseIn(r, 30L * i);
-            msgList.addView(r);
+            if (needLine) box.addView(msgDivider());
+            box.addView(r);
+            needLine = true;
             i++;
         }
-        if (group && !chat.isEmpty()) msgList.addView(msgSectionHead("交流评论"));
-        // 交流一条一张卡（每条 6~8 个 View），一次全铺出来主线程要 200ms+（日志 233ms 那条）。
-        // 先铺最近 24 条，剩下的给一个「展开」行，点了才建——同一个页面重复打开也是复用同一份列表。
+        if (group && !chat.isEmpty()) {
+            box.addView(msgSectionHead("交流 · " + chat.size()));
+            needLine = false;
+        }
+        // 交流一条一张行（每条 6~8 个 View），一次全铺主线程要 200ms+。
+        // 先铺最近 24 条，剩下的给一个「展开」行，点了才建。
         int chatShown = 0;
         for (Msgs.M m : chat) {
             if (!msgChatAll && chatShown >= MSG_CHAT_PAGE) break;
             View r = chatCard(m, fmt);
             if (msgFirst && i < 6) Anim.riseIn(r, 30L * i);
-            msgList.addView(r);
+            if (needLine) box.addView(msgDivider());
+            box.addView(r);
+            needLine = true;
             i++;
             chatShown++;
         }
@@ -784,11 +887,11 @@ public final class HomePanel {
             final int rest = chat.size() - MSG_CHAT_PAGE;
             TextView more = new TextView(act);
             more.setText("展开更早的 " + rest + " 条交流");
-            more.setTextSize(12f);
+            more.setTextSize(11f);
             more.setGravity(Gravity.CENTER);
-            more.setTextColor(Ui.col(act, R.color.accent_dark));
+            more.setTextColor(Ui.col(act, R.color.accent));
             more.setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 12));
-            more.setBackground(Ui.subtle(act, Ui.R_BTN));
+            more.setBackgroundColor(0x00000000);
             more.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -797,145 +900,256 @@ public final class HomePanel {
                     buildMsg();
                 }
             });
-            msgList.addView(more);
+            box.addView(more);
         }
-        if (group && !bot.isEmpty()) msgList.addView(msgSectionHead("机器人播报（已折叠）"));
+        if (group && !bot.isEmpty()) {
+            box.addView(msgSectionHead("机器人播报 · " + bot.size()));
+            needLine = false;
+        }
         for (Msgs.M m : bot) {
             View r = msgRow(m, fmt);
             if (msgFirst && i < 6) Anim.riseIn(r, 30L * i);
-            msgList.addView(r);
+            if (needLine) box.addView(msgDivider());
+            box.addView(r);
+            needLine = true;
             i++;
+        }
+        if (msgFirst) {
+            box.setAlpha(0f);
+            box.setTranslationY(Ui.dp(act, 10));
+            box.animate().alpha(1f).translationY(0f).setDuration(180)
+                    .setInterpolator(Motion.EASE_STANDARD).start();
         }
         if (msgScroll != null) msgScroll.scrollTo(0, keep);
     }
 
-    /** 分区小标题：12sp #8A94A6，只有「全部」视图才出现，复用同一套间距。 */
+    /** 卡内分组头：10sp 字距 1.6，退到第三层，只做「这一段是什么」的标记。 */
     private View msgSectionHead(String text) {
         TextView t = new TextView(act);
         t.setText(text);
-        t.setTextSize(12f);
-        t.setTextColor(Ui.textSoft(act));
-        t.setPadding(Ui.dp(act, 2), Ui.dp(act, 6), 0, Ui.dp(act, 8));
+        t.setTextSize(10f);
+        t.setLetterSpacing(0.16f);
+        t.setTextColor(Ui.textHint(act));
+        t.getPaint().setFakeBoldText(true);
+        t.setPadding(Ui.dp(act, 14), Ui.dp(act, 12), Ui.dp(act, 14), Ui.dp(act, 8));
         return t;
     }
 
-    private void addMsgChip(final String kind, String name, int count) {
+    /** 行间分割线：1dp，深色 8% 白 / 浅色 6% 黑。 */
+    private View msgDivider() {
+        View v = new View(act);
+        v.setBackgroundColor(Ui.isDark(act) ? 0x14FFFFFF : 0x0F000000);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(act, 0.7f))));
+        return v;
+    }
+
+    /** 分类格：两行三格等宽，选中走 accent 渐变，不写死蓝。 */
+    private void addMsgChip(LinearLayout parent, final String kind, String name, int count) {
         TextView c = new TextView(act);
         c.setText(count > 0 ? name + " " + count : name);
-        c.setTextSize(11.5f);
+        c.setTextSize(11f);
         c.setGravity(Gravity.CENTER);
-        c.setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6));
+        c.setSingleLine(true);
+        c.setEllipsize(TextUtils.TruncateAt.END);
         boolean on = kind.equals(msgFilter);
-        c.setBackground(on ? Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6) : Ui.chip(act, Ui.R_BTN));
-        c.setTextColor(on ? Color.WHITE : Ui.textSecondary(act));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.rightMargin = Ui.dp(act, 7);
+        if (on) {
+            int acc = Theme.accent(act);
+            c.setBackground(Ui.gradient(act, 9f, Ui.alphaOver(0xFFFFFFFF, acc, 0.34f), acc));
+            c.setTextColor(0xFF171210);
+            c.getPaint().setFakeBoldText(true);
+        } else {
+            c.setBackground(Ui.chip(act, 9f));
+            c.setTextColor(Ui.textSecondary(act));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(act, 28), 1f);
+        lp.rightMargin = Ui.dp(act, 6);
         c.setLayoutParams(lp);
         c.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (kind.equals(msgFilter)) return;
                 msgFilter = kind;
+                msgSig = "";
                 buildMsg();
             }
         });
-        msgChips.addView(c);
+        parent.addView(c);
     }
 
-    private View msgRow(final Msgs.M m, SimpleDateFormat fmt) {
-        LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(act, 24f));   // #CCFFFFFF / 1dp #66FFFFFF / 24dp
-        card.setElevation(Ui.dp(act, 3));
-        int pad = Ui.dp(act, 11);
-        card.setPadding(pad, pad, pad, pad);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-        clp.bottomMargin = Ui.dp(act, 12);
-        card.setLayoutParams(clp);
-        Anim.press(card, 0.985f);
+    /** 行内小标签：9sp 描边胶囊，不填色 —— 不用红色实心块抢标题的注意力。 */
+    private View tag(String text) {
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setTextSize(9f);
+        t.setTextColor(Theme.accent(act));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(Ui.dp(act, 5));
+        g.setColor(0x00000000);
+        g.setStroke(Math.max(1, Ui.dp(act, 0.7f)), Ui.withAlpha(Theme.accent(act), 0x59));
+        t.setBackground(g);
+        t.setPadding(Ui.dp(act, 5), Ui.dp(act, 1), Ui.dp(act, 5), Ui.dp(act, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = Ui.dp(act, 6);
+        t.setLayoutParams(lp);
+        return t;
+    }
 
-        LinearLayout top = new LinearLayout(act);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+    /** 头像底：accent 混出不透明实色，图没到时也不是一块死蓝。 */
+    private android.graphics.drawable.Drawable avatarBg() {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(Ui.dp(act, 10));
+        g.setColor(Ui.alphaOver(Ui.glassFill(act), Theme.accent(act), Ui.isDark(act) ? 0.22f : 0.14f));
+        g.setStroke(Math.max(1, Ui.dp(act, 0.7f)),
+                Ui.withAlpha(Theme.accent(act), Ui.isDark(act) ? 0x3D : 0x2E));
+        return g;
+    }
+
+    /** 列表外壳：一张玻璃卡，描边跟主题 accent 走，不写死白。 */
+    private android.graphics.drawable.Drawable glassCard(float radiusDp) {
+        // 2.30.204：原来液体玻璃这一支写死 0xFF171A20，不分白天黑夜 —— 浅色主题下
+        // 整块消息卡变成近黑色，而正文字色跟着浅色主题走（深灰），深底压深字，看着就是一片黑。
+        // 这里跟 Ui.java 里其他液体玻璃分支保持一致：白卡走白天、深卡走夜间。
+        int fill = Ui.isLiquid(act)
+                ? (Ui.isDark(act) ? 0xCC171A20 : 0xCCFFFFFF)
+                : (Ui.isDark(act) ? 0xC21B2027 : 0xD9FFFFFF);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{fill, fill});
+        g.setCornerRadius(Ui.dp(act, radiusDp));
+        g.setStroke(Math.max(1, Ui.dp(act, 0.7f)),
+                Ui.withAlpha(Theme.accent(act), Ui.isDark(act) ? 0x1E : 0x16));
+        return g;
+    }
+
+    /** 空态：虚线圈 + 一句解释，给个落点而不是一片空白。 */
+    private View emptyMsg() {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(0, Ui.dp(act, 44), 0, Ui.dp(act, 44));
+
+        TextView plus = new TextView(act);
+        plus.setText("＋");
+        plus.setTextSize(22f);
+        plus.setGravity(Gravity.CENTER);
+        plus.setTextColor(Ui.textHint(act));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(0x00000000);
+        g.setStroke(Math.max(1, Ui.dp(act, 0.8f)),
+                Ui.withAlpha(Theme.accent(act), Ui.isDark(act) ? 0x4D : 0x3D),
+                Ui.dp(act, 4), Ui.dp(act, 5));
+        plus.setBackground(g);
+        box.addView(plus, new LinearLayout.LayoutParams(Ui.dp(act, 56), Ui.dp(act, 56)));
+
+        TextView t = new TextView(act);
+        t.setText("还没有消息\n关注的作者发新版会落到这里");
+        t.setTextSize(11.5f);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(Ui.textHint(act));
+        t.setLineSpacing(Ui.dp(act, 3), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = Ui.dp(act, 12);
+        box.addView(t, tlp);
+        return box;
+    }
+
+    /** 一条消息 = 卡内一行：36dp 头像 + 标题/副文 + 右上时间与未读点。 */
+    private View msgRow(final Msgs.M m, SimpleDateFormat fmt) {
+        final boolean bot = Msgs.BOT.equals(m.kind);
+        FrameLayout row = new FrameLayout(act);
+        int padH = Ui.dp(act, 14), padV = Ui.dp(act, 13);
+        row.setPadding(padH, padV, padH, padV);
+        Anim.press(row, 0.99f);
+
+        // 左：头像
         Follows.Item fi = TextUtils.isEmpty(m.full) ? null : Follows.find(act, m.full);
         String av = fi == null ? "" : fi.repo().avatarUrl;
         String nm = fi == null ? "" : fi.name;
-        if (!TextUtils.isEmpty(m.full) || m.isOld() || Msgs.AUTHOR.equals(m.kind)) {
+        boolean hasAv = !TextUtils.isEmpty(m.full) || m.isOld() || Msgs.AUTHOR.equals(m.kind);
+        int inset = 0;
+        if (hasAv) {
             FrameLayout avBox = new FrameLayout(act);
-            int side = Ui.dp(act, 44);      // 头像统一 44dp 正圆
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(side, side);
-            alp.rightMargin = Ui.dp(act, 12);
-            avBox.setLayoutParams(alp);
-            avBox.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+            avBox.setBackground(avatarBg());
+            int side = Ui.dp(act, 36);
+            row.addView(avBox, new FrameLayout.LayoutParams(side, side, Gravity.LEFT | Gravity.TOP));
             fillAvatar(avBox, av, TextUtils.isEmpty(nm) ? m.title : nm, "msg:" + m.id);
-            top.addView(avBox);
+            inset = side + Ui.dp(act, 11);
         }
+
+        // 右上：时间 + 未读点（绝对定位，永远对齐）
+        LinearLayout right = new LinearLayout(act);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.RIGHT);
+        row.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.TOP));
+        TextView time = new TextView(act);
+        time.setText(m.time > 0 ? fmt.format(new Date(m.time)) : "");
+        time.setTextSize(9.5f);
+        time.setTypeface(android.graphics.Typeface.MONOSPACE);
+        time.setTextColor(Ui.textHint(act));
+        time.setGravity(Gravity.RIGHT);
+        right.addView(time);
+        if (!m.read) {
+            View dot = new View(act);
+            android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable();
+            dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dg.setColor(Theme.accent(act));
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(act, 6), Ui.dp(act, 6));
+            dlp.topMargin = Ui.dp(act, 6);
+            dlp.gravity = Gravity.RIGHT;
+            right.addView(dot, dlp);
+        }
+
+        // 右列：标题 + 副文 +（有的话）更新内容
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.LEFT | Gravity.TOP);
+        clp.leftMargin = inset;
+        clp.rightMargin = Ui.dp(act, 66);   // 让位给 MM-dd HH:mm
+        row.addView(col, clp);
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(act);
-        title.setText(Msgs.BOT.equals(m.kind)
-                ? Html.brief(m.title, 46) : Html.comment(m.title));   // 标题里也可能带标签，先洗掉
-        title.setTextSize(14.5f);
+        title.setText(bot ? Html.brief(m.title, 46) : Html.comment(m.title));
+        title.setTextSize(14f);
         title.setTextColor(Ui.textPrimary(act));
         title.getPaint().setFakeBoldText(true);
+        title.setLetterSpacing(-0.005f);
         title.setMaxLines(2);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        head.addView(title);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (m.isOld()) head.addView(tag("可更新"));
+        else if (Msgs.NEW.equals(m.kind)) head.addView(tag("新版本"));
+        col.addView(head);
 
-        if (m.isOld()) {
-            TextView star = new TextView(act);
-            star.setText("重点关注");
-            star.setTextSize(9f);
-            star.setPadding(Ui.dp(act, 6), Ui.dp(act, 2), Ui.dp(act, 6), Ui.dp(act, 2));
-            star.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFFFF7A6B, 0xFFE8443A));
-            star.setTextColor(Color.WHITE);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
-            slp.leftMargin = Ui.dp(act, 6);
-            head.addView(star, slp);
-        }
-        top.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
-        card.addView(top);
+        TextView where = new TextView(act);
+        where.setText(bot ? Html.brief(m.text, 70) : Html.comment(m.text));
+        where.setTextSize(11.5f);
+        where.setTextColor(Ui.textTertiary(act));
+        where.setLineSpacing(Ui.dp(act, 2), 1f);
+        where.setMaxLines(bot ? 1 : 2);
+        where.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.topMargin = Ui.dp(act, 4);
+        col.addView(where, wlp);
 
-        LinearLayout meta = new LinearLayout(act);
-        meta.setOrientation(LinearLayout.HORIZONTAL);
-        meta.setPadding(Ui.dp(act, 37), 0, 0, 0);
-        meta.setPadding(0, Ui.dp(act, 4), 0, 0);
-        TextView body = new TextView(act);
-        // 机器人的大段英文日志压成一句话；普通消息最多 2 行，超出省略（点卡片看详情）
-        body.setText(Msgs.BOT.equals(m.kind) ? Html.brief(m.text, 70) : Html.comment(m.text));
-        body.setTextSize(12f);
-        body.setMaxLines(Msgs.BOT.equals(m.kind) ? 1 : 2);
-        body.setEllipsize(TextUtils.TruncateAt.END);
-        body.setTextColor(Ui.textSecondary(act));
-        body.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        meta.addView(body);
-        TextView time = new TextView(act);
-        time.setText(m.time > 0 ? fmt.format(new Date(m.time)) : "");
-        time.setTextSize(9.5f);
-        time.setTextColor(Ui.textHint(act));
-        meta.addView(time);
-        card.addView(meta);
-
-        final boolean bot = Msgs.BOT.equals(m.kind);
-        final TextView[] noteRef = new TextView[1];
-        final TextView[] foldRef = new TextView[1];
+        final TextView[] noteRef = {null};
+        final TextView[] foldRef = {null};
         if (!TextUtils.isEmpty(m.note)) {
             TextView note = new TextView(act);
             note.setText(Html.plain(m.note));
-            note.setTextSize(10f);
+            note.setTextSize(10.5f);
             note.setTextColor(Ui.textTertiary(act));
-            note.setLineSpacing(Ui.dp(act, 3), 1f);
-            // 机器人播报默认只露 3 行（一屏能多放几条别的消息），点一下再看全文
-            note.setMaxLines(3);                       // 普通消息正文最多 3 行，超出省略
-            note.setEllipsize(TextUtils.TruncateAt.END);
+            note.setLineSpacing(Ui.dp(act, 2), 1f);
+            note.setMaxLines(bot ? 300 : 2);
+            note.setEllipsize(bot ? null : TextUtils.TruncateAt.END);
             if (bot) note.setVisibility(View.GONE);    // 机器人播报默认折叠成一行
-            note.setPadding(Ui.dp(act, 9), Ui.dp(act, 7), Ui.dp(act, 9), Ui.dp(act, 7));
-            note.setBackground(Ui.subtle(act, Ui.R_BTN));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
-            nlp.topMargin = Ui.dp(act, 8);
-            card.addView(note, nlp);
+            nlp.topMargin = Ui.dp(act, 5);
+            col.addView(note, nlp);
             noteRef[0] = note;
             if (bot) {
                 TextView fold = new TextView(act);
@@ -944,7 +1158,7 @@ public final class HomePanel {
                 fold.setTextColor(Ui.col(act, R.color.accent));
                 fold.setPadding(0, Ui.dp(act, 5), 0, 0);
                 fold.getPaint().setFakeBoldText(true);
-                card.addView(fold);
+                col.addView(fold);
                 foldRef[0] = fold;
             }
         }
@@ -960,7 +1174,7 @@ public final class HomePanel {
                         noteRef[0].setMaxLines(300);
                         noteRef[0].setEllipsize(null);
                     } else {
-                        noteRef[0].setMaxLines(open[0] ? 300 : 3);
+                        noteRef[0].setMaxLines(open[0] ? 300 : 2);
                         noteRef[0].setEllipsize(open[0] ? null : TextUtils.TruncateAt.END);
                     }
                 }
@@ -968,11 +1182,16 @@ public final class HomePanel {
             }
         };
         if (foldRef[0] != null) foldRef[0].setOnClickListener(foldToggle);
-        card.setOnClickListener(new View.OnClickListener() {
+
+        row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (Msgs.BOT.equals(m.kind)) {
-                    foldToggle.onClick(v);      // 机器人播报：整卡点击＝展开/收起，不再什么都不做
+                // 点开即已读，红点跟着走
+                Msgs.markRead(act, m.id);
+                if (bot) {
+                    foldToggle.onClick(v);
+                    msgSig = "";
+                    if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
                     return;
                 }
                 if (Msgs.AUTHOR.equals(m.kind)) {
@@ -986,25 +1205,22 @@ public final class HomePanel {
                 RepoSheet.open(act, it == null ? Repo.of(m.full, "") : it.repo(), null);
             }
         });
-        return card;
+        return row;
     }
 
     /** 交流消息：左侧头像 + 昵称/时间 + 气泡正文 + 下面一行「在 #402 交流 · 仓库」。 */
     private View chatCard(final Msgs.M m, java.text.SimpleDateFormat fmt) {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setBackground(Ui.auroraCard(act, 24f));   // #CCFFFFFF / 1px 白边 / 24dp
-        card.setElevation(Ui.dp(act, 3));
-        int pad = Ui.dp(act, 12);
-        card.setPadding(pad, pad, pad, pad);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-        clp.bottomMargin = Ui.dp(act, 12);
-        card.setLayoutParams(clp);
+        card.setBackgroundColor(0x00000000);           // 行在卡内，自己不再带玻璃底
+        int padH = Ui.dp(act, 14), padV = Ui.dp(act, 13);
+        card.setPadding(padH, padV, padH, padV);
         Anim.press(card, 0.99f);
 
         // 头像：先放字母块，头像下到再换，跟官方聊天列表一个观感
         FrameLayout ava = new FrameLayout(act);
-        int size = Ui.dp(act, 44);          // 头像统一 44dp 正圆
+        ava.setBackground(avatarBg());
+        int size = Ui.dp(act, 36);          // 跟 msgRow 一致：36dp 圆角方
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(size, size);
         alp.rightMargin = Ui.dp(act, 12);
         card.addView(ava, alp);
@@ -1097,13 +1313,9 @@ public final class HomePanel {
         // 作者动态：标题点开 / 收起，收起时只看一句话总结
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.auroraCard(act, 24f));
-        card.setElevation(Ui.dp(act, 3));
-        int pad = Ui.dp(act, 13);
-        card.setPadding(pad, pad, pad, pad);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-        clp.bottomMargin = Ui.dp(act, 12);
-        card.setLayoutParams(clp);
+        card.setBackgroundColor(0x00000000);           // 行在卡内，不再自己起一个框
+        int padH = Ui.dp(act, 14), padV = Ui.dp(act, 13);
+        card.setPadding(padH, padV, padH, padV);
 
         final LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);

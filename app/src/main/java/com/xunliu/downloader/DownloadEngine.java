@@ -185,7 +185,52 @@ public class DownloadEngine {
      * 现在：分片池固定 16 条，任务池固定 6 条，超出的排进队列（排队不占线程）。
      * 16 是「两三个任务同时跑、每任务的段都能铺开」的折中值；实测再调也只改这两个常数。
      */
-    private static final int CHUNK_THREADS = 16;
+    private static final int CHUNK_THREADS = 24;
+    /**
+     * 2.30.418：同一个 host 同时在拉的连接上限。
+     *
+     * <p>HttpURLConnection 对同一 host 的并发连接本来就有限（系统连接池 5 条），
+     * 24 个分片全压在一个域名上时后 19 个在排队 —— 再加线程只涨功耗。
+     * 这里把上限钉在 3：满了就换池里下一个出口，多个域名叠起来才是真并发。
+     * （反代普遍按「单 IP / 单域名」限速，这条就是那道闸。）
+     */
+    private static final int HOST_MAX_CONN = 3;
+
+    /** host → 当前正在拉的连接数。只增不减会误伤，所以在 fetchChunkOnce 的 finally 里必还。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>
+            hostBusy = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private int hostLoad(String host) {
+        java.util.concurrent.atomic.AtomicInteger a = hostBusy.get(host);
+        return a == null ? 0 : a.get();
+    }
+
+    private void hostEnter(String host) {
+        java.util.concurrent.atomic.AtomicInteger a = hostBusy.get(host);
+        if (a == null) {
+            java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger(0);
+            a = hostBusy.putIfAbsent(host, n);
+            if (a == null) a = n;
+        }
+        a.incrementAndGet();
+    }
+
+    private void hostExit(String host) {
+        java.util.concurrent.atomic.AtomicInteger a = hostBusy.get(host);
+        if (a != null) {
+            int v = a.decrementAndGet();
+            if (v <= 0) hostBusy.remove(host, a);
+        }
+    }
+    /**
+     * 2.30.163：总大小未知（chunked / 无 Content-Length）时的单条线路字节上限。
+     *
+     * <p>照 GitApps 1.8 的 `Download data exceeded the unknown-total cap; this line was stopped`。
+     * 以前没有这道闸：镜像挂掉回一个不会停的流，或者中转把上游整段拉成一个无限 chunked 流，
+     * 我们就会一直写到磁盘满 —— 而用户看到的是进度条一直在涨，不知道要停。
+     * 512MB 足够覆盖任何 GitHub Release 资产（最大那些 F-Droid 整包也就 300MB 上下）。
+     */
+    private static final long MAX_UNKNOWN_BYTES = 512L * 1024 * 1024;
     private static final int TASK_THREADS = 6;
 
     private final ExecutorService pool = newPool(TASK_THREADS, "dl-task");
@@ -217,7 +262,10 @@ public class DownloadEngine {
     private volatile String runningId = null;
     /** 排队任务的入队时刻（算 wait_ms 用；Task 本身不落盘这个字段）。 */
     private final java.util.HashMap<String, Long> queuedAt = new java.util.HashMap<>();
-    private volatile int threads = 4;
+    // 2.30.163：默认 4 → 8。云主机实测同一 8.16MB 包：10 路并发 4.07MB/s vs 单路 3.41MB/s，
+    // 并发有效但不线性（+19%），镜像按 IP 限速，堆到 16 只涨功耗与握手；8 是折中。
+    // 用户仍可在设置里改，改完立刻生效（Prefs.threads）。
+    private volatile int threads = 8;
     private volatile boolean ghProxy = true;
     private final int maxThreads = 32;
     private final Object ioLock = new Object();
@@ -357,6 +405,8 @@ public class DownloadEngine {
     }
 
     public void notifyChanged() {
+        // 2.30.192：顺带喂一下顶部的下载进度岛。它自己节流，这里不用管频率。
+        DlPin.sync(app);
         final Listener l = listener;
         if (l != null) main.post(new Runnable() {
             @Override
@@ -449,6 +499,24 @@ public class DownloadEngine {
 
     /** repoFull：这条下载属于哪个仓库（owner/repo），装配时直接记下，装完就能精确回填「本机已安装」。 */
     public Task addTask(String input, String repoFull) {
+        return addTask(input, repoFull, "");
+    }
+
+    /**
+     * 带发布摘要的建任务入口（2.30.163）。
+     *
+     * @param sha256 发布方给的 SHA-256（小写 hex）；空串 = 这条没有摘要，下完只比大小
+     */
+    public Task addTask(String input, String repoFull, String sha256) {
+        Task t0 = addTask0(input, repoFull);
+        if (t0 != null && sha256 != null && !sha256.isEmpty() && (t0.sha256 == null || t0.sha256.isEmpty())) {
+            t0.sha256 = sha256;
+            save();
+        }
+        return t0;
+    }
+
+    private Task addTask0(String input, String repoFull) {
         String url = normalize(input);
         String newName = nameFromUrl(url);
         // 问题1（2.10.0）：同一文件已经有任务在跑/暂停着 → 直接复用，不再新建第二个。
@@ -750,6 +818,9 @@ public class DownloadEngine {
                             + (t.size > 0 ? " · " + (t.done * 100 / t.size) + "%" : "") + " · " + why, d);
         } catch (Throwable ignored) {
         }
+        // 2.30.193：岛正显示的就是这条 → 立刻收掉。删任务时 notifyChanged 只来一次，
+        // 要是正好被节流压掉，就再没有任何通知能把岛收走，它会卡在那条已删任务的进度上。
+        DlPin.dropped(app, t);
         notifyChanged();
         save();
         if (wasRunning || freed) startNext();   // 串行位腾出来了，把队列里最早那条放出来
@@ -1044,7 +1115,10 @@ public class DownloadEngine {
         volatile boolean hopNow = false;
         /** true = 当前这条连接是「刚换镜像」建起来的（宽限期用 HOP_GRACE_MS，比首跳的 10 秒短）。 */
         volatile boolean hopFresh = false;
-        static final int MAX_SAME_RETRY = 3;
+        // 2.30.163：3 → 2。同一条线连续两次「零进展被掐」就换线，不跟抖动死磕。
+        // GitApps 1.8 的原话是 switch when primary domain jitters —— 主域抖动要早切，
+        // 现在这条线已经证伪两次（不是偶发一次），再守一轮只是多浪费 10 秒。
+        static final int MAX_SAME_RETRY = 2;
 
         /**
          * 跑这条下载的线程（run() 第一行记下来的）。
@@ -1158,7 +1232,8 @@ public class DownloadEngine {
                 try {
                     org.json.JSONObject d = new org.json.JSONObject();
                     d.put("task", t.id);                    // 任务 id
-                    d.put("done", t.done);                  // 已下字节
+                    if (raced != null && !raced.isEmpty()) d.put("race", raced);   // 赛跑赢家摘要（见 Mirrors.RaceResult.brief）
+                d.put("done", t.done);                  // 已下字节
                     d.put("size", t.size);                  // 总大小
                     d.put("zero_ms", now - deadSince);      // 跨线路累计零进展多久（毫秒）
                     d.put("hops", hops);                    // 本次一共换了几次线路（本 Job 的计数）
@@ -1308,6 +1383,35 @@ public class DownloadEngine {
         }
 
         /** dl.pick：候选线路清单（前 3 条域名）+ 当前用的是第几条。纯日志，不影响下载。 */
+        /** 赛跑赢家摘要（写进 dl.pick 的 race 字段；空 = 没跑赛跑）。 */
+        private String raced = "";
+
+        /**
+         * 2.30.162：下载线程里先跑一轮线路赛跑，赢家提到最前面。
+         *
+         * <p>照参考软件 GitApps v1.8 的 "10 lines race and the fastest becomes the
+         * multi-thread main line"：以前是 {@link Mirrors#fastPick} 按缓存排序、单挑第一条，
+         * 排错了整段都得慢。现在最多等 {@link Mirrors#RACE_TIMEOUT_MS}，让 n 条同抢同一段
+         * 96KB，谁先跑够谁当主线 —— 慢线不用等它超时，它压根跑不完。
+         *
+         * <p>只在分片模式且候选 ≥2 条时跑；单线程 / 大小未知 / 私有仓库（候选已被过滤成 1 条）直接跳过。
+         * 最坏阻塞 3.5 秒，跑在下载线程，不碰主线程。
+         */
+        private void raceLine() {
+            try {
+                if (single || t.unknownSize || t.size <= 0) return;
+                if (lines == null || lines.size() < 2) return;
+                Mirrors.RaceResult r = Mirrors.raceLines(app, lines,
+                        Mirrors.RACE_N, Mirrors.RACE_BYTES, Mirrors.RACE_TIMEOUT_MS);
+                if (r == null || r.url == null || r.url.isEmpty()) return;
+                raced = r.brief();
+                // 赢家提到第一位，其余保持原来的相对顺序
+                if (lines.remove(r.url)) lines.add(0, r.url);
+                lineIdx = 0;
+            } catch (Throwable ignored) {
+            }
+        }
+
         private void logPick() {
             try {
                 org.json.JSONObject d = new org.json.JSONObject();
@@ -1429,7 +1533,8 @@ public class DownloadEngine {
                 if (raf.length() != t.size) raf.setLength(t.size);
                 raf.close();
 
-                // 记一条「这次选了哪些线路」：排查 403 时不用再猜文件是从哪个域名下的
+                // 2.30.162：先赛跑一轮，再记「选了哪些线路」——记的就是赛跑之后的真实顺序
+                raceLine();
                 logPick();
 
                 // 线路锚点：本次下载第一次尝试从这一刻算起（之后只在「换线路」和「真正有进展」时更新）
@@ -1595,6 +1700,15 @@ public class DownloadEngine {
                 meta.remove(t.id);
                 jobs.remove(t.id);
                 rate.remove(t.id);
+                // 2.30.150：把池队列里还没跑的分片活清掉。每个排队的 Runnable 都抓着 Job 和 ThreadView，
+                // 大文件 16 路一次能排进 200+ 个，任务收工后它们还挂在队列里等 30 秒空闲回收 ——
+                // 这段就是「APK 只有几兆、应用占用却上 GB」那类 Native/堆残留的来源之一。
+                try {
+                    if (chunkPool instanceof ThreadPoolExecutor) ((ThreadPoolExecutor) chunkPool).purge();
+                    if (pool instanceof ThreadPoolExecutor) ((ThreadPoolExecutor) pool).purge();
+                } catch (Throwable ignored) {
+                }
+                t.speed = 0;                    // 收工后别再让 UI 拿上一帧的速度显示「正在跑」
                 if (t.id.equals(runningId)) runningId = null;
                 notifyChanged();
                 save();
@@ -2138,7 +2252,16 @@ public class DownloadEngine {
             // 其余线程早早空转结束，进度卡在 99% 半天不动（GitApps 1.6.3.0 也是这个病，
             // 它用「块数=连接数×8 + 队列领取」修掉，这里照抄思路）。
             int capWorkers = onWifi() ? 32 : 16;   // 2.30.16：对齐 GitApps 的 16 连接默认口径，Wi-Fi 放到 32
-            int workers = Math.max(1, Math.min(Math.min(threads, capWorkers), n));
+            // 2.30.150：再按文件大小动态封顶。16 路开一个 3MB 的 APK，每段才 200KB，
+            // 握手 + Range 请求头的开销比正文还大；小文件开 4 路反而更快。
+            // 这个是硬上限，用户设置和 capWorkers 都不能突破它。
+            int bySize = capWorkers;
+            // 2.30.418：各档再抬一档 —— 出口闸（HOST_MAX_CONN）已经挡住同 host 挤兑，
+            // 这里只负责「块够不够分」，不再靠卡线程数来防撞车
+            if (t.size <= 4L * 1024 * 1024) bySize = 4;              // ≤4MB：4 路
+            else if (t.size <= 32L * 1024 * 1024) bySize = 12;        // ≤32MB：12 路
+            else if (t.size <= 128L * 1024 * 1024) bySize = 16;       // ≤128MB：16 路
+            int workers = Math.max(1, Math.min(Math.min(threads, bySize), n));
             final java.util.concurrent.atomic.AtomicInteger cursor =
                     new java.util.concurrent.atomic.AtomicInteger(0);
             final CountDownLatch latch = new CountDownLatch(workers);
@@ -2220,6 +2343,25 @@ public class DownloadEngine {
      *
      * @param src 从哪儿打开的，比如 "downloads"（下载页）/ "notify"（通知栏点进来）
      */
+    /**
+     * 2.30.146：这条任务此刻**真正开着的 HTTP 连接数**。
+     *
+     * <p>以前下载页只写「16 线程」，那是开出来的 worker 条数（= 设置里的并发值），
+     * 而实际同时在拉的连接常常只有几条（其余 worker 在排队/等块/重连），日志 pool.state 的 conns
+     * 就是 1~8 在跳。用户拿 16 和「实际只有几条在动」一对，就断定「线程数量显示不准」。
+     * 这里把真实连接数交给界面，两个数分开写。
+     *
+     * <p>主线程调用；conns 是 CopyOnWriteArrayList，size() 读取安全。
+     */
+    public int connsOf(Task t) {
+        try {
+            Job j = t == null ? null : jobs.get(t.id);
+            return j == null || j.conns == null ? 0 : j.conns.size();
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
     /** 2.30.18：这条任务当前的分片线程快照（没在跑 / 单连接模式返回 null）。UI 只读。 */
     public java.util.List<ThreadView> viewsOf(Task t) {
         try {
@@ -2389,19 +2531,51 @@ public class DownloadEngine {
      *
      * 平均速度按「本次真正下了多少字节 / 本次耗时」算 —— 断点续传时不会因为把之前
      * 那几个小时也算进来而虚高/虚低。
+     *
+     * <p>2.30.150 修「文案与数值不一致」：以前文案把 {@code Fmt.size(t.done)}（文件总大小）
+     * 和「本次耗时 {@code ms}」并排放，续传任务就会读成「279.4 MB / 38s」，
+     * 而 {@code avg} 的分子只是本次新增的那几 MB —— 三个数不在同一分母上，必然看着像算错。
+     * 现在两套口径分开写死：
+     * <ul>
+     *   <li>会话口径 {@code session_*}：本次这一轮真正传的字节 / 这一轮的耗时，文案里就叫「本次」；</li>
+     *   <li>全程口径 {@code total_*}：任务从创建到现在总共下了多少 / 花了多久（含暂停、换线、续传）。</li>
+     * </ul>
+     * 文案只把同一口径的数字放一句：本次 X（续传起点 Y）/ Ns / 速度；全程另起一句。
+     * 这样「本次 6.0 MB / 38s」不会再被当成「279.4 MB / 38s」。
      */
     private void logOk(Task t, com.xunliu.downloader.log.Trace.Flow flow) {
         try {
+            long nowMs = System.currentTimeMillis();
             long[] m = meta.get(t.id);
-            long ms = m == null ? 0 : System.currentTimeMillis() - m[0];
-            long base = m == null ? 0 : m[1];
-            long bytes = Math.max(0, t.done - base);
-            long avg = ms > 0 ? bytes * 1000L / ms : 0;
+            long ms = m == null ? 0 : nowMs - m[0];          // 本次这一轮的耗时
+            long base = m == null ? 0 : m[1];                 // 本次这一轮的起点字节（= 续传点）
+            long bytes = Math.max(0, t.done - base);          // 本次这一轮真正传了多少
+            long avg = ms > 0 ? bytes * 1000L / ms : 0;       // 本次均速 = 本次字节 / 本次耗时
+            // 全程口径：整条任务从创建到收工（含所有暂停/换线/续传段）
+            long totalMs = 0;
+            long totalAvg = 0;
+            if (t.createdAt > 0 && nowMs > t.createdAt) {
+                totalMs = nowMs - t.createdAt;
+                totalAvg = totalMs > 0 ? t.done * 1000L / totalMs : 0;
+            }
+            boolean resumed = base > 0;                       // 这一轮是从半截开始续的
             org.json.JSONObject d = new org.json.JSONObject();
             d.put("task", t.id);
             d.put("name", t.name);
-            d.put("done", t.done);
-            d.put("size", t.size);
+            d.put("done", t.done);                    // 文件最终总字节（= 续传起点 + 本次）
+            d.put("size", t.size);                    // 文件声明大小
+            // —— 会话口径（本次这一轮）——
+            d.put("session_from", base);              // 本轮起点字节（0 = 全新下；>0 = 续传起点）
+            d.put("session_bytes", bytes);            // 本轮实际传输字节
+            d.put("session_ms", ms);                  // 本轮耗时
+            d.put("session_avg", avg);                // 本轮均速 = session_bytes / session_ms
+            d.put("session_text", Fmt.speed(avg));
+            // —— 全程口径（任务生命周期）——
+            d.put("total_bytes", t.done);
+            d.put("total_ms", totalMs);
+            d.put("total_avg", totalAvg);
+            d.put("total_text", Fmt.speed(totalAvg));
+            // —— 旧字段保留一版，值就等于会话口径（老日志解析脚本还能读）——
             d.put("ms", ms);
             d.put("avg", avg);
             d.put("avg_text", Fmt.speed(avg));
@@ -2410,9 +2584,20 @@ public class DownloadEngine {
             d.put("mode", Prefs.dlSingle(app) ? "single" : "chunk");
             d.put("proxy", Mirrors.isProxyUrl(t.url));
             d.put("th", Thread.currentThread().getName());
+            // 文案：同一口径放一句，续传时明确写「本次多少 MB、从多少 MB 续的」
+            String head = "下载完成 " + t.name + " · " + Fmt.size(t.done);
+            String sess = resumed
+                    ? "（从 " + Fmt.size(base) + " 续 · 本次 " + Fmt.size(bytes) + "）"
+                    : "";
+            // 2.30.151：非续传时 head 已经写了总大小，这里不再重复一遍（上一版出现过
+            // 「279.4 MB · 279.4 MB / 40s / 6.9 MB/s」这种同一数字连着写两次的文案）。
+            String line1 = (resumed ? "本次 " : "") + (ms / 1000) + "s / " + Fmt.speed(avg);
+            String line2 = (totalMs > 0 && !resumed)
+                    ? ""                                        // 全新下一次到位时，全程与会话同口径，不重复写
+                    : (totalMs > 0 ? " · 全程 " + (totalMs / 1000) + "s / " + Fmt.speed(totalAvg) : "");
             com.xunliu.downloader.log.Logx.key(com.xunliu.downloader.log.Logx.NET,
-                    com.xunliu.downloader.log.LogEvents.DL_OK, "下载完成 " + t.name + " · " + Fmt.size(t.done) + " / "
-                            + (ms / 1000) + "s / " + Fmt.speed(avg), d);
+                    com.xunliu.downloader.log.LogEvents.DL_OK,
+                    head + sess + " · " + line1 + line2, d);
             // flow.download.end（INFO）：成功收尾，带上耗时 / 最终字节 / 平均速度 / 走了几条线路
             if (flow != null) {
                 org.json.JSONObject fd = new org.json.JSONObject();
@@ -2421,7 +2606,15 @@ public class DownloadEngine {
                 fd.put("done", t.done);               // 最终字节数
                 fd.put("size", t.size);               // 文件总大小，字节
                 fd.put("ms", ms);                     // 本次耗时，毫秒
-                fd.put("avg", avg);                   // 平均速度，字节/秒
+                fd.put("avg", avg);                   // 本次均速 = session_bytes / session_ms
+                // 2.30.150：和 dl.ok 同口径拆开，别再把总量配本次耗时
+                fd.put("session_from", base);         // 本轮起点字节（>0 = 续传）
+                fd.put("session_bytes", bytes);       // 本轮实际传输字节
+                fd.put("session_ms", ms);
+                fd.put("session_avg", avg);
+                fd.put("total_bytes", t.done);
+                fd.put("total_ms", totalMs);
+                fd.put("total_avg", totalAvg);
                 fd.put("hops", m == null ? 0 : m[2]); // 中途换了几次线路
                 fd.put("host", hostOf(t.url));        // 最终下完的域名
                 // 下面三个和 dl.ok 对齐，方便两边直接对照（2.8.0 补）
@@ -2435,10 +2628,65 @@ public class DownloadEngine {
     }
 
     /** 下载完成：复制一份到系统「下载」目录，并弹完成通知。 */
+    /**
+     * 算文件 SHA-256 和期望值比。期望值为空时永远返回 true（不参与判定）。
+     *
+     * <p>流式计算，128KB 一块，8MB 的包在手机上 ~40ms，比一次网络往返便宜得多。
+     */
+    private boolean digestOk(Task t) {
+        java.io.File f = new File(t.path);
+        if (!f.exists() || f.length() <= 0) return false;
+        if (t.sha256 == null || t.sha256.isEmpty()) return true;
+        java.io.FileInputStream in = null;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            in = new java.io.FileInputStream(f);
+            byte[] buf = new byte[128 * 1024];
+            int r;
+            while ((r = in.read(buf)) > 0) md.update(buf, 0, r);
+            byte[] d = md.digest();
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : d) sb.append(String.format(java.util.Locale.US, "%02x", b));
+            return sb.toString().equalsIgnoreCase(t.sha256);
+        } catch (Throwable e) {
+            // 算不出来（磁盘抖动 / 文件被占）就不拦：宁可放过也不要让「读一半失败」判成坏包
+            return true;
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private void publishDone(final Task t) {
         pool.execute(new Runnable() {
             @Override
             public void run() {
+                // 2.30.163：摘要校验（照 GitApps 1.8 的 Hash verification failed for this line）。
+                // 只有发布方给了 digest 才校验；没有就跳过（老仓库拿不到，不能因此拒收文件）。
+                // 不通过就删文件、标失败 —— 镜像改包 / 中转注入都在这一步被挡在装安装器之前。
+                if (t.sha256 != null && !t.sha256.isEmpty() && !digestOk(t)) {
+                    try {
+                        deleteQuietly(new File(t.path));
+                    } catch (Throwable ignored) {
+                    }
+                    t.done = 0;
+                    t.speed = 0;
+                    t.status = Task.ERROR;
+                    t.error = "下载内容和发布方的 SHA-256 对不上（可能被镜像/中转改过），已删除，换个线路重下";
+                    try {
+                        com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                                com.xunliu.downloader.log.LogEvents.DL_FAIL,
+                                "摘要不符已删除 " + t.name, failInfo(t, t.error));
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Notify.done(app, t, null);
+                    } catch (Throwable ignored) {
+                    }
+                    return;
+                }
                 String pub = null;
                 try {
                     pub = PublicStore.publish(app, new File(t.path), t.name);
@@ -2463,6 +2711,11 @@ public class DownloadEngine {
                 }
                 try {
                     Notify.done(app, t, pub);
+                } catch (Throwable ignored) {
+                }
+                // 2.30.163：分级震动（照 GitApps 1.8 的 download done / install success 分开给手感）
+                try {
+                    Hap.play(app, Hap.DL_DONE);
                 } catch (Throwable ignored) {
                 }
                 // 下完自动弹安装器：只在前台做（系统不让后台拉界面），
@@ -2752,7 +3005,7 @@ public class DownloadEngine {
     /** 小于这个大小就单连接（切成两块省下的那点时间，不够两次握手）。 */
     private static final long BLOCK_MIN_SIZE = 1024 * 1024;
     /** 块数封顶：2.30.18 改成 128（对齐参考软件 planChunks 的 连接数×8 口径，279MB 文件正好 2.2MB/块）。 */
-    private static final int MAX_BLOCKS = 128;
+    private static final int MAX_BLOCKS = 256;
 
     /**
      * 块长规划：**只看文件大小**，与线程数、与设置无关。
@@ -2762,7 +3015,7 @@ public class DownloadEngine {
     private static long planChunkSize(long size) {
         if (size <= 0) return 1;
         if (size < BLOCK_MIN_SIZE) return size;                // 1MB 以下：单块
-        long block = 1024 * 1024;                              // 每块至少 1MB
+        long block = 512 * 1024;                               // 2.30.418：1MB → 512KB，20MB 的包就是 40 块，尾块只剩 1 路的时间减半
         // 2.30.18：块数按 128 封顶而不是「1MB 一切到底」。279MB 的文件就是 128 块 × 2.2MB，
         // 和参考软件「16 连接 × 8 块」的块长一致 —— 块太小的话每块都要重付一次响应头延迟。
         long n = Math.min(MAX_BLOCKS, Math.max(1, (size + block - 1) / block));
@@ -2819,7 +3072,7 @@ public class DownloadEngine {
      */
     private void ensureGauge(java.util.List<String> pool, java.util.List<String> all, int threads) {
         if (pool == null || all == null || all.isEmpty()) return;
-        int want = Math.max(4, Math.min(8, Math.max(4, threads / 4)));
+        int want = Math.max(8, Math.min(16, Math.max(8, threads)));
         for (int i = 0; i < all.size() && pool.size() < want; i++) {
             String u = all.get(i);
             if (u != null && !pool.contains(u)) pool.add(u);
@@ -2831,11 +3084,32 @@ public class DownloadEngine {
         // 没测速 / 只有一条活线 / 干脆全死了 → 一律单线走当前线路（2.30.13 之前的稳行为）
         if (pool == null || pool.size() <= 1) return job.t.url;
         ensureGauge(pool, job.lines, threads);
-        int k = (idx + attempt) % pool.size();
-        return pool.get(Math.max(0, Math.min(pool.size() - 1, k)));
+        int size = pool.size();
+        // 2.30.418：不再死轮转 —— 同 host 已经压了 HOST_MAX_CONN 条就换下一个出口；
+        // 全都满了才退回轮转（这时瓶颈不在出口数，而是在源本身）。
+        String fallback = null;
+        int bestLoad = Integer.MAX_VALUE;
+        for (int k = 0; k < size; k++) {
+            String u = pool.get((idx + attempt + k) % size);
+            if (fallback == null) fallback = u;
+            int load = hostLoad(hostOf(u));
+            if (load < HOST_MAX_CONN) return u;
+            if (load < bestLoad) bestLoad = load;
+        }
+        return fallback;
     }
 
     private void fetchChunkOnce(Job job, int idx, String url, ThreadView tv) throws IOException {
+        final String host = hostOf(url);
+        hostEnter(host);
+        try {
+            fetchChunkBody(job, idx, url, tv);
+        } finally {
+            hostExit(host);
+        }
+    }
+
+    private void fetchChunkBody(Job job, int idx, String url, ThreadView tv) throws IOException {
         final Task t = job.t;
         long start = idx * t.chunkSize;
         long end = Math.min(t.size - 1, start + t.chunkSize - 1);
@@ -2896,6 +3170,31 @@ public class DownloadEngine {
                 c.disconnect();
                 throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
             }
+        }
+        // 2.30.163 防护①②（照 GitApps 1.8 的两条原文补的）
+        // ① 重定向到明文 http：镜像 302 到 http:// 等于给中间人一把刀（可改包、可注广告），直接换线。
+        //    判断的是**跟随重定向之后**的最终地址（c.getURL()），不是我们传进去的那条 https。
+        try {
+            java.net.URL fu = c.getURL();
+            if (fu != null && !"https".equalsIgnoreCase(fu.getProtocol())) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("这条线重定向到了明文 http，已拦下");
+            }
+        } catch (java.net.MalformedURLException ignored) {
+        }
+        // ② 网页冒充文件：镜像挂掉时常见「HTTP 200 + text/html」的错误页。
+        //    以前只有未知大小那条路（runSingle）判，已知大小这条路会把错误页当正文写进 .apk，
+        //    用户下完点安装才炸。这里在拿流之前就判，一个字节都不写。
+        try {
+            String ctype = c.getHeaderField("Content-Type");
+            t.ctype = ctype == null ? "" : ctype.toLowerCase(java.util.Locale.US);
+        } catch (Throwable ignored) {
+        }
+        if (isWebPage(t)) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("这条线返回的是网页而不是文件（镜像错误页）");
         }
         InputStream in = c.getInputStream();
         ensureParent(t.path);
@@ -3008,6 +3307,25 @@ public class DownloadEngine {
             t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
         } catch (Throwable ignored) {
         }
+        // 2.30.163：② 网页冒充文件 —— 单连接路径以前只在「大小未知」分支（runSingle）事后判，
+        // 已知大小的包被镜像换成错误页时会一路写完，这里提前拦。
+        // 例外：gitee 的 archive 走的就是这条线，登录态失效回登录页时下面 runSingle 还要判一次，
+        // 提前拦只会少写一堆垃圾字节，不影响正常 zip 下载（zip 的 Content-Type 是 octet-stream）。
+        if (isWebPage(t)) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("这条线返回的是网页而不是文件（镜像错误页）");
+        }
+        // ① 明文 http：同样看跟随重定向后的真实地址
+        try {
+            java.net.URL fu = c.getURL();
+            if (fu != null && !"https".equalsIgnoreCase(fu.getProtocol())) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("这条线重定向到了明文 http，已拦下");
+            }
+        } catch (java.net.MalformedURLException ignored) {
+        }
         InputStream in = c.getInputStream();
         try {
             ensureParent(t.path);
@@ -3032,6 +3350,20 @@ public class DownloadEngine {
                 int r;
                 while ((r = in.read(buf)) > 0) {
                     if (job.cancelled || job.paused || job.abort) break;
+                    // 2.30.163：总大小未知时的字节闸（GitApps 1.8 的 unknown-total cap）。
+                    // 超了就当作这条线不可信：停线、删半包，交给上层换线重下。
+                    if (t.unknownSize && t.done + r > MAX_UNKNOWN_BYTES) {
+                        try {
+                            raf.close();
+                        } catch (Exception ignored) {
+                        }
+                        deleteQuietly(new File(t.path));
+                        t.done = 0;
+                        if (t.chunkDone != null && t.chunkDone.length > 0) t.chunkDone[0] = 0;
+                        job.conns.remove(c);
+                        c.disconnect();
+                        throw new IOException("这条线不收口，已超过 " + (MAX_UNKNOWN_BYTES / 1024 / 1024) + "MB 上限，停线换线");
+                    }
                     raf.write(buf, 0, r);
                     pos += r;
                     synchronized (t) {

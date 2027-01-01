@@ -62,14 +62,18 @@ public final class GithubClient {
                 long tApi = android.os.SystemClock.uptimeMillis();
                 long waitMs = tApi - submitAt;          // 排队等待（毫秒）
                 logNetStart("search", keyword, waitMs, queuedAtSubmit, flowId);
+                String encKw = "";
+                try {
+                    encKw = URLEncoder.encode(keyword, "UTF-8");
+                } catch (Exception ignored) {
+                }
+                final String url = "https://api.github.com/search/repositories?q="
+                        + encKw + "&per_page=50";
                 try {
                     // 2.26.0：照参考软件（GitApps）的做法——直接交给 GitHub 的 best match（不带 sort、
                     // 也不追加 in: 限定）。加了 in: 限定以后它的相关度模型被削掉一半，长尾好仓库会直接不返回；
                     // 精确不精确交给下面 rankForSearch 在本地重排（那边才是「搜 gitapps 第一个就是 gitapps」的关键）。
-                    String q = keyword;
-                    String body = get("https://api.github.com/search/repositories?q="
-                            + URLEncoder.encode(q, "UTF-8")
-                            + "&per_page=50");
+                    String body = get(url);
                     long netMs = android.os.SystemClock.uptimeMillis() - tApi;   // 真正请求耗时（毫秒）
                     JSONObject o = new JSONObject(body);
                     JSONArray items = o.optJSONArray("items");
@@ -111,7 +115,15 @@ public final class GithubClient {
                             ? ((com.xunliu.downloader.log.HttpError) e).httpCode : 0;
                     logNetDone("search", keyword, waitMs, netMs, 0, 0, hc,
                             e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), flowId);
-                    String old = ApiCache.any("https://api.github.com/search/repositories?q=");
+                    // 2.30.370：兜底只认「同一个关键词」的旧响应。
+                    // 原来用的是 ApiCache.any("…/search/repositories?q=")，前缀匹配任意关键词 ——
+                    // 搜 A 失败（限流 / 断网）时会把上一次搜 B 的缓存当成 A 的结果交出去，
+                    // 标题写着 A、列表全是 B，跟 discover() 早先修过的「推荐只剩 3 条」是同一种病。
+                    String old = null;
+                    try {
+                        old = ApiCache.getStale(url);
+                    } catch (Throwable ignored) {
+                    }
                     if (old != null) {
                         try {
                             ok(cb, parseRepoList(old), null);
@@ -646,6 +658,16 @@ public final class GithubClient {
             as.size = a.optLong("size");
             as.downloads = a.optLong("download_count");
             as.isApk = name.toLowerCase(Locale.US).endsWith(".apk");
+            // 2.30.163：Release 的 digest 字段（"sha256:<64hex>"），只认 sha256；
+            // 别的算法（将来可能加 sha512）不认，宁可退回「只比大小」也不要误判。
+            try {
+                String dg = a.optString("digest", "");
+                if (dg.startsWith("sha256:")) {
+                    String hex = dg.substring(7).trim().toLowerCase(Locale.US);
+                    if (hex.length() == 64) as.sha256 = hex;
+                }
+            } catch (Throwable ignored) {
+            }
             r.assets.add(as);
         }
         Collections.sort(r.assets, new Comparator<Asset>() {
@@ -725,18 +747,36 @@ public final class GithubClient {
         return System.currentTimeMillis() < OFFICIAL_PAUSED_UNTIL;
     }
 
-    private static boolean apiBad(String host) {
-        if (host == null) return false;
+    /**
+     * 从一条线路里取「带协议的域名」（"https://hk.gh-proxy.org/https://api.github.com/x" → "https://hk.gh-proxy.org"）。
+     * 注意和下面已有的 {@code hostOf(String)} 区分：那个用 URL 解析、返回裸域名，是给令牌守卫用的；
+     * 这个保留协议前缀，因为 API_BAD 的键历来就是带协议的形态，不能混。
+     */
+    private static String apiHostOf(String line) {
+        if (line == null) return "";
+        int slash = line.indexOf('/', "https://".length());
+        return slash > 0 ? line.substring(0, slash) : line;
+    }
+
+    /**
+     * 2.30.148：这里原来直接把传入值当 key 查 —— 但 markApiBad 存的是「host」，
+     * 而调用点传进来的是「完整线路」（https://hk.gh-proxy.org/https://api.github.com/...），
+     * 查键写键不一致，等于**永远命中不了**，坏线路一次都拉不黑。
+     * 后果在日志里能直接数出来：14:49~15:0x 那段 hk.gh-proxy.org 失败 57 次、
+     * edgeone.gh-proxy.org 失败 49 次，每次 read timeout 白等 12 秒。
+     * 现在两边都先过 hostOf() 归一。
+     */
+    private static boolean apiBad(String line) {
+        String host = apiHostOf(line);
+        if (host.isEmpty()) return false;
         long[] v = API_BAD.get(host);
         if (v == null) return false;
         return System.currentTimeMillis() < v[0];
     }
 
     private static void markApiBad(String line) {
-        if (line == null) return;
-        String host = line;
-        int slash = host.indexOf('/', "https://".length());
-        if (slash > 0) host = host.substring(0, slash);
+        String host = apiHostOf(line);
+        if (host.isEmpty()) return;
         long[] v = API_BAD.get(host);
         int strikes = v == null ? 0 : (int) v[1];
         long ttl = Math.min(2 * 60 * 60 * 1000L, 5 * 60 * 1000L * (1L << Math.min(5, strikes)));
@@ -987,7 +1027,10 @@ public final class GithubClient {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         // 自更新的「查最新 Release」单列一组短超时（2.16.9）：这条请求失败是静默的，
         // 卡 20 秒没有意义；6s/8s 内拿不到就当这次没查成，30 分钟后再试。
-        boolean quick = url.contains("/releases/latest");
+        // 2.30.148：反代接口线（前缀 + https://api.github.com/...）也是小 JSON，
+        // 不值得等 12 秒。日志里 90% 的 timeout 都是 12000~15000ms 撞在反代上，
+        // 每条白等 12 秒，关注页一次检查十几个仓库就拖到一分钟开外。给它们 6 秒。
+        boolean quick = url.contains("/releases/latest") || url.contains("/https://api.github.com");
         c.setConnectTimeout(quick ? 6000 : 8000);
         c.setReadTimeout(quick ? 8000 : 12000);
         c.setInstanceFollowRedirects(true);
@@ -1019,7 +1062,10 @@ public final class GithubClient {
         } catch (Throwable ignored) {
         }
         c.disconnect();
-        if (qLimit > 0) ApiCache.quota(qLimit, qLeft < 0 ? 0 : qLeft);
+        // 2.30.346：额度只认官方 api.github.com 回来的头。
+        // 镜像 / 反代线路是拿它自己的令牌去转发的，回的 X-RateLimit-Limit 是 5000，
+        // 以前这里不分线路照记 —— 未登录时也会闪出「1,986 / 5,000」「已用 3014」这种别人的额度。
+        if (qLimit > 0 && officialHost) ApiCache.quota(qLimit, qLeft < 0 ? 0 : qLeft, resetAt);
         boolean official = url.contains("api.github.com/");
         String lowBody = body == null ? "" : body.toLowerCase(Locale.US);
         boolean rateLimited = code == 403 || code == 429;

@@ -47,6 +47,16 @@ grep -qE ">(Git\.App|迅流下载$VN)<" app/src/main/res/values/strings.xml \
 
 # ---------- 2. 提交 + 打 tag + 推送 ----------
 git add -A
+# 2.30.419：公开仓库的硬闸。这两类文件一旦跟着提交推上去，就再也收不回来了：
+#   · assets/ne_builtin_cookie.txt —— 内置会员账号的真实 Cookie（等于把号送人）
+#   · 任何 .jks / keystore —— 发布签名私钥（等于把签名权送人）
+BAD="$(git diff --cached --name-only | grep -Ei 'ne_builtin_cookie|(^|/)[^/]*\.jks$|\.keystore$' || true)"
+if [ -n "$BAD" ]; then
+  echo "拒绝发版：暂存区里有不该进公开仓库的文件：" >&2
+  echo "$BAD" >&2
+  echo "先把它们从暂存区撤下来（git restore --staged <文件>），或确认已在 .gitignore 里" >&2
+  exit 1
+fi
 if git diff --cached --quiet; then
   echo "没有需要提交的改动，只推 tag"
 else
@@ -84,7 +94,13 @@ cp "$APK" "$STAGE/$NAME"
 # 打包前先删构建产物，避免把 app/build 里的 class、中间 jar 塞进去。
 SRC_NAME="xunliu-${VN}-source.zip"
 rm -rf app/build build .gradle
-( cd .. && rm -f "$SRC_NAME" && zip -qr "$SRC_NAME" "$(basename "$ROOT")" >/dev/null )
+# 2.30.419：源码包也要排除敏感/冗余 —— Release 资产是公开可下载的，
+# 以前这里只删了 build，结果是内置会员 Cookie 和签名 jks 一起被打进源码包。
+( cd .. && rm -f "$SRC_NAME" && zip -qr "$SRC_NAME" "$(basename "$ROOT")" \
+    -x "*/ne_builtin_cookie.txt" \
+    -x "*/keystore/*" -x "*.jks" \
+    -x "*/build/*" -x "*/.gradle/*" -x "*/.git/*" \
+    -x "*.apk" -x "*source.zip" >/dev/null )
 SRC_PATH="$(cd .. && pwd)/$SRC_NAME"
 [ -f "$SRC_PATH" ] || { echo "源码包没生成：$SRC_PATH" >&2; exit 1; }
 cp "$SRC_PATH" "$STAGE/$SRC_NAME"

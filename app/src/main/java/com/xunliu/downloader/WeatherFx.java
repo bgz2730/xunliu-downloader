@@ -197,12 +197,24 @@ public final class WeatherFx extends View {
     // ---------------------------------------------------------------- 雾
 
     private void drawFog(Canvas cv, int w, int h) {
-        for (int i = 0; i < 5; i++) {
-            float y = h * (0.22f + i * 0.16f) + (float) Math.sin(phase * 0.7f + i) * dp(2.5f);
-            int a = 46 - i * 5;
-            soft.setColor(Color.argb(a, 255, 255, 255));
-            float band = dp(10 + i * 2);
-            cv.drawRect(-w * 0.1f, y - band / 2, w * 1.1f, y + band / 2, soft);
+        // 2.30.200：雾带原来是纯白（alpha 46）。浅色主题下白雾压白底等于没画，
+        // 屏幕上那枚天况图标看着就是「没有」。按明暗换成灰蓝或白。
+        boolean dark;
+        try {
+            dark = Ui.isDark(getContext());
+        } catch (Throwable t) {
+            dark = true;
+        }
+        int base = dark ? 235 : 96;
+        // 2.30.247：原来 band 是写死的 10~18dp 高、间距只有 4.8dp —— 在 30dp 的方块里
+        // 五条粗带直接叠成一整块，远看就是灰马赛克。现在按控件高取比例、左右留边，
+        // 画成四条细横线（雾的标准图形），alpha 从上到下递减。
+        for (int i = 0; i < 4; i++) {
+            float y = h * (0.30f + i * 0.17f) + (float) Math.sin(phase * 0.7f + i) * dp(1.5f);
+            int a = (dark ? 130 : 110) - i * 18;
+            soft.setColor(Color.argb(Math.max(28, a), base, base, base));
+            float band = Math.max(dp(1f), h * 0.055f);
+            cv.drawRect(w * 0.07f, y - band / 2, w * 0.93f, y + band / 2, soft);
         }
     }
 

@@ -13,6 +13,7 @@ permissions:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_I_WANT_MY_TCG: "yes"
 
 concurrency:
   group: android-ci-${{ github.workflow }}-${{ github.ref }}

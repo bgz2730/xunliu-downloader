@@ -1,12 +1,19 @@
 package com.xunliu.downloader.log;
 
-import android.test.InstrumentationTestCase;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public class RedactTest extends InstrumentationTestCase {
+import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import static org.junit.Assert.assertEquals;
+
+@RunWith(AndroidJUnit4.class)
+public class RedactTest {
+
+    @Test
     public void testRedactsSecretFieldsRecursivelyInsideArrays() throws Exception {
         JSONObject nested = new JSONObject();
         nested.put("access_token", "do-not-log-this");

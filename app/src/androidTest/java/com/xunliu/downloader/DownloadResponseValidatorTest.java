@@ -1,16 +1,24 @@
 package com.xunliu.downloader;
 
-import android.test.InstrumentationTestCase;
-
 import java.io.IOException;
 
-public class DownloadResponseValidatorTest extends InstrumentationTestCase {
+import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import static org.junit.Assert.fail;
+
+@RunWith(AndroidJUnit4.class)
+public class DownloadResponseValidatorTest {
+
+    @Test
     public void testFullResponseCanOnlyStartAtFileOffsetZero() throws Exception {
         DownloadResponseValidator.validate(200, 0, 1000, null);
         expectInvalid(200, 128, 1000, null);
     }
 
+    @Test
     public void testPartialResponseRequiresMatchingContentRange() throws Exception {
         DownloadResponseValidator.validate(206, 100, 1000, "bytes 100-199/1000");
         expectInvalid(206, 100, 1000, "bytes 0-99/1000");

@@ -1,11 +1,20 @@
 package com.xunliu.downloader;
 
-import android.test.InstrumentationTestCase;
-
 import java.net.URL;
 
-public class DownloadTransportPolicyTest extends InstrumentationTestCase {
+import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+@RunWith(AndroidJUnit4.class)
+public class DownloadTransportPolicyTest {
+
+    @Test
     public void testConfiguredMirrorAllowsHttpsAndLoopbackHttp() throws Exception {
         assertTrue(DownloadTransportPolicy.isConfiguredMirrorAllowed(
                 "https://mirror.example.com/gh/"));
@@ -17,6 +26,7 @@ public class DownloadTransportPolicyTest extends InstrumentationTestCase {
                 "https://mirror.example.com/download?url={url}"));
     }
 
+    @Test
     public void testConfiguredMirrorRejectsPublicHttpAndCredentials() throws Exception {
         assertFalse(DownloadTransportPolicy.isConfiguredMirrorAllowed(
                 "http://mirror.example.com/gh/"));
@@ -24,6 +34,7 @@ public class DownloadTransportPolicyTest extends InstrumentationTestCase {
                 "https://user:password@mirror.example.com/gh/"));
     }
 
+    @Test
     public void testAuthenticatedFinalUrlRequiresHttps() throws Exception {
         assertTrue(DownloadTransportPolicy.isSafeFinalUrl(
                 new URL("https://github.com/repo/archive.zip"), true));
@@ -33,6 +44,7 @@ public class DownloadTransportPolicyTest extends InstrumentationTestCase {
                 new URL("http://mirror.example.com/archive.zip"), false));
     }
 
+    @Test
     public void testSettingsValidationFiltersUnsafeEntriesAndKeepsLoopback() throws Exception {
         DownloadTransportPolicy.MirrorValidation result =
                 DownloadTransportPolicy.validateCustomMirrors(

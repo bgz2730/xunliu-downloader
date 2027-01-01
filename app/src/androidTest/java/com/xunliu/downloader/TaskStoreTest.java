@@ -1,29 +1,39 @@
 package com.xunliu.downloader;
 
-import android.test.InstrumentationTestCase;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-public class TaskStoreTest extends InstrumentationTestCase {
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+@RunWith(AndroidJUnit4.class)
+public class TaskStoreTest {
 
     private File storeFile;
 
-    @Override
-    protected void setUp() throws Exception {
-        super.setUp();
-        File testDir = getInstrumentation().getTargetContext().getCacheDir();
+    @Before
+    public void setUp() throws Exception {
+        File testDir = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
         storeFile = new File(testDir, "tasks-test-" + UUID.randomUUID() + ".json");
     }
 
-    @Override
-    protected void tearDown() throws Exception {
+    @After
+    public void tearDown() throws Exception {
         deleteStoreArtifacts();
-        super.tearDown();
     }
 
+    @Test
     public void testRoundTripPreservesShaAndChunkProgress() throws Exception {
         Task task = new Task();
         task.id = "task-1";
@@ -51,6 +61,7 @@ public class TaskStoreTest extends InstrumentationTestCase {
         assertEquals(task.ctype, restored.get(0).ctype);
     }
 
+    @Test
     public void testRunningAndQueuedTasksRestoreAsPaused() throws Exception {
         Task running = new Task();
         running.id = "running";
@@ -73,6 +84,7 @@ public class TaskStoreTest extends InstrumentationTestCase {
         assertEquals(Task.PAUSED, restored.get(1).status);
     }
 
+    @Test
     public void testMissingStoreReturnsEmptyList() throws Exception {
         assertTrue(new TaskStore(storeFile).read().isEmpty());
     }

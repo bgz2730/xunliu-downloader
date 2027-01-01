@@ -298,14 +298,29 @@ public class StoreActivity extends AppCompatActivity implements DownloadEngine.L
         RepoSheet.open(this, repo, new RepoSheet.OnStart() {
             @Override
             public void onStart(Asset a, Task t) {
-                lastTaskId = t == null ? null : t.id;
-                updateMini();
-                scroll.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        scroll.smoothScrollTo(0, scroll.getHeight());
+                // 2.30.421：软件内下载后的迷你条刷新与滚动，都兜住
+                try {
+                    lastTaskId = t == null ? null : t.id;
+                    updateMini();
+                } catch (Throwable e) {
+                    try {
+                        com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                "dl.inapp.mini", "迷你进度条刷新抛异常（已兜住）", e);
+                    } catch (Throwable ignored) {
                     }
-                });
+                }
+                try {
+                    scroll.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                scroll.smoothScrollTo(0, scroll.getHeight());
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
             }
         });
     }

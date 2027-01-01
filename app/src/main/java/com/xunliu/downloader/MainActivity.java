@@ -2081,13 +2081,29 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 RepoSheet.open(MainActivity.this, repo, new RepoSheet.OnStart() {
                     @Override
                     public void onStart(Asset a, Task t) {
-                        openDownloads();
-                        pageHost().post(new Runnable() {
-                            @Override
-                            public void run() {
-                                pageBottom();
+                        // 2.30.421：这里是「软件内下载」建完任务后的页面跳转。startActivity 与
+                        // post 里的滚动都可能抛（Activity 已 finishing / 布局未就绪），兜住。
+                        try {
+                            openDownloads();
+                        } catch (Throwable e) {
+                            try {
+                                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                        "dl.inapp.open", "打开下载页抛异常（已兜住）", e);
+                            } catch (Throwable ignored) {
                             }
-                        });
+                        }
+                        try {
+                            pageHost().post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        pageBottom();
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            });
+                        } catch (Throwable ignored) {
+                        }
                     }
                 });
             }

@@ -8,7 +8,13 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.420（本版）\n\n"
+                "v2.30.421（本版）\n\n"
+                        + "软件内点「下载」闪退 · 点击链路兜底 —\n"
+                        + "① 下载方式面板（DownloadChoice.ask）整段包 try/catch：它挂在「下载」按钮 onClick 上，SheetDialog 建窗 / 壳布局 / 窗口参数任何一步抛异常以前直接闪退；现在记 dl.choice.guard，并且面板弹不出来就跳过选择直接按「软件内下载」继续；\n"
+                        + "② 面板里三个选项的点击回调：d.dismiss 走 dismissQuiet（快速连点 / 页面被收时 dismiss 会抛 IllegalArgumentException），「软件内下载」的 pick.inApp() 单独兜住记 dl.choice.inapp；\n"
+                        + "③ inApp 本体（RepoSheet 资产行 + 底栏两个入口）：取引擎 / addTask / toast / onStart 四步各自兜底，建任务失败时提示「加入下载失败，稍后再点一次」并记 dl.inapp.guard，跳页失败记 dl.inapp.start；\n"
+                        + "④ MainActivity.onStart：openDownloads() 的 startActivity 与 post 里的 pageBottom() 各包一层（记 dl.inapp.open）；StoreActivity.updateMini 与 scroll.post 同样兜住（dl.inapp.mini）。\n\n"
+                        + "v2.30.420\n\n"
                         + "下载防崩 · 主线程全链路兜底 —\n"
                         + "① 下载刷新 ticker：整轮包 try/catch(Throwable)。原来只有几段局部 try，主线程循环体里任何一处异常（并发读写 / 空值 / 取整）都会直接冒到 Looper 把 App 带走；现在只记一条 dl.tick.guard 的 crash 日志，下一轮照跑；\n"
                         + "② 下载引擎通知链：notifyChanged 的 DlPin.sync、listener 回调（MainActivity.refresh / DownloadsActivity.sync）全部兜底；MainActivity.refresh 里 adapter.notifyDataSetChanged 单独包一层（RecyclerView 布局中 notify 会抛 IllegalStateException）；\n"

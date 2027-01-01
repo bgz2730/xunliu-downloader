@@ -1202,14 +1202,48 @@ public final class RepoSheet {
                         DownloadChoice.ask(act, a.name, a.url, a.size, new DownloadChoice.Pick() {
                             @Override
                             public void inApp() {
-                                if (d.isShowing()) d.dismiss();
-                                // 仓库标识带上平台：Gitee 与 GitHub 的同名仓库不能算同一份下载，
-                                // GitHub 那条仍旧传 owner/repo（Detect 的本机已装回填依赖这个格式）
-                                Task t = DownloadEngine.get(act).addTask(a.url,
-                                        repo.isGitee() ? ("gitee.com/" + repo.fullName) : repo.fullName,
-                                        a.sha256);   // 2.30.163：把发布摘要一起带进任务，下完校验
-                                if (t != null) toast(act, "已加入下载：" + a.name);
-                                if (start != null) start.onStart(a, t);
+                                // 2.30.421：从「软件内下载」点进来就这一段——取引擎、建任务、提示、跳页，
+                                // 每一步都包住，出错记 dl.inapp.guard 并提示，绝不从点击回调里抛出去。
+                                try {
+                                    if (d.isShowing()) d.dismiss();
+                                } catch (Throwable ignored) {
+                                }
+                                Task t = null;
+                                try {
+                                    // 仓库标识带上平台：Gitee 与 GitHub 的同名仓库不能算同一份下载，
+                                    // GitHub 那条仍旧传 owner/repo（Detect 的本机已装回填依赖这个格式）
+                                    t = DownloadEngine.get(act).addTask(a.url,
+                                            repo.isGitee() ? ("gitee.com/" + repo.fullName) : repo.fullName,
+                                            a.sha256);   // 2.30.163：把发布摘要一起带进任务，下完校验
+                                } catch (Throwable e) {
+                                    try {
+                                        com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.inapp.guard",
+                                                "软件内下载：建任务抛异常（已兜住）", e);
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                                if (t == null) {
+                                    try {
+                                        toast(act, "加入下载失败，稍后再点一次");
+                                    } catch (Throwable ignored) {
+                                    }
+                                    return;
+                                }
+                                try {
+                                    toast(act, "已加入下载：" + a.name);
+                                } catch (Throwable ignored) {
+                                }
+                                if (start != null) {
+                                    try {
+                                        start.onStart(a, t);
+                                    } catch (Throwable e) {
+                                        try {
+                                            com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.inapp.start",
+                                                    "软件内下载：跳下载页抛异常（已兜住）", e);
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                }
                             }
                         });
                     }
@@ -1421,13 +1455,46 @@ public final class RepoSheet {
                                 new DownloadChoice.Pick() {
                                     @Override
                                     public void inApp() {
-                                        if (d.isShowing()) d.dismiss();
-                                        Task t = DownloadEngine.get(act).addTask(mainAsset.url,
-                                                repo.isGitee()
-                                                        ? ("gitee.com/" + repo.fullName) : repo.fullName,
-                                                mainAsset.sha256);
-                                        if (t != null) toast(act, "已加入下载：" + mainAsset.name);
-                                        if (start != null) start.onStart(mainAsset, t);
+                                        // 2.30.421：底栏「下载最新」同一个入口，同样整段兜底
+                                        try {
+                                            if (d.isShowing()) d.dismiss();
+                                        } catch (Throwable ignored) {
+                                        }
+                                        Task t = null;
+                                        try {
+                                            t = DownloadEngine.get(act).addTask(mainAsset.url,
+                                                    repo.isGitee()
+                                                            ? ("gitee.com/" + repo.fullName) : repo.fullName,
+                                                    mainAsset.sha256);
+                                        } catch (Throwable e) {
+                                            try {
+                                                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.inapp.guard",
+                                                        "软件内下载：建任务抛异常（已兜住）", e);
+                                            } catch (Throwable ignored) {
+                                            }
+                                        }
+                                        if (t == null) {
+                                            try {
+                                                toast(act, "加入下载失败，稍后再点一次");
+                                            } catch (Throwable ignored) {
+                                            }
+                                            return;
+                                        }
+                                        try {
+                                            toast(act, "已加入下载：" + mainAsset.name);
+                                        } catch (Throwable ignored) {
+                                        }
+                                        if (start != null) {
+                                            try {
+                                                start.onStart(mainAsset, t);
+                                            } catch (Throwable e) {
+                                                try {
+                                                    com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.inapp.start",
+                                                            "软件内下载：跳下载页抛异常（已兜住）", e);
+                                                } catch (Throwable ignored) {
+                                                }
+                                            }
+                                        }
                                     }
                                 });
                     }

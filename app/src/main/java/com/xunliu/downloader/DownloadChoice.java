@@ -34,6 +34,26 @@ class DownloadChoice {
     }
 
     static void ask(final Activity act, final String title, final String url, final long size, final Pick pick) {
+        // 2.30.421：这个方法是挂在「下载」按钮 onClick 上的。以前它自己一抛异常
+        // （SheetDialog 建窗 / 壳布局 / 窗口参数）就直接闪退；现在兜住，并且
+        // 面板弹不出来就跳过选择，直接按「软件内下载」继续，别让用户点了没反应。
+        try {
+            askInner(act, title, url, size, pick);
+        } catch (Throwable t) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.choice.guard",
+                        "下载方式面板打不开（已兜住，直接走软件内下载）", t);
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (pick != null) pick.inApp();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void askInner(final Activity act, final String title, final String url,
+                                 final long size, final Pick pick) {
         if (act == null || act.isFinishing()) return;
         if (TextUtils.isEmpty(url)) return;
 
@@ -64,21 +84,34 @@ class DownloadChoice {
         box.addView(row(act, "软件内下载", "多线程 + 镜像加速，可断点续传", 0xFF3B7BF6, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                d.dismiss();
-                if (pick != null) pick.inApp();
+                try {
+                    d.dismiss();
+                } catch (Throwable ignored) {
+                }
+                if (pick == null) return;
+                // 2.30.421：inApp 里是 addTask + 跳下载页，整段挂在点击回调上，兜住唯一出口
+                try {
+                    pick.inApp();
+                } catch (Throwable t) {
+                    try {
+                        com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH, "dl.choice.inapp",
+                                "软件内下载入口抛异常（已兜住）", t);
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         }));
         box.addView(row(act, "用浏览器下载", "跳到系统浏览器 / 其他下载器", 0xFF35C86E, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                d.dismiss();
+                dismissQuiet(d);
                 openBrowser(act, url);
             }
         }));
         box.addView(row(act, "复制下载链接", "丢给 IDM、ADM 或电脑上下", 0xFF8A7CF0, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                d.dismiss();
+                dismissQuiet(d);
                 copy(act, url);
             }
         }));
@@ -92,7 +125,7 @@ class DownloadChoice {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                d.dismiss();
+                dismissQuiet(d);
             }
         });
         box.addView(cancel);
@@ -106,6 +139,14 @@ class DownloadChoice {
             w.setDimAmount(0.35f);
         }
         Ui.showSafe(d);
+    }
+
+    /** 关窗不许抛：窗已经没了（快速连点 / 页面被收）时 Dialog.dismiss 可能抛 IllegalArgumentException。 */
+    private static void dismissQuiet(Dialog d) {
+        try {
+            if (d != null) d.dismiss();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static View row(Activity act, String title, String desc, int c, View.OnClickListener l) {

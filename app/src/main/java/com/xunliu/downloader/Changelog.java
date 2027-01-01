@@ -8,7 +8,16 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.419（本版）\n\n"
+                "v2.30.420（本版）\n\n"
+                        + "下载防崩 · 主线程全链路兜底 —\n"
+                        + "① 下载刷新 ticker：整轮包 try/catch(Throwable)。原来只有几段局部 try，主线程循环体里任何一处异常（并发读写 / 空值 / 取整）都会直接冒到 Looper 把 App 带走；现在只记一条 dl.tick.guard 的 crash 日志，下一轮照跑；\n"
+                        + "② 下载引擎通知链：notifyChanged 的 DlPin.sync、listener 回调（MainActivity.refresh / DownloadsActivity.sync）全部兜底；MainActivity.refresh 里 adapter.notifyDataSetChanged 单独包一层（RecyclerView 布局中 notify 会抛 IllegalStateException）；\n"
+                        + "③ 下载页：rebuild / sync 各自包 try/catch，building 标志挪进 finally —— 以前中途抛异常 building 永远为 true，整页再不刷新；bindRow 里 fill 补上与 update 相同的兜底；\n"
+                        + "④ 点「下载」：addTask 整段兜底，建任务失败返回 null 记 dl.add.guard，不再在 onClick 上闪退；\n"
+                        + "⑤ 下载线程：Job.run 与分片 worker 从 catch(Exception) 放宽到 catch(Throwable)，Error（OOM / 类初始化失败）也落到任务状态上，线程不静默死掉；\n"
+                        + "⑥ 下完自动清完成项：clearFinished 与它的主线程 postDelayed 回调都兜住；\n"
+                        + "⑦ 下载进度悬浮服务：startForeground 失败时 onCreate 直接 return，不再继续 build() 挂窗；补 onTimeout 钩子（Android 15+ dataSync 前台服务超时不再让系统抛异常），超时自动撤岛停服务。\n\n"
+                        + "v2.30.419\n\n"
                         + "闪退修复 · 崩溃可取证 · 启动自愈 —\n"
                         + "① 头号崩点：两个常驻悬浮服务（下载进度 / 授权码）在 manifest 里既没声明 foregroundServiceType、也没申请对应前台服务权限。Android 14 起启动前台服务不带类型会抛 MissingForegroundServiceTypeException，异常又被旧代码 catch 吞掉 —— 服务没进前台态，系统 5 秒后从主线程抛 ForegroundServiceDidNotStartInTimeException，用户看到的就是「打开就闪退」。现已补 dataSync / specialUse 两个类型（含 specialUse 的 subtype 说明）与 FOREGROUND_SERVICE_DATA_SYNC / FOREGROUND_SERVICE_SPECIAL_USE 两条权限；\n"
                         + "② 这两个服务的 startForeground 失败不再静默：记一条 fgs.fail（含异常类名）后自己 stopSelf，宁可少一层悬浮显示，也不让 App 陪葬；\n"

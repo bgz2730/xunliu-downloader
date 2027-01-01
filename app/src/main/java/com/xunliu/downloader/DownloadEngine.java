@@ -276,6 +276,45 @@ public class DownloadEngine {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            // 2.30.420：主线程刷新总兜底。以前 ticker 只有几段局部 try，循环体里任何一处
+            // 抛异常（并发读写 / 取整 / 空指针）都会直接逸出到 Looper，整个 App 跟着闪退。
+            // 现在整轮包起来：出事只记一条 crash 日志，下一轮照跑。
+            boolean again = false;
+            try {
+                again = tickOnce();
+            } catch (Throwable e) {
+                try {
+                    com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                            "dl.tick.guard", "下载刷新抛异常（已兜住，不闪退）", e);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    again = hasRunningTask();
+                } catch (Throwable ignored) {
+                    again = false;
+                }
+            }
+            if (again) {
+                tickerOn = true;
+                try {
+                    main.postDelayed(this, 500);
+                } catch (Throwable ignored) {
+                }
+            } else {
+                tickerOn = false;
+            }
+        }
+    };
+
+    private boolean hasRunningTask() {
+        for (Task t : tasks) {
+            if (t != null && t.status == Task.RUNNING) return true;
+        }
+        return false;
+    }
+
+    /** 一轮刷新。返回 true = 还有任务在跑，ticker 接着排下一轮。 */
+    private boolean tickOnce() {
             long now = System.currentTimeMillis();
             // 线程池 / 连接池水位（2.16.0）：每 10 秒一条。
             // 为什么要看这个：4 线程下 12 个连接全是 CLOSE_WAIT、或者 jobs 里挂着 5 个 Job 只有 1 个在跑，
@@ -309,22 +348,27 @@ public class DownloadEngine {
                 }
             }
             if (active) {
-                tickerOn = true;
-                notifyChanged();
+                try {
+                    notifyChanged();
+                } catch (Throwable guardedTick) {
+                    try {
+                        com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                "dl.tick.notify", "notifyChanged 抛异常（已兜住）", guardedTick);
+                    } catch (Throwable ignored) {
+                    }
+                }
                 try {
                     Notify.progress(app, tasks);
                 } catch (Throwable ignored) {
                 }
-                main.postDelayed(this, 500);
             } else {
-                tickerOn = false;
                 try {
                     Notify.progress(app, tasks);   // running==0 时会自动撤掉进度条
                 } catch (Throwable ignored) {
                 }
             }
-        }
-    };
+            return active;
+    }
 
     /** 线程池 / 连接池 / 队列的水位（主线程只读内存款，30 行以内的循环，不做 IO 与网络）。 */
     private void logPool() {
@@ -406,12 +450,24 @@ public class DownloadEngine {
 
     public void notifyChanged() {
         // 2.30.192：顺带喂一下顶部的下载进度岛。它自己节流，这里不用管频率。
-        DlPin.sync(app);
+        // 2.30.420：任意线程都会调到这里，任何一段抛异常都不能带走 App。
+        try {
+            DlPin.sync(app);
+        } catch (Throwable ignored) {
+        }
         final Listener l = listener;
         if (l != null) main.post(new Runnable() {
             @Override
             public void run() {
-                l.onChanged();
+                try {
+                    l.onChanged();
+                } catch (Throwable e) {
+                    try {
+                        com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                "dl.onchanged.guard", "页面刷新回调抛异常（已兜住）", e);
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         });
     }
@@ -508,12 +564,24 @@ public class DownloadEngine {
      * @param sha256 发布方给的 SHA-256（小写 hex）；空串 = 这条没有摘要，下完只比大小
      */
     public Task addTask(String input, String repoFull, String sha256) {
-        Task t0 = addTask0(input, repoFull);
-        if (t0 != null && sha256 != null && !sha256.isEmpty() && (t0.sha256 == null || t0.sha256.isEmpty())) {
-            t0.sha256 = sha256;
-            save();
+        // 2.30.420：点「下载」到真正开跑中间任何一步出事（URL 怪异 / 目录不可写 / 磁盘满）
+        // 以前会直接冒到 onClick 上闪退，现在记一条 crash 日志、返回 null，界面提示「加入失败」。
+        try {
+            Task t0 = addTask0(input, repoFull);
+            if (t0 != null && sha256 != null && !sha256.isEmpty()
+                    && (t0.sha256 == null || t0.sha256.isEmpty())) {
+                t0.sha256 = sha256;
+                save();
+            }
+            return t0;
+        } catch (Throwable e) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                        "dl.add.guard", "建下载任务抛异常（已兜住）", e);
+            } catch (Throwable ignored) {
+            }
+            return null;
         }
-        return t0;
     }
 
     private Task addTask0(String input, String repoFull) {
@@ -958,13 +1026,21 @@ public class DownloadEngine {
     }
 
     public void clearFinished() {
-        for (Task t : tasks) {
-            if (t.status == Task.DONE) {
-                tasks.remove(t);
+        try {
+            for (Task t : tasks) {
+                if (t != null && t.status == Task.DONE) {
+                    tasks.remove(t);
+                }
+            }
+            notifyChanged();
+            save();
+        } catch (Throwable e) {
+            try {
+                com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                        "dl.clear.guard", "清完成项抛异常（已兜住）", e);
+            } catch (Throwable ignored) {
             }
         }
-        notifyChanged();
-        save();
     }
 
     /**
@@ -1691,8 +1767,24 @@ public class DownloadEngine {
                     logState(t, this, "paused", "下载线程自己结束（未完成、未报错）", "exit");
                     break;
                 }
-            } catch (Exception e) {
-                if (!cancelled) fail(t, e, flow);
+            } catch (Throwable e) {
+                // 2.30.420：同样从 Exception 放宽到 Throwable —— 下载线程里抛 Error 也得落到
+                // 任务状态上（失败 + 原因），不能只留一条线程崩溃痕迹让任务永远「下载中」。
+                if (!cancelled) {
+                    if (e instanceof Exception) {
+                        fail(t, (Exception) e, flow);
+                    } else {
+                        t.status = Task.ERROR;
+                        t.speed = 0;
+                        t.error = e.getClass().getSimpleName()
+                                + (e.getMessage() == null ? "" : ": " + e.getMessage());
+                        try {
+                            com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                    "dl.job.error", "下载线程抛 Error：" + t.name, e);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
             } finally {
                 // 线程池会复用这条线程：一定要解绑，否则下一次下载/别的日志会挂着这个 flowId
                 com.xunliu.downloader.log.Trace.clear();
@@ -2296,10 +2388,14 @@ public class DownloadEngine {
                                 tv.state = "下载中";
                                 fetchChunk(Job.this, idx, tv);
                             }
-                        } catch (Exception e) {
+                        } catch (Throwable e) {
+                            // 2.30.420：原来只 catch Exception，Error（OOM / 栈溢出 / 类初始化失败）
+                            // 会直接逸出线程池的 worker，线程静默死掉、任务卡在「下载中」。
                             if (!cancelled && !paused) {
                                 abort = true;
-                                lastErr = msgOf(e);
+                                String why = e.getMessage();
+                                lastErr = (why == null || why.trim().isEmpty())
+                                        ? e.getClass().getSimpleName() : why;
                             }
                         } finally {
                             latch.countDown();
@@ -2746,7 +2842,15 @@ public class DownloadEngine {
                     main.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            clearFinished();
+                            try {
+                                clearFinished();
+                            } catch (Throwable e) {
+                                try {
+                                    com.xunliu.downloader.log.Logx.e(com.xunliu.downloader.log.Logx.CRASH,
+                                            "dl.clear.guard", "自动清完成项抛异常（已兜住）", e);
+                                } catch (Throwable ignored) {
+                                }
+                            }
                         }
                     }, 1200);
                 }

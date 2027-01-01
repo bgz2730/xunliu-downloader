@@ -6386,8 +6386,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void refresh() {
         if (engine == null) return;
-        if (adapter != null) adapter.notifyDataSetChanged();
-        refreshPinned();
+        // 2.30.420：ticker 每 500ms 触发一次，adapter 正在布局/回收时 notify 会抛
+        // IllegalStateException（Cannot call this method while RecyclerView is computing a layout）。
+        if (adapter != null) {
+            try {
+                adapter.notifyDataSetChanged();
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            refreshPinned();
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

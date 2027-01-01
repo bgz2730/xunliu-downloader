@@ -61,10 +61,50 @@ public class DlPinService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        INSTANCE = this;
-        foreground(null, null, -1);
-        wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        build();
+        try {
+            INSTANCE = this;
+            // 2.30.420：以前前台没起来（foreground 内部 catch 后 stopSelf）这里还接着 build()，
+            // 服务将死却先挂了一层悬浮窗，下次 push 又推给一个正在销毁的窗口。
+            // 现在前台起不来就直接收摊，后面什么都不挂。
+            if (!foreground(null, null, -1)) {
+                stopSelf();
+                return;
+            }
+            wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            build();
+        } catch (Throwable e) {
+            alive = false;
+            why = e.getClass().getSimpleName();
+            try {
+                stopSelf();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * 2.30.420：Android 15+ 前台服务超时回调（dataSync 类型 6 小时）。
+     * 编译用的是 compileSdk 33，没有 @Override 也不冲突：系统 35+ 会按签名回调进来。
+     * 默认实现会抛异常把 App 带走，这里自己收：撤岛 + 停服务，下载本身不受影响。
+     */
+    public void onTimeout(int startId) {
+        try {
+            com.xunliu.downloader.log.Logx.eventWarn(com.xunliu.downloader.log.Logx.CRASH,
+                    "fgs.timeout", "下载进度前台服务超时，自动收起", null);
+        } catch (Throwable ignored) {
+        }
+        try {
+            DlPin.hide();
+        } catch (Throwable ignored) {
+        }
+        try {
+            stopSelf(startId);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void onTimeout(int startId, int fgsType) {
+        onTimeout(startId);
     }
 
     @Override
@@ -78,7 +118,8 @@ public class DlPinService extends Service {
         layout();
     }
 
-    private void foreground(String title, String sub, int pct) {
+    /** @return true = startForeground 成功；false = 没起来（已记录）。 */
+    private boolean foreground(String title, String sub, int pct) {
         try {
             NotificationManager m = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (Build.VERSION.SDK_INT >= 26 && m != null) {
@@ -97,17 +138,18 @@ public class DlPinService extends Service {
                     .setShowWhen(false);
             if (pct >= 0) b.setProgress(100, pct, pct == 100);
             startForeground(ID_FS, b.build());
+            return true;
         } catch (Throwable t) {
             // 2.30.419：以前这里把异常整个吞掉 —— 服务没进前台态，系统 5 秒后抛
             // ForegroundServiceDidNotStartInTimeException（主线程），表现就是「打开就闪退」。
             // 现在失败就自己收摊：用户丢的只是一层悬浮显示，App 不该为它陪葬。
-            com.xunliu.downloader.log.Logx.eventWarn(
-                    com.xunliu.downloader.log.Logx.CRASH, "fgs.fail",
-                    t.getClass().getSimpleName() + ": " + t.getMessage(), null);
             try {
-                stopSelf();
+                com.xunliu.downloader.log.Logx.eventWarn(
+                        com.xunliu.downloader.log.Logx.CRASH, "fgs.fail",
+                        t.getClass().getSimpleName() + ": " + t.getMessage(), null);
             } catch (Throwable ignored) {
             }
+            return false;
         }
     }
 

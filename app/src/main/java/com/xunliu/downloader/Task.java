@@ -97,12 +97,15 @@ public class Task {
         o.put("publicPath", publicPath == null ? "" : publicPath);
         o.put("dir", dir);
         o.put("error", error == null ? "" : error);
+        o.put("sha256", sha256 == null ? "" : sha256);
         o.put("size", size);
         o.put("done", done);
         o.put("createdAt", createdAt);
         o.put("status", status);
         o.put("ranged", ranged);
         o.put("needAuth", needAuth);
+        o.put("unknownSize", unknownSize);
+        o.put("ctype", ctype == null ? "" : ctype);
         o.put("chunkSize", chunkSize);
         if (chunkDone != null) {
             JSONArray a = new JSONArray();
@@ -124,12 +127,15 @@ public class Task {
             t.publicPath = o.optString("publicPath");
             t.dir = o.optString("dir");
             t.error = o.optString("error");
+            t.sha256 = o.optString("sha256");
             t.size = o.optLong("size");
             t.done = o.optLong("done");
             t.createdAt = o.optLong("createdAt");
             t.status = o.optInt("status", PAUSED);
             t.ranged = o.optBoolean("ranged");
             t.needAuth = o.optBoolean("needAuth", false);
+            t.unknownSize = o.optBoolean("unknownSize", false);
+            t.ctype = o.optString("ctype");
             t.chunkSize = o.optLong("chunkSize");
             JSONArray a = o.optJSONArray("chunkDone");
             if (a != null) {

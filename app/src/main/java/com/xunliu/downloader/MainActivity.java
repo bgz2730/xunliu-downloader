@@ -327,7 +327,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // 2.30.352：AI 入口回归小G（3D 手办，FloatHub 挂在窗口最外层那枚），
         // 2.30.351 那枚「AI」文字圆钮撤了 —— 那不是小G。
-        ensureLocationPermission();
+        Perms.ensureWeatherLocation(this);
 
         // 目标稿是整屏极光底：不再把主界面塞进一块圆角白卡里（那层白会盖掉蓝→薄荷渐变）
         View rootView = findViewById(R.id.root);
@@ -506,11 +506,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (brand == null && findViewById(R.id.title) == null) return;
         // 心跳只在 applySky 里挂一次：这里再 post 一遍会变成每秒走两格
         applySky();
+        final java.lang.ref.WeakReference<MainActivity> activity =
+                new java.lang.ref.WeakReference<>(this);
         Sky.warm(this, new Runnable() {
             @Override
             public void run() {
-                applySky();
-                refreshHomeSub();
+                MainActivity current = activity.get();
+                if (current == null || current.isFinishing() || current.isDestroyed()) return;
+                current.applySky();
+                current.refreshHomeSub();
             }
         });
     }
@@ -5682,23 +5686,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /** 2.30.85：定位权限只在第一次问一次（拿系统坐标修天气城市），不给就退回 IP，不反复弹。 */
-    private void ensureLocationPermission() {
-        try {
-            if (checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")
-                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
-            android.content.SharedPreferences sp = getSharedPreferences("xunliu_loc", 0);
-            if (sp.getBoolean("asked", false)) return;
-            sp.edit().putBoolean("asked", true).apply();
-            requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7101);
-        } catch (Throwable ignored) {
-        }
-    }
-
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
-        if (req != 7101) return;
+        if (req != Perms.REQUEST_WEATHER_LOCATION) return;
         boolean ok = res != null && res.length > 0
                 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (ok) {
@@ -6360,6 +6351,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     @Override
     protected void onDestroy() {
         if (engine != null) engine.setListener(null);
+        Sky.cancel();
         stopWatchLoop();
         // 2.19.5：把挂在 Activity 上的定时器/延迟任务全部摘掉。
         // 以前 clockTick 每 20 秒还会往已销毁的 Activity 里 post 一次（页面关了还在跑，
@@ -7677,9 +7669,32 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                     @Override
                                     public void onText(String v) {
                                         String s2 = v == null ? "" : v.trim();
-                                        Prefs.setDlMirror(MainActivity.this, s2);
+                                        DownloadTransportPolicy.MirrorValidation validation =
+                                                DownloadTransportPolicy.validateCustomMirrors(s2);
+                                        Prefs.setDlMirror(MainActivity.this, validation.saved);
+                                        if (validation.rejectedCount() > 0) {
+                                            StringBuilder warning = new StringBuilder(
+                                                    "已忽略 " + validation.rejectedCount() + " 条不安全镜像：");
+                                            if (validation.rejectedPublicHttp > 0) {
+                                                warning.append(validation.rejectedPublicHttp)
+                                                        .append(" 条公共 HTTP；");
+                                            }
+                                            if (validation.rejectedCredential > 0) {
+                                                warning.append(validation.rejectedCredential)
+                                                        .append(" 条带 URL 凭据；");
+                                            }
+                                            if (validation.rejectedInvalid > 0) {
+                                                warning.append(validation.rejectedInvalid)
+                                                        .append(" 条格式无效；");
+                                            }
+                                            warning.append("请使用 HTTPS，允许的本机代理除外");
+                                            Tip.show(MainActivity.this, warning.toString(), false);
+                                        }
                                         Toast.makeText(MainActivity.this,
-                                                s2.isEmpty() ? "已清空，只用公共中转" : "已保存，下一次下载生效",
+                                                validation.saved.isEmpty()
+                                                        ? "已清空有效镜像，只用公共中转"
+                                                        : "已保存 " + validation.saved.split("\\n").length
+                                                        + " 条镜像，下一次下载生效",
                                                 Toast.LENGTH_SHORT).show();
                                     }
                                 });

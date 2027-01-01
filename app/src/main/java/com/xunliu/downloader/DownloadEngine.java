@@ -5,11 +5,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 
-import org.json.JSONArray;
-
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +40,7 @@ public class DownloadEngine {
     private static DownloadEngine instance;
 
     private final Context app;
+    private final TaskStore taskStore;
     private final List<Task> tasks = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, long[]> rate = new ConcurrentHashMap<>();
@@ -365,6 +362,7 @@ public class DownloadEngine {
 
     private DownloadEngine(Context c) {
         this.app = c.getApplicationContext();
+        this.taskStore = new TaskStore(app);
         this.threads = Prefs.threads(app);
         this.ghProxy = Prefs.accel(app);
         load();
@@ -508,15 +506,10 @@ public class DownloadEngine {
      * @param sha256 发布方给的 SHA-256（小写 hex）；空串 = 这条没有摘要，下完只比大小
      */
     public Task addTask(String input, String repoFull, String sha256) {
-        Task t0 = addTask0(input, repoFull);
-        if (t0 != null && sha256 != null && !sha256.isEmpty() && (t0.sha256 == null || t0.sha256.isEmpty())) {
-            t0.sha256 = sha256;
-            save();
-        }
-        return t0;
+        return addTask0(input, repoFull, sha256);
     }
 
-    private Task addTask0(String input, String repoFull) {
+    private Task addTask0(String input, String repoFull, String sha256) {
         String url = normalize(input);
         String newName = nameFromUrl(url);
         // 问题1（2.10.0）：同一文件已经有任务在跑/暂停着 → 直接复用，不再新建第二个。
@@ -527,7 +520,18 @@ public class DownloadEngine {
         String key = dedupeKey(repoFull, newName);
         dupWhy = "";
         Task dup = findActive(key, url);
-        if (dup != null) {
+        String incomingSha = sha256 == null ? ""
+                : sha256.trim().toLowerCase(java.util.Locale.US);
+        boolean shaConflict = dup != null
+                && dup.sha256 != null && !dup.sha256.isEmpty()
+                && !incomingSha.isEmpty()
+                && !dup.sha256.trim().toLowerCase(java.util.Locale.US).equals(incomingSha);
+        if (dup != null && !shaConflict) {
+            if (!incomingSha.isEmpty()
+                    && (dup.sha256 == null || dup.sha256.isEmpty())) {
+                dup.sha256 = incomingSha;
+                save();
+            }
             org.json.JSONObject dd = new org.json.JSONObject();
             try {
                 dd.put("task", dup.id);                                    // 复用的那个任务 id
@@ -558,6 +562,9 @@ public class DownloadEngine {
         t.name = newName;
         t.dir = downloadDir().getAbsolutePath();
         t.path = new File(downloadDir(), uniqueName(t.name, t.id)).getAbsolutePath();
+        if (sha256 != null && !sha256.isEmpty()) {
+            t.sha256 = sha256.trim().toLowerCase(java.util.Locale.US);
+        }
         tasks.add(0, t);
         notifyChanged();
         save();
@@ -2633,29 +2640,41 @@ public class DownloadEngine {
      *
      * <p>流式计算，128KB 一块，8MB 的包在手机上 ~40ms，比一次网络往返便宜得多。
      */
-    private boolean digestOk(Task t) {
-        java.io.File f = new File(t.path);
-        if (!f.exists() || f.length() <= 0) return false;
-        if (t.sha256 == null || t.sha256.isEmpty()) return true;
-        java.io.FileInputStream in = null;
-        try {
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            in = new java.io.FileInputStream(f);
-            byte[] buf = new byte[128 * 1024];
-            int r;
-            while ((r = in.read(buf)) > 0) md.update(buf, 0, r);
-            byte[] d = md.digest();
-            StringBuilder sb = new StringBuilder(64);
-            for (byte b : d) sb.append(String.format(java.util.Locale.US, "%02x", b));
-            return sb.toString().equalsIgnoreCase(t.sha256);
-        } catch (Throwable e) {
-            // 算不出来（磁盘抖动 / 文件被占）就不拦：宁可放过也不要让「读一半失败」判成坏包
-            return true;
-        } finally {
-            try {
-                if (in != null) in.close();
-            } catch (Throwable ignored) {
+    private boolean digestOk(Task t) throws java.io.IOException,
+            java.security.NoSuchAlgorithmException {
+        return TaskDigest.matches(new File(t.path), t.sha256);
+    }
+
+    private void failDigestCheck(Task t, String error, String logMessage, boolean discardFile) {
+        if (discardFile) {
+            deleteQuietly(new File(t.path));
+            t.done = 0;
+            t.chunkSize = 0;
+            t.chunkDone = null;
+            t.ranged = false;
+            t.publicPath = "";
+        }
+        t.speed = 0;
+        t.status = Task.ERROR;
+        t.error = error;
+        saveNow();
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                notifyChanged();
             }
+        });
+        try {
+            com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
+                    com.xunliu.downloader.log.LogEvents.DL_FAIL, logMessage, failInfo(t, error));
+        } catch (Throwable ignored) {
+        }
+        try {
+            Notify.fail(app, t);
+        } catch (RuntimeException e) {
+            com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.UX,
+                    com.xunliu.downloader.log.LogEvents.DL_FAIL,
+                    "摘要失败通知未能提交 " + t.name, failInfo(t, e.getMessage()));
         }
     }
 
@@ -2666,26 +2685,22 @@ public class DownloadEngine {
                 // 2.30.163：摘要校验（照 GitApps 1.8 的 Hash verification failed for this line）。
                 // 只有发布方给了 digest 才校验；没有就跳过（老仓库拿不到，不能因此拒收文件）。
                 // 不通过就删文件、标失败 —— 镜像改包 / 中转注入都在这一步被挡在装安装器之前。
-                if (t.sha256 != null && !t.sha256.isEmpty() && !digestOk(t)) {
+                if (t.sha256 != null && !t.sha256.isEmpty()) {
+                    boolean digestMatches;
                     try {
-                        deleteQuietly(new File(t.path));
-                    } catch (Throwable ignored) {
+                        digestMatches = digestOk(t);
+                    } catch (Exception e) {
+                        failDigestCheck(t,
+                                "无法读取或校验下载文件的 SHA-256，已保留文件且不会安装",
+                                "摘要校验无法执行 " + t.name, false);
+                        return;
                     }
-                    t.done = 0;
-                    t.speed = 0;
-                    t.status = Task.ERROR;
-                    t.error = "下载内容和发布方的 SHA-256 对不上（可能被镜像/中转改过），已删除，换个线路重下";
-                    try {
-                        com.xunliu.downloader.log.Logx.w(com.xunliu.downloader.log.Logx.NET,
-                                com.xunliu.downloader.log.LogEvents.DL_FAIL,
-                                "摘要不符已删除 " + t.name, failInfo(t, t.error));
-                    } catch (Throwable ignored) {
+                    if (!digestMatches) {
+                        failDigestCheck(t,
+                                "下载内容和发布方的 SHA-256 对不上（可能被镜像/中转改过），已删除，换个线路重下",
+                                "摘要不符已删除 " + t.name, true);
+                        return;
                     }
-                    try {
-                        Notify.done(app, t, null);
-                    } catch (Throwable ignored) {
-                    }
-                    return;
                 }
                 String pub = null;
                 try {
@@ -3143,40 +3158,20 @@ public class DownloadEngine {
             }
             throw new IOException("aborted");
         }
-        if (code != 206 && code != 200) {
+        try {
+            DownloadResponseValidator.validate(
+                    code, pos, t.size, c.getHeaderField("Content-Range"));
+        } catch (IOException e) {
             job.conns.remove(c);
             c.disconnect();
-            throw new IOException("HTTP " + code);
-        }
-        if (code == 200 && idx > 0) {
-            job.conns.remove(c);
-            c.disconnect();
-            throw new IOException("服务器不支持分段下载");
-        }
-        // 2.23.6：Range 必须真的被尊重。以前只认 206 状态码就往下写 ——
-        // 镜像把上游整段拉齐再回包、或 tag 被重新上传换了文件时，写进去的字节会错位：
-        // 进度看着在涨、文件却是坏的。这里核对起点与总长，不符直接判这一片失败。
-        if (code == 206) {
-            String cr = c.getHeaderField("Content-Range");
-            long from = contentRangeStart(cr);
-            if (from >= 0 && from != pos) {
-                job.conns.remove(c);
-                c.disconnect();
-                throw new IOException("分片起点不符（要 " + pos + "，服务器给 " + from + "）");
-            }
-            long tot = parseContentRange(cr);
-            if (tot > 0 && t.size > 0 && tot != t.size) {
-                job.conns.remove(c);
-                c.disconnect();
-                throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
-            }
+            throw e;
         }
         // 2.30.163 防护①②（照 GitApps 1.8 的两条原文补的）
         // ① 重定向到明文 http：镜像 302 到 http:// 等于给中间人一把刀（可改包、可注广告），直接换线。
         //    判断的是**跟随重定向之后**的最终地址（c.getURL()），不是我们传进去的那条 https。
         try {
             java.net.URL fu = c.getURL();
-            if (fu != null && !"https".equalsIgnoreCase(fu.getProtocol())) {
+            if (!DownloadTransportPolicy.isSafeFinalUrl(fu, t.needAuth)) {
                 job.conns.remove(c);
                 c.disconnect();
                 throw new IOException("这条线重定向到了明文 http，已拦下");
@@ -3302,6 +3297,13 @@ public class DownloadEngine {
             c.disconnect();
             throw new IOException("HTTP " + code);
         }
+        // 单线程模式刻意不发送 Range；如果代理仍返回 206，只会得到服务端选定的分段，
+        // 下面又会把它从 pos/已写字节处续写，可能把文件错位或重复。安全起见直接换线。
+        if (code == 206) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("单线程模式收到分段响应 206");
+        }
         try {
             String ct = c.getHeaderField("Content-Type");
             t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
@@ -3319,7 +3321,7 @@ public class DownloadEngine {
         // ① 明文 http：同样看跟随重定向后的真实地址
         try {
             java.net.URL fu = c.getURL();
-            if (fu != null && !"https".equalsIgnoreCase(fu.getProtocol())) {
+            if (!DownloadTransportPolicy.isSafeFinalUrl(fu, t.needAuth)) {
                 job.conns.remove(c);
                 c.disconnect();
                 throw new IOException("这条线重定向到了明文 http，已拦下");
@@ -3538,6 +3540,16 @@ public class DownloadEngine {
         if (t != null && t.needAuth && Mirrors.isProxyUrl(url)) {
             throw new IOException("认证请求不走第三方中转：" + hostOf(url));
         }
+        if (t != null && t.needAuth) {
+            try {
+                URL initial = new URL(url);
+                if (!"https".equalsIgnoreCase(initial.getProtocol())) {
+                    throw new IOException("认证请求只允许 HTTPS");
+                }
+            } catch (java.net.MalformedURLException e) {
+                throw new IOException("认证下载地址无效", e);
+            }
+        }
         // 2.30.17：**显式不走系统代理**（GitApps 那套 Dart HttpClient 的默认行为就是这个）。
         // Android 的 HttpURLConnection 默认读 ProxySelector：手机上只要设了 WiFi 代理 / 全局
         // HTTP 代理（Clash 的 HTTP 模式、AdGuard、PAC 之类），我们的每个分片都会被塞进那条
@@ -3653,19 +3665,6 @@ public class DownloadEngine {
             }
         } catch (Throwable e) {
             return null;   // 读不出来就不判（被占用/权限），别把好文件误杀
-        }
-    }
-
-    /** "bytes 123-456/789" 里的起点 123（2.23.6 分片校验用）；解析不出返回 -1。 */
-    private long contentRangeStart(String v) {
-        if (v == null) return -1;
-        int sp = v.indexOf(' ');
-        int dash = v.indexOf('-', sp + 1);
-        if (sp < 0 || dash < 0 || dash <= sp) return -1;
-        try {
-            return Long.parseLong(v.substring(sp + 1, dash).trim());
-        } catch (Exception e) {
-            return -1;
         }
     }
 
@@ -3813,7 +3812,10 @@ public class DownloadEngine {
                         writeNow();
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (RuntimeException e) {
+                saveDirty.set(true);
+                android.util.Log.e("DownloadEngine", "无法排队写入任务存档", e);
+                main.postDelayed(flushSave, 5000);
             }
         }
     };
@@ -3824,71 +3826,31 @@ public class DownloadEngine {
         main.postDelayed(flushSave, 800);
     }
 
-    private void writeNow() {
-        final String json = serialize();
-        synchronized (ioLock) {
-            FileOutputStream out = null;
-            try {
-                File f = new File(app.getFilesDir(), "tasks.json");
-                File tmp = new File(app.getFilesDir(), "tasks.json.tmp");
-                out = new FileOutputStream(tmp);
-                out.write(json.getBytes("UTF-8"));
-                out.flush();
-                out.close();
-                out = null;
-                if (f.exists() && !f.delete()) {
-                    // 忽略：下一次写入会覆盖
-                }
-                tmp.renameTo(f);
-            } catch (Exception ignored) {
-            } finally {
-                if (out != null) {
-                    try {
-                        out.close();
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        }
+    /** 终态（失败/校验错误）使用同步落盘，避免进程在 800ms 防抖前退出后任务恢复成暂停。 */
+    private void saveNow() {
+        saveDirty.set(false);
+        main.removeCallbacks(flushSave);
+        writeNow();
     }
 
-    private String serialize() {
-        JSONArray arr = new JSONArray();
-        for (Task t : tasks) {
+    private void writeNow() {
+        synchronized (ioLock) {
             try {
-                arr.put(t.toJson());
-            } catch (Exception ignored) {
+                taskStore.write(tasks);
+            } catch (IOException e) {
+                android.util.Log.e("DownloadEngine", "任务状态存档失败", e);
+                saveDirty.set(true);
+                main.removeCallbacks(flushSave);
+                main.postDelayed(flushSave, 5000);
             }
         }
-        return arr.toString();
     }
 
     private void load() {
-        File f = new File(app.getFilesDir(), "tasks.json");
-        if (!f.exists()) return;
         try {
-            String s = readFile(f);
-            JSONArray arr = new JSONArray(s);
-            for (int i = 0; i < arr.length(); i++) {
-                Task t = Task.fromJson(arr.getJSONObject(i));
-                if (t == null || t.path == null || t.path.isEmpty()) continue;
-                if (t.status == Task.RUNNING || t.status == Task.QUEUED) t.status = Task.PAUSED;
-                tasks.add(t);
-            }
-        } catch (Exception ignored) {
+            tasks.addAll(taskStore.read());
+        } catch (Exception e) {
+            android.util.Log.e("DownloadEngine", "任务状态存档加载失败", e);
         }
-    }
-
-    private String readFile(File f) throws IOException {
-        FileInputStream in = new FileInputStream(f);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int r;
-        try {
-            while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
-        } finally {
-            in.close();
-        }
-        return new String(bos.toByteArray(), "UTF-8");
     }
 }

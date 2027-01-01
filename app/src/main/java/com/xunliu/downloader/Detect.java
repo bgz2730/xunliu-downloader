@@ -59,23 +59,25 @@ public final class Detect {
     }
 
     private static List<App> cache;
-    private static long cacheAt;
+    private static volatile long cacheAt;
     private static final long TTL = 45 * 1000L;
 
     private Detect() {
     }
 
-    public static boolean cached() {
+    public static synchronized boolean cached() {
         return cache != null && System.currentTimeMillis() - cacheAt < TTL;
     }
 
-    public static void invalidate() {
+    public static synchronized void invalidate() {
         cache = null;
         cacheAt = 0;
+        verMapAt = 0;
+        OF_CACHE.evictAll();
     }
 
     /** 本机第三方应用清单（带名字和版本），缓存 45 秒，避免每次刷新都全量读。 */
-    public static List<App> apps(Context c) {
+    public static synchronized List<App> apps(Context c) {
         if (cache != null && System.currentTimeMillis() - cacheAt < TTL) return cache;
         List<App> out = new ArrayList<>();
         try {
@@ -186,7 +188,7 @@ public final class Detect {
      * 谁调用：日志埋点（state.install），想记下「本机到底是什么版本代码」时。
      * 线程：任意线程；**只读缓存**，缓存没建好就返回 0，绝不在主线程发起 getInstalledPackages。
      */
-    public static int versionCode(android.content.Context c, String pkg) {
+    public static synchronized int versionCode(android.content.Context c, String pkg) {
         if (TextUtils.isEmpty(pkg)) return 0;
         try {
             java.util.HashMap<String, Integer> m = VCMAP;
@@ -211,8 +213,7 @@ public final class Detect {
             c.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
                 @Override
                 public void onReceive(Context ctx, android.content.Intent intent) {
-                    verMapAt = 0;
-                    cacheAt = 0;      // 应用清单缓存一起失效，列表下次读就是新的
+                    invalidate();
                 }
             }, f, Build.VERSION.SDK_INT >= 33
                     ? Context.RECEIVER_NOT_EXPORTED : 0);   // 2.30.419：14+ 不写这个标志会抛 SecurityException
@@ -222,7 +223,7 @@ public final class Detect {
     }
 
     /** 已知包名（学过 / 绑定过）就直接查，最准。走批量缓存，不再逐包 IPC。 */
-    public static Result known(Context c, String pkg) {
+    public static synchronized Result known(Context c, String pkg) {
         Result r = new Result();
         if (TextUtils.isEmpty(pkg)) return r;
         r.pkg = pkg;

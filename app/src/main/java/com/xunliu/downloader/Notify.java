@@ -227,6 +227,34 @@ public final class Notify {
     }
 
     /** 单个任务完成：撤掉进度条（没别的任务时），弹一条「已完成」通知。 */
+    public static void fail(final Context c, final Task t) {
+        if (t == null || !allowed(c)) return;
+        final Context app = c.getApplicationContext();
+        bg().post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ensureChannels(app);
+                    Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                            ? new Notification.Builder(app, CH_DONE) : new Notification.Builder(app);
+                    b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                            .setContentTitle("下载失败 · " + t.name)
+                            .setContentText(t.error == null || t.error.isEmpty()
+                                    ? "文件校验未通过，已删除" : t.error)
+                            .setStyle(new Notification.BigTextStyle().bigText(
+                                    t.name + "\n" + t.error))
+                            .setAutoCancel(true)
+                            .setContentIntent(openApp(app));
+                    NotificationManager m = nm(app);
+                    if (m != null) {
+                        m.notify((int) (System.currentTimeMillis() % 100000) + 6000, b.build());
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
     public static void done(final Context c, final Task t, final String publicPath) {
         if (Prefs.vibrateDone(c)) {
             try {

@@ -374,11 +374,11 @@ public final class MediaClient {
 
     private static String kgPlayInfo(String hash) {
         if (hash == null || hash.isEmpty()) return null;
-        String u = "http://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + enc(hash);
+        String u = "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + enc(hash);
         String ck = Kugou.cookieHeader();
         for (int i = 0; i < (ck == null ? 1 : 2); i++) {
             try {
-                JSONObject o = new JSONObject(http(u, "http://m.kugou.com/", i == 0 ? ck : null));
+                JSONObject o = new JSONObject(http(u, "https://m.kugou.com/", i == 0 ? ck : null));
                 String got = o.optString("url", "");
                 if (ok(got)) return got;
             } catch (Throwable ignored) {
@@ -392,9 +392,9 @@ public final class MediaClient {
         if (hash == null || hash.isEmpty()) return null;
         try {
             String h = hash.toLowerCase();
-            String u = "http://trackercdn.kugou.com/i/v2/?key=" + md5(h + "kgcloudv2")
+            String u = "https://trackercdn.kugou.com/i/v2/?key=" + md5(h + "kgcloudv2")
                     + "&hash=" + enc(h) + "&br=hq&appid=1005&pid=2&cmd=25&behavior=play";
-            JSONObject o = new JSONObject(http(u, "http://m.kugou.com/", null));
+            JSONObject o = new JSONObject(http(u, "https://m.kugou.com/", null));
             if (o.optInt("status", 0) != 1) return null;
             String one = o.optString("url", "");
             if (ok(one)) return one;
@@ -460,7 +460,7 @@ public final class MediaClient {
                 q.append(enc(k)).append('=').append(enc(p.get(k)));
             }
             String u = "https://gateway.kugou.com/v5/url?" + q;
-            String body = http(u, "http://m.kugou.com/", Kugou.cookieHeader(), 3500, 3500);
+            String body = http(u, "https://m.kugou.com/", Kugou.cookieHeader(), 3500, 3500);
             JSONObject o = new JSONObject(body);
             String one = o.optString("url", "");
             if (ok(one)) return one;
@@ -692,10 +692,10 @@ public final class MediaClient {
         String who = singer.replaceAll("\\s+", "");
         for (String kw : kws) {
             try {
-                String u = "http://search.kuwo.cn/r.s?client=kt&all=" + enc(kw)
+                String u = "https://search.kuwo.cn/r.s?client=kt&all=" + enc(kw)
                         + "&pn=0&rn=30&uid=0&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1"
                         + "&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1";
-                String body = kuwoFix(http(u, "http://www.kuwo.cn/", null));
+                String body = kuwoFix(http(u, "https://www.kuwo.cn/", null));
                 JSONObject o = new JSONObject(body);
                 JSONArray arr = o.optJSONArray("abslist");
                 if (arr == null) continue;
@@ -739,8 +739,8 @@ public final class MediaClient {
     /** 酷我 rid（{@code MUSIC_123}）→ mp3 直链。 */
     private static String kuwoUrl(String rid) {
         try {
-            String u = "http://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=" + enc(rid);
-            String t = http(u, "http://www.kuwo.cn/", null).trim();
+            String u = "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=" + enc(rid);
+            String t = http(u, "https://www.kuwo.cn/", null).trim();
             if (ok(t)) return t;
         } catch (Throwable ignored) {
         }
@@ -751,10 +751,10 @@ public final class MediaClient {
     private static List<Item> kuwoSearch(String kw) {
         List<Item> out = new ArrayList<>();
         try {
-            String u = "http://search.kuwo.cn/r.s?client=kt&all=" + enc(kw)
+            String u = "https://search.kuwo.cn/r.s?client=kt&all=" + enc(kw)
                     + "&pn=0&rn=30&uid=0&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1"
                     + "&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1";
-            String body = kuwoFix(http(u, "http://www.kuwo.cn/", null));
+            String body = kuwoFix(http(u, "https://www.kuwo.cn/", null));
             JSONObject o = new JSONObject(body);
             JSONArray arr = o.optJSONArray("abslist");
             if (arr == null) return out;
@@ -804,9 +804,9 @@ public final class MediaClient {
         try {
             String kw = cleanName(title);
             if (kw.isEmpty()) return out;
-            String u = "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="
+            String u = "https://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="
                     + enc(kw) + "&page=1&pagesize=30&showtype=1";
-            JSONObject o = new JSONObject(http(u, "http://m.kugou.com/", null));
+            JSONObject o = new JSONObject(http(u, "https://m.kugou.com/", null));
             JSONObject data = o.optJSONObject("data");
             JSONArray arr = data == null ? null : data.optJSONArray("info");
             if (arr == null) return out;

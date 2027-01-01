@@ -2,7 +2,7 @@
 
 一个把 GitHub / Gitee 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。仓库名仍是 `xunliu-downloader`，包名仍是 `com.xunliu.downloader.xl`，只是对外名称统一成 Git.App。
 
-> 当前版本 **2.30.419（versionCode 619）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+> 当前版本 **2.30.419（versionCode 619）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 34。
 
 ---
 
@@ -35,15 +35,31 @@
 ## 构建
 
 ```bash
-# 需要 JDK 17 + Android SDK（platform 33 / build-tools 33.0.2）
+# 需要 JDK 17 + Android SDK（platform 34 / build-tools 34.0.0）
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 
 ./gradlew assembleRelease          # 产物：app/build/outputs/apk/release/app-release.apk
 ./gradlew compileReleaseJavaWithJavac   # 只编 Java，改逻辑时最快
+./gradlew testDebugUnitTest        # 使用 Robolectric 在 API 34 环境运行下载、存档与脱敏回归测试
 ```
 
-依赖只有 `androidx.appcompat` 与 `androidx.recyclerview`，AGP 7.4.2 / Gradle 7.6，**不引入任何重型框架**（无 Compose、无 Lottie、无 ConstraintLayout）。
+运行依赖为 `androidx.appcompat` 与 `androidx.recyclerview`，测试依赖为 JUnit 4 与 Robolectric；AGP 7.4.2 / Gradle 7.6，**不引入任何重型运行时框架**（无 Compose、无 Lottie、无 ConstraintLayout）。
+
+## Android 兼容性回归矩阵
+
+当前 `minSdk 24`、`targetSdk 34`。每次升级 targetSdk 或调整权限、安装、通知、后台任务时，至少在对应系统版本执行以下手工回归：
+
+| 系统版本 | 必测场景 |
+| --- | --- |
+| Android 7.0–7.1（API 24–25） | 安装启动；下载暂停/恢复；系统安装器打开 APK；通知点击回到任务页 |
+| Android 8–9（API 26–28） | 首次通知渠道创建；逐应用「安装未知应用」授权；授权前后安装流程 |
+| Android 10–11（API 29–30） | MediaStore 保存下载副本；应用可见性下的已安装应用识别；重启后恢复任务 |
+| Android 12–12L（API 31–32） | 粗略定位授权/拒绝后的 IP 天气回退；不可变通知 PendingIntent；悬浮窗授权拒绝后的页内回退 |
+| Android 13（API 33） | 通知权限允许/拒绝；音频权限允许/拒绝；APK 安装和下载完成通知 |
+| Android 14 及以上（API 34+） | `dataSync` 前台服务启动/停止；下载与授权悬浮服务；进程重建、后台限制和通知行为 |
+
+所有版本都补测：拒绝权限后核心下载仍可用、网络中断后续传、强制结束后任务恢复、文件摘要失败不安装、更新安装成功后版本识别刷新。记录设备型号、API 级别、权限选择和结果，避免只在模拟器默认授权状态下验收。
 
 ---
 
@@ -94,7 +110,7 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ## 签名说明
 
-`keystore/xunliu.jks`（alias `xunliu`，口令见 `app/build.gradle` 的环境变量回落值）是**共存版公开测试签名**，随源码一起分发，方便任何人自行编译出可直接覆盖升级的包。介意的话，构建时用环境变量换成你自己的：
+Release 签名只接受下面四个环境变量；未完整提供时不会注入签名配置：
 
 ```bash
 XUNLIU_KEYSTORE=/abs/path/your.jks \

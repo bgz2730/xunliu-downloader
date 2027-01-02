@@ -18,6 +18,9 @@ final class LineIcon extends View {
     static final int LOGOUT = 4;
     static final int BOOK_PLUS = 5;
     static final int LOCK = 6;
+    static final int TRASH = 7;
+    static final int FOLDER = 8;
+    static final int FILE = 9;
 
     private final int kind;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -156,6 +159,57 @@ final class LineIcon extends View {
             path.reset();
             path.moveTo(9f, 9f);
             path.lineTo(15f, 9f);
+            cv.drawPath(path, p);
+        } else if (kind == TRASH) {
+            // M3 6h18 / M8 6V4h8v2 / M19 6l-1 14H6L5 6
+            path.moveTo(3f, 6f);
+            path.lineTo(21f, 6f);
+            cv.drawPath(path, p);
+            path.reset();
+            path.moveTo(8f, 6f);
+            path.lineTo(8f, 4f);
+            path.lineTo(16f, 4f);
+            path.lineTo(16f, 6f);
+            cv.drawPath(path, p);
+            path.reset();
+            path.moveTo(19f, 6f);
+            path.lineTo(18f, 20f);
+            path.lineTo(6f, 20f);
+            path.lineTo(5f, 6f);
+            cv.drawPath(path, p);
+        } else if (kind == FOLDER) {
+            // 实心文件夹：M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z
+            p.setStyle(Paint.Style.FILL);
+            path.moveTo(10f, 4f);
+            path.lineTo(4f, 4f);
+            path.quadTo(2f, 4f, 2f, 6f);
+            path.lineTo(2f, 18f);
+            path.quadTo(2f, 20f, 4f, 20f);
+            path.lineTo(20f, 20f);
+            path.quadTo(22f, 20f, 22f, 18f);
+            path.lineTo(22f, 8f);
+            path.quadTo(22f, 6f, 20f, 6f);
+            path.lineTo(12f, 6f);
+            path.lineTo(10f, 4f);
+            path.close();
+            cv.drawPath(path, p);
+            p.setStyle(Paint.Style.STROKE);
+        } else if (kind == FILE) {
+            // M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z + polyline 14 2 14 8 20 8
+            path.moveTo(14f, 2f);
+            path.lineTo(6f, 2f);
+            path.quadTo(4f, 2f, 4f, 4f);
+            path.lineTo(4f, 20f);
+            path.quadTo(4f, 22f, 6f, 22f);
+            path.lineTo(18f, 22f);
+            path.quadTo(20f, 22f, 20f, 20f);
+            path.lineTo(20f, 8f);
+            path.close();
+            cv.drawPath(path, p);
+            path.reset();
+            path.moveTo(14f, 2f);
+            path.lineTo(14f, 8f);
+            path.lineTo(20f, 8f);
             cv.drawPath(path, p);
         } else if (kind == LOCK) {
             // rect x4 y11 w16 h10 rx2

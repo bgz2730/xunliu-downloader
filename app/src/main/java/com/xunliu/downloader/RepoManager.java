@@ -838,46 +838,230 @@ final class RepoManager {
 
     private static String openedFor = null;
 
+    /**
+     * 仓库文件管理（2.30.441 照「文件管理弹窗设计预览」稿重做，并和切换账号/新建仓库一样改成居中弹窗）：
+     * 居中 324dp 白卡 24dp 圆角（padding 12/15/15）、顶部 36×4 #DBE3EF 把手；
+     * 仓库胶囊（#EEF4FF 底 #D4E4FF 边 #1D4ED8 字 11sp 粗体 + 13dp 文件夹实心图标）+ 26dp 圆形 ✕；
+     * 标题「文件管理」16sp 粗体 + 副行「点文件名可以看内容，长按删掉」；
+     * 工具条：「＋ 新建文件」32dp 蓝渐变圆角 10（白字 12sp 粗体）/「删仓库」32dp #FFF1F2 底 #FECDD3 边
+     * #E11D48 字 + 垃圾桶图标；文件框 #F8FAFC 底 #E7EEF8 边 15dp 圆角，最高 218dp 可滚；
+     * 每行：26dp 圆角 8 图标块（目录 #FEF3C7/#D97706 实心文件夹、文件 #E8F1FF/#2563EB 描边文档）、
+     * 12.5sp 半粗文件名、右侧 10.5sp 大小 或「目录」#FEF3C7 胶囊，行间 1dp #EDF2F9 分隔线。
+     * 逻辑不变：点目录进入 / 文件看内容，长按删除，删仓库先走 deleteWithScopeCheck。
+     */
     static void openRepo(final Activity a, final Repo repo) {
         // 连点两下会叠出两个面板、两套网络请求，看起来就是「卡住点不动」
         if (repo != null && repo.fullName != null && repo.fullName.equals(openedFor)) return;
         openedFor = repo == null ? null : repo.fullName;
-        final Dialog d = new SheetDialog(a);
+        final boolean dark = Ui.isDark(a);
+        final SheetDialog d = new SheetDialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        final LinearLayout wrap = new LinearLayout(a);
+        d.locked = true;
+        d.setCanceledOnTouchOutside(true);
+
+        LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, SheetKit.R));
-        int p = Ui.dp(a, 18);
-        wrap.setPadding(p, Ui.dp(a, 14), p, p);
+        wrap.setPadding(Ui.dp(a, 15), Ui.dp(a, 12), Ui.dp(a, 15), Ui.dp(a, 15));
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cbg.setCornerRadius(Ui.dp(a, 24));
+        cbg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
+        cbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        wrap.setBackground(cbg);
+        wrap.setClipToOutline(true);
+        Ui.elev(wrap, 10);
 
-        wrap.addView(head(a, repo.fullName, "文件管理 · 点文件名可以看内容，长按删掉"));
+        // 顶部拖条 36×4 #DBE3EF
+        View handle = new View(a);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        hb.setCornerRadius(Ui.dp(a, 99));
+        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        handle.setBackground(hb);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = Ui.dp(a, 10);
+        wrap.addView(handle, hlp);
 
-        final LinearLayout toolbar = rowLine(a);
-        wrap.addView(toolbar);
+        // 仓库胶囊 + ✕
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.bottomMargin = Ui.dp(a, 8);
+        wrap.addView(bar, blp);
+
+        LinearLayout pill = new LinearLayout(a);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable pbg = new android.graphics.drawable.GradientDrawable();
+        pbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        pbg.setCornerRadius(Ui.dp(a, 999));
+        pbg.setColor(dark ? 0xFF1E3252 : 0xFFEEF4FF);
+        pbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF2C4363 : 0xFFD4E4FF);
+        pill.setBackground(pbg);
+        pill.setPadding(Ui.dp(a, 9), Ui.dp(a, 4), Ui.dp(a, 9), Ui.dp(a, 4));
+
+        android.widget.FrameLayout fBox = new android.widget.FrameLayout(a);
+        LineIcon folderIcon = new LineIcon(a, LineIcon.FOLDER, dark ? 0xFF93C5FD : 0xFF1D4ED8);
+        fBox.addView(folderIcon, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 13), Ui.dp(a, 13)));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(a, 13), Ui.dp(a, 13));
+        flp.rightMargin = Ui.dp(a, 6);
+        pill.addView(fBox, flp);
+
+        TextView repoName = new TextView(a);
+        repoName.setText(repo.fullName == null ? "" : repo.fullName);
+        repoName.setTextSize(11f);
+        repoName.setIncludeFontPadding(false);
+        repoName.getPaint().setFakeBoldText(true);
+        repoName.setSingleLine(true);
+        repoName.setEllipsize(TextUtils.TruncateAt.END);
+        repoName.setMaxWidth(Ui.dp(a, 210));
+        repoName.setTextColor(dark ? 0xFF93C5FD : 0xFF1D4ED8);
+        pill.addView(repoName, new LinearLayout.LayoutParams(-2, -2));
+
+        // 用外层容器让胶囊只占自身宽度、右边留白推开 ✕
+        android.widget.FrameLayout pillWrap = new android.widget.FrameLayout(a);
+        pillWrap.addView(pill);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        pLp.rightMargin = Ui.dp(a, 8);
+        bar.addView(pillWrap, pLp);
+
+        TextView x = new TextView(a);
+        x.setText("✕");
+        x.setTextSize(12f);
+        x.setGravity(Gravity.CENTER);
+        x.setIncludeFontPadding(false);
+        x.getPaint().setFakeBoldText(true);
+        x.setTextColor(dark ? 0xFFA8B3C4 : 0xFF64748B);
+        android.graphics.drawable.GradientDrawable xb = new android.graphics.drawable.GradientDrawable();
+        xb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        xb.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        x.setBackground(xb);
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        bar.addView(x, new LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26)));
+
+        // 标题 + 副行
+        TextView title = new TextView(a);
+        title.setText("文件管理");
+        title.setTextSize(16f);
+        title.setIncludeFontPadding(false);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        wrap.addView(title);
+
+        TextView sub = new TextView(a);
+        sub.setText("点文件名可以看内容，长按删掉");
+        sub.setTextSize(11f);
+        sub.setIncludeFontPadding(false);
+        sub.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = Ui.dp(a, 3);
+        slp.bottomMargin = Ui.dp(a, 10);
+        wrap.addView(sub, slp);
+
+        // 工具条：＋ 新建文件 / 删仓库
+        LinearLayout toolbar = new LinearLayout(a);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.bottomMargin = Ui.dp(a, 10);
+        wrap.addView(toolbar, tlp);
+
+        TextView newBtn = new TextView(a);
+        newBtn.setText("＋ 新建文件");
+        newBtn.setTextSize(12f);
+        newBtn.setIncludeFontPadding(false);
+        newBtn.setGravity(Gravity.CENTER);
+        newBtn.getPaint().setFakeBoldText(true);
+        newBtn.setTextColor(0xFFFFFFFF);
+        android.graphics.drawable.GradientDrawable nbg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFF3B82F6, 0xFF2563EB});
+        nbg.setCornerRadius(Ui.dp(a, 10));
+        newBtn.setBackground(nbg);
+        newBtn.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+        Ui.elev(newBtn, 3);
+        Anim.press(newBtn, 0.97f);
+        toolbar.addView(newBtn, new LinearLayout.LayoutParams(-2, Ui.dp(a, 32)));
+
+        View sp = new View(a);
+        toolbar.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        LinearLayout delBtn = new LinearLayout(a);
+        delBtn.setOrientation(LinearLayout.HORIZONTAL);
+        delBtn.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable dbg = new android.graphics.drawable.GradientDrawable();
+        dbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        dbg.setCornerRadius(Ui.dp(a, 10));
+        dbg.setColor(dark ? 0xFF2A1D22 : 0xFFFFF1F2);
+        dbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x33FB7185 : 0xFFFECDD3);
+        delBtn.setBackground(dbg);
+        delBtn.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 10), 0);
+        Anim.press(delBtn, 0.97f);
+        android.widget.FrameLayout dIconBox = new android.widget.FrameLayout(a);
+        LineIcon trash = new LineIcon(a, LineIcon.TRASH, dark ? 0xFFFB7185 : 0xFFE11D48);
+        dIconBox.addView(trash, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 13), Ui.dp(a, 13)));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 13), Ui.dp(a, 13));
+        dlp.rightMargin = Ui.dp(a, 4);
+        delBtn.addView(dIconBox, dlp);
+        TextView delT = new TextView(a);
+        delT.setText("删仓库");
+        delT.setTextSize(11.5f);
+        delT.setIncludeFontPadding(false);
+        delT.getPaint().setFakeBoldText(true);
+        delT.setTextColor(dark ? 0xFFFB7185 : 0xFFE11D48);
+        delBtn.addView(delT);
+        toolbar.addView(delBtn, new LinearLayout.LayoutParams(-2, Ui.dp(a, 32)));
+
+        // 文件列表容器：#F8FAFC / #E7EEF8 15dp 圆角，最高 218dp
+        final ScrollView sc = new ScrollView(a);
+        android.graphics.drawable.GradientDrawable lbg = new android.graphics.drawable.GradientDrawable();
+        lbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        lbg.setCornerRadius(Ui.dp(a, 15));
+        lbg.setColor(dark ? 0xFF1B2027 : 0xFFF8FAFC);
+        lbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF262E39 : 0xFFE7EEF8);
+        sc.setBackground(lbg);
+        sc.setClipToOutline(true);
+        sc.setVerticalScrollBarEnabled(true);
+        final int maxH = Ui.dp(a, 218);
+        wrap.addView(sc, new LinearLayout.LayoutParams(-1, Ui.dp(a, 160)));
 
         final LinearLayout listBox = new LinearLayout(a);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sc = new ScrollView(a);
-        sc.addView(listBox);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 320));
-        slp.topMargin = Ui.dp(a, 8);
-        wrap.addView(sc, slp);
+        sc.addView(listBox, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        // 内容多高就多高、最多 218dp
+        listBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                int want = Math.max(Ui.dp(a, 64), Math.min(b - t, maxH));
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sc.getLayoutParams();
+                if (lp.height != want) {
+                    lp.height = want;
+                    sc.setLayoutParams(lp);
+                }
+            }
+        });
 
-        toolbar.addView(btn(a, "＋ 新建文件", true, new View.OnClickListener() {
+        newBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 newFile(a, repo, "", new Runnable() {
                     @Override
                     public void run() {
-                        load(a, repo, "", listBox, wrap);
+                        load(a, repo, "", listBox, wrap, sc);
                     }
                 });
             }
-        }));
-        View gap = new View(a);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
-        toolbar.addView(gap);
-        toolbar.addView(btn(a, "删仓库", false, new View.OnClickListener() {
+        });
+        delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 // 先自检 delete_repo：缺权限会明确告诉他去勾哪个 scope，而不是回一句 403
@@ -888,13 +1072,29 @@ final class RepoManager {
                     }
                 });
             }
-        }));
+        });
+
+        // 入场轻弹：0.94 → 1，160ms
+        wrap.setAlpha(0f);
+        wrap.setScaleX(0.94f);
+        wrap.setScaleY(0.94f);
+        wrap.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
 
         d.setContentView(wrap);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
-                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 30)), -2);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(a, 324),
+                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
         }
         // 关掉就解锁：不然 openedFor 一直记着这个仓库，返回后再点会被当成「重复打开」直接吞掉
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
@@ -907,40 +1107,44 @@ final class RepoManager {
             }
         });
         Ui.showSafe(d);
-        load(a, repo, "", listBox, wrap);
+        load(a, repo, "", listBox, wrap, sc);
     }
 
     private static void load(final Activity a, final Repo repo, final String path,
-                             final LinearLayout listBox, final LinearLayout wrap) {
+                             final LinearLayout listBox, final LinearLayout wrap, final ScrollView sc) {
         listBox.removeAllViews();
-        listBox.addView(hint(a, "正在读 /" + path + " …"));
+        listBox.addView(hintRow(a, "正在读 /" + path + " …"));
         GithubApi.listContents(a, repo.fullName, path, new GithubApi.Callback<List<GithubApi.GhFile>>() {
             @Override
             public void onResult(List<GithubApi.GhFile> files, String error) {
                 listBox.removeAllViews();
                 if (error != null) {
-                    listBox.addView(hint(a, "读不到文件：" + error));
+                    listBox.addView(hintRow(a, "读不到文件：" + error));
                     return;
                 }
                 if (!TextUtils.isEmpty(path)) {
-                    listBox.addView(fileRow(a, "‹ 返回上级", null, new View.OnClickListener() {
+                    listBox.addView(fileRow(a, true, "‹ 返回上级", null, new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             String up = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
-                            load(a, repo, up, listBox, wrap);
+                            load(a, repo, up, listBox, wrap, sc);
                         }
                     }, null));
                 }
                 if (files == null || files.isEmpty()) {
-                    listBox.addView(hint(a, "这个目录还是空的，点「新建文件」写一个吧"));
+                    if (!TextUtils.isEmpty(path)) listBox.addView(dividerRow(a));
+                    listBox.addView(hintRow(a, "这个目录还是空的，点「新建文件」写一个吧"));
                     return;
                 }
+                boolean first = TextUtils.isEmpty(path);
                 for (final GithubApi.GhFile f : files) {
+                    if (!first) listBox.addView(dividerRow(a));
+                    first = false;
                     View.OnClickListener click = new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             if (f.dir) {
-                                load(a, repo, f.path, listBox, wrap);
+                                load(a, repo, f.path, listBox, wrap, sc);
                             } else {
                                 viewFile(a, repo, f);
                             }
@@ -959,7 +1163,7 @@ final class RepoManager {
                                                         public void onResult(String ok, String error) {
                                                             Tip.show(a, error == null ? "已删除" : "删除失败：" + error,
                                                                     error != null);
-                                                            load(a, repo, path, listBox, wrap);
+                                                            load(a, repo, path, listBox, wrap, sc);
                                                         }
                                                     });
                                         }
@@ -967,37 +1171,98 @@ final class RepoManager {
                             return true;
                         }
                     };
-                    listBox.addView(fileRow(a, (f.dir ? "📁 " : "📄 ") + f.name,
-                            f.dir ? "目录" : Fmt.size(f.size), click, hold));
+                    listBox.addView(fileRow(a, f.dir, f.name, f.dir ? null : Fmt.size(f.size), click, hold));
                 }
             }
         });
     }
 
-    private static View fileRow(Activity a, String name, String meta,
+    /** 行间 1dp 分隔线（#EDF2F9）。 */
+    private static View dividerRow(Activity a) {
+        View v = new View(a);
+        v.setBackgroundColor(Ui.isDark(a) ? 0xFF262E39 : 0xFFEDF2F9);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(a, 1))));
+        return v;
+    }
+
+    /** 列表里的提示行（读取中 / 空目录 / 出错）：居中灰字，左右 11dp。 */
+    private static View hintRow(Activity a, String text) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(11.5f);
+        t.setTextColor(Ui.isDark(a) ? 0xFF8C99AA : 0xFF94A3B8);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16));
+        return t;
+    }
+
+    /**
+     * 一行文件/目录：26dp 图标块（目录 #FEF3C7/#D97706 实心文件夹；文件 #E8F1FF/#2563EB 描边文档）
+     * + 12.5sp 半粗文件名 + 右侧 10.5sp 大小 或「目录」胶囊（#FEF3C7 底 #B45309 字）。
+     */
+    private static View fileRow(Activity a, boolean dir, String name, String meta,
                                 View.OnClickListener click, View.OnLongClickListener hold) {
+        final boolean dark = Ui.isDark(a);
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackground(Ui.subtle(a, Ui.R_BTN));
-        r.setPadding(Ui.dp(a, 11), Ui.dp(a, 9), Ui.dp(a, 11), Ui.dp(a, 9));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(a, 6);
-        r.setLayoutParams(lp);
+        r.setPadding(Ui.dp(a, 11), Ui.dp(a, 8), Ui.dp(a, 11), Ui.dp(a, 8));
+        Anim.press(r, 0.99f);
+
+        android.widget.FrameLayout ic = new android.widget.FrameLayout(a);
+        android.graphics.drawable.GradientDrawable ibg = new android.graphics.drawable.GradientDrawable();
+        ibg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        ibg.setCornerRadius(Ui.dp(a, 8));
+        ibg.setColor(dark
+                ? (dir ? 0xFF3A2E18 : 0xFF1E3252)
+                : (dir ? 0xFFFEF3C7 : 0xFFE8F1FF));
+        ic.setBackground(ibg);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26));
+        ilp.rightMargin = Ui.dp(a, 9);
+        r.addView(ic, ilp);
+
+        LineIcon gi = new LineIcon(a, dir ? LineIcon.FOLDER : LineIcon.FILE,
+                dark ? (dir ? 0xFFFBBF24 : 0xFF93C5FD) : (dir ? 0xFFD97706 : 0xFF2563EB));
+        android.widget.FrameLayout.LayoutParams glp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14));
+        glp.gravity = Gravity.CENTER;
+        ic.addView(gi, glp);
+
         TextView n = new TextView(a);
         n.setText(name);
-        n.setTextSize(12f);
-        n.setTextColor(Ui.textPrimary(a));
+        n.setTextSize(12.5f);
+        n.setIncludeFontPadding(false);
+        n.getPaint().setFakeBoldText(true);
+        n.setTextColor(dark ? 0xFFE5E7EB : 0xFF1E293B);
         n.setSingleLine(true);
         n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        n.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(n);
-        if (meta != null) {
+        r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (dir) {
+            TextView tag = new TextView(a);
+            tag.setText("目录");
+            tag.setTextSize(10f);
+            tag.setIncludeFontPadding(false);
+            tag.getPaint().setFakeBoldText(true);
+            tag.setTextColor(dark ? 0xFFFBBF24 : 0xFFB45309);
+            android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable();
+            tb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            tb.setCornerRadius(Ui.dp(a, 999));
+            tb.setColor(dark ? 0xFF3A2E18 : 0xFFFEF3C7);
+            tag.setBackground(tb);
+            tag.setPadding(Ui.dp(a, 6), Ui.dp(a, 1), Ui.dp(a, 6), Ui.dp(a, 1));
+            LinearLayout.LayoutParams tg = new LinearLayout.LayoutParams(-2, -2);
+            tg.leftMargin = Ui.dp(a, 8);
+            r.addView(tag, tg);
+        } else if (meta != null) {
             TextView m = new TextView(a);
             m.setText(meta);
-            m.setTextSize(9f);
-            m.setTextColor(Ui.textHint(a));
-            r.addView(m);
+            m.setTextSize(10.5f);
+            m.setIncludeFontPadding(false);
+            m.setTextColor(dark ? 0xFF7C8899 : 0xFF94A3B8);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+            mlp.leftMargin = Ui.dp(a, 8);
+            r.addView(m, mlp);
         }
         if (click != null) r.setOnClickListener(click);
         if (hold != null) r.setOnLongClickListener(hold);

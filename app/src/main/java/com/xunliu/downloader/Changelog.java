@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.421（本版）\n\n"
+                "v2.30.423（本版）\n\n"
+                        + "修 2.30.422 无限更新提示 —\n"
+                        + "① AppConfig.VERSION_NAME / VERSION_CODE 没跟着 build.gradle 一起升，装上去还是自报 2.30.421（vc621），官方通道看到最新 v2.30.422（vc622）比它新，于是一直弹更新；现在两边对齐 2.30.423（vc623）；\n"
+                        + "② 在线人数心跳（Presence.java 前台 60s 一拍 + 关于页「当前在线」行）照旧。\n\n"
+                        +                 "v2.30.421\n\n"
                         + "软件内点「下载」闪退 · 点击链路兜底 —\n"
                         + "① 下载方式面板（DownloadChoice.ask）整段包 try/catch：它挂在「下载」按钮 onClick 上，SheetDialog 建窗 / 壳布局 / 窗口参数任何一步抛异常以前直接闪退；现在记 dl.choice.guard，并且面板弹不出来就跳过选择直接按「软件内下载」继续；\n"
                         + "② 面板里三个选项的点击回调：d.dismiss 走 dismissQuiet（快速连点 / 页面被收时 dismiss 会抛 IllegalArgumentException），「软件内下载」的 pick.inApp() 单独兜住记 dl.choice.inapp；\n"

@@ -37,6 +37,7 @@ public class DockView extends View {
         if (want == style) return;
         style = want;
         shReady = false;
+        requestLayout();
         invalidate();
     }
 
@@ -320,29 +321,31 @@ public class DockView extends View {
         } else {
             final int[] cols;
             if (soft) {
-                cols = dark ? new int[]{0xEB20252D, 0xDF191D24}
-                        : new int[]{0xF5FFFFFF, 0xE8F7FAFF, 0xDEFFFFFF};
+                // 柔光毛玻璃：近乎不透明的白磨砂壳
+                cols = dark ? new int[]{0xF220252D, 0xE6191D24}
+                        : new int[]{0xFAFFFFFF, 0xF2F7FAFF, 0xE8FFFFFF};
             } else if (style == 2) {
-                cols = dark ? new int[]{0x9920252D, 0x66171C24}
-                        : new int[]{0xA6FFFFFF, 0x66F2F7FF};
+                // 液态玻璃气泡：半透白带主题色折射
+                cols = dark ? new int[]{0xAD20252D, 0x75171C24}
+                        : new int[]{0xB8FFFFFF, 0x7DF2F7FF};
             } else if (ultra) {
-                cols = dark ? new int[]{0x661F242C, 0x45161A21}
-                        : new int[]{0x5CFFFFFF, 0x26FFFFFF};
+                // 透明液态玻璃：低不透明度，能明显透出底页
+                cols = dark ? new int[]{0x4D20252D, 0x24161A21}
+                        : new int[]{0x45FFFFFF, 0x14FFFFFF};
             } else {
-                cols = dark ? new int[]{0x7320252D, 0x4D171C24}
-                        : new int[]{0x70FFFFFF, 0x33F6FAFF};
+                // 六项液态玻璃：中等透明 + 主题色
+                cols = dark ? new int[]{0x8520252D, 0x59171C24}
+                        : new int[]{0x8AFFFFFF, 0x4DF6FAFF};
             }
             p.setShader(new LinearGradient(0, 0, w * 0.9f, h, cols,
                     cols.length == 3 ? new float[]{0f, 0.5f, 1f} : new float[]{0f, 1f},
                     Shader.TileMode.CLAMP));
             cv.drawRoundRect(shell, r, r, p);
             // 液态系在壳里混一层当前主题色，玻璃才不是死白
+            p.setShader(null);
             if (!soft) {
-                p.setShader(null);
-                p.setColor(Theme.withAlpha(accent, ultra ? 0x18 : 0x22));
+                p.setColor(Theme.withAlpha(accent, ultra ? 0x26 : (style == 2 ? 0x30 : 0x22)));
                 cv.drawRoundRect(shell, r, r, p);
-            } else {
-                p.setShader(null);
             }
         }
 
@@ -370,14 +373,22 @@ public class DockView extends View {
 
         // 壳的 1px 白描边（rgba(255,255,255,.62)）
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(dp(1));
+        p.setStrokeWidth(dp(style == 2 ? 1.3f : 1f));
         if (!dark) {
             // 白边贴白底等于没有边 —— 外面先压一圈极淡墨边，把壳从页面里划出来
             p.setColor(0x521A2433);
             tmpA.set(0, 0, w, h);
             cv.drawRoundRect(tmpA, r, r, p);
         }
-        p.setColor(dark ? 0xA8FFFFFF : 0xC2FFFFFF);
+        if (style == 0) {
+            p.setColor(dark ? 0xA8FFFFFF : 0xC2FFFFFF);
+        } else if (style == 1) {
+            p.setColor(Theme.withAlpha(accent, 0x66));
+        } else if (ultra) {
+            p.setColor(Theme.withAlpha(accent, 0xCC));
+        } else {
+            p.setColor(Theme.withAlpha(accent, 0x99));
+        }
         tmpB.set(dp(0.5f), dp(0.5f), w - dp(0.5f), h - dp(0.5f));
         cv.drawRoundRect(tmpB, r, r, p);
         p.setStyle(Paint.Style.FILL);
@@ -390,9 +401,9 @@ public class DockView extends View {
 
         // 液态系底部折射焦散：一条主题色细光带（透明液态 / 六项 / 气泡共用）
         if (style >= 2) {
-            p.setColor(Theme.withAlpha(accent, ultra ? 0x66 : 0x55));
-            tmpC.set(dp(22), h - dp(3.4f), w - dp(22), h - dp(1.2f));
-            cv.drawRoundRect(tmpC, dp(1.1f), dp(1.1f), p);
+            p.setColor(Theme.withAlpha(accent, ultra ? 0x99 : 0x77));
+            tmpC.set(dp(18), h - dp(3.8f), w - dp(18), h - dp(1.1f));
+            cv.drawRoundRect(tmpC, dp(1.4f), dp(1.4f), p);
         }
 
         // ---------- 2 拖尾：2.30.235 按用户要求整段去掉（切换时那根跟着跑的小横条）
@@ -411,16 +422,16 @@ public class DockView extends View {
             tmpD.set(lensRect);
             tmpD.offset(0, dp(2f));
             cv.drawRoundRect(tmpD, pr, pr, p);
-            p.setColor(Theme.withAlpha(accent, dark ? 0x40 : 0x26));
+            p.setColor(Theme.withAlpha(accent, dark ? 0x52 : 0x30));
             cv.drawRoundRect(lensRect, pr, pr, p);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(1f));
-            p.setColor(Theme.withAlpha(accent, dark ? 0x88 : 0x55));
+            p.setStrokeWidth(dp(1.1f));
+            p.setColor(Theme.withAlpha(accent, dark ? 0xAA : 0x88));
             cv.drawRoundRect(lensRect, pr, pr, p);
             p.setStyle(Paint.Style.FILL);
             // 顶部小指示点（替代上一版底部灰色椭圆）
             p.setColor(accent);
-            cv.drawCircle(cx + lensW() / 2f, dp(3.2f), dp(2f), p);
+            cv.drawCircle(cx + lensW() / 2f, dp(3.4f), dp(2.4f), p);
         } else {
             float lw = lensW() * stretchX;
             float lh = dp(LENS_H) * stretchY;
@@ -445,14 +456,14 @@ public class DockView extends View {
             }
             int[] lensCols;
             if (style == 2) {
-                lensCols = dark ? new int[]{0xD9FFFFFF, 0x99FFFFFF, Theme.withAlpha(accent, 0x55)}
-                        : new int[]{0xF2FFFFFF, 0xC4FFFFFF, Theme.withAlpha(accent, 0x3A)};
+                lensCols = dark ? new int[]{0xE6FFFFFF, 0xA6FFFFFF, Theme.withAlpha(accent, 0x66)}
+                        : new int[]{0xF7FFFFFF, 0xCCFFFFFF, Theme.withAlpha(accent, 0x4A)};
             } else if (ultra) {
-                lensCols = dark ? new int[]{0x80FFFFFF, 0x4DFFFFFF, Theme.withAlpha(accent, 0x2E)}
-                        : new int[]{0xB3FFFFFF, 0x73FFFFFF, Theme.withAlpha(accent, 0x24)};
+                lensCols = dark ? new int[]{0x70FFFFFF, 0x33FFFFFF, Theme.withAlpha(accent, 0x33)}
+                        : new int[]{0x99FFFFFF, 0x4DFFFFFF, Theme.withAlpha(accent, 0x2E)};
             } else if (six) {
-                lensCols = dark ? new int[]{0xB3FFFFFF, 0x73FFFFFF, Theme.withAlpha(accent, 0x36)}
-                        : new int[]{0xD1FFFFFF, 0x99FFFFFF, Theme.withAlpha(accent, 0x2E)};
+                lensCols = dark ? new int[]{0xC4FFFFFF, 0x80FFFFFF, Theme.withAlpha(accent, 0x44)}
+                        : new int[]{0xE0FFFFFF, 0xA6FFFFFF, Theme.withAlpha(accent, 0x38)};
             } else {
                 lensCols = dark ? new int[]{0xCCFFFFFF, 0x80FFFFFF, 0x8CF4F1FF}
                         : new int[]{0xEDFFFFFF, 0xBFFFFFFF, 0xA8E4ECF7};

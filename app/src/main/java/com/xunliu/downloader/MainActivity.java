@@ -6326,6 +6326,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (dockBg != null) {
             dockBg.setStyle(s);
             dockBg.refresh();
+            dockBg.postInvalidateOnAnimation();
         }
         if (settingsOpen()) {
             paintSettingsTab(true);

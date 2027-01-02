@@ -148,15 +148,22 @@ public final class AiModel extends View {
     }
 
     /** 2.30.447：小G 手办皮肤库 —— 默认 maid，其余 5 套素材在 assets/models/<key>/。 */
-    public static final String[] MODEL_KEYS = {"maid", "shiro", "momo", "kuro", "kin", "sora"};
-    public static final String[] MODEL_NAMES = {"原版小G", "白羽", "桃桃", "黑猫", "金穗", "苍蓝"};
+    public static final String[] MODEL_KEYS = {"maid", "shiro", "momo", "kuro", "kin", "sora",
+            "miko", "luna", "cyber", "hana", "midori"};
+    public static final String[] MODEL_NAMES = {"原版小G", "白羽", "桃桃", "黑猫", "金穗", "苍蓝",
+            "绯月", "紫苑", "霓虹", "糖棠", "森语"};
     public static final String[] MODEL_DESCS = {
             "经典银发蓝瞳，蓝白女仆装",
             "白发蓝眼，浅蓝女仆装",
             "粉色双马尾，粉白女仆装",
             "黑短发猫耳，黑白女仆装",
             "金色长发绿眼，奶黄女仆装",
-            "蓝色短发，深蓝女仆装"
+            "蓝色短发，深蓝女仆装",
+            "棕黑长发红瞳，红白巫女风",
+            "紫发紫瞳，尖顶星星魔女帽",
+            "银灰挑染青，赛博机能风",
+            "橙色双丸子头，红金中华风",
+            "绿发精灵耳，白绿花瓣裙"
     };
     private static final String MODEL_KEY = "ai_model";
     private static final String DEFAULT_MODEL = "maid";

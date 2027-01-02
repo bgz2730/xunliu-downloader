@@ -7308,7 +7308,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void buildModelEntry(LinearLayout card) {
         modelEntryRow = settingsValueRow(card, "小G 手办模型",
-                "右下角那只 AI 助手手办，可换 5 款新造型",
+                "右下角那只 AI 助手手办，可换 10 款新造型",
                 AiModel.modelName(AiModel.modelKey(this)), "›", new Runnable() {
                     @Override
                     public void run() {
@@ -7343,8 +7343,26 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         final android.widget.GridLayout grid = new android.widget.GridLayout(this);
         grid.setColumnCount(3);
+        final ScrollView msc = new ScrollView(this);
+        msc.setVerticalScrollBarEnabled(false);
+        msc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         fillModelGrid(grid, d);
-        card.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        msc.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(msc, new LinearLayout.LayoutParams(-1, -2));
+        final int maxH = Math.min(dp(360), (int) (Ui.usableHeight(this) * 0.56f));
+        grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                int want = Math.min(Math.max(1, b - t), maxH);
+                ViewGroup.LayoutParams slp = msc.getLayoutParams();
+                if (slp.height != want) {
+                    slp.height = want;
+                    msc.setLayoutParams(slp);
+                    CenterSheet.reapply(MainActivity.this, d);
+                }
+            }
+        });
 
         TextView close = CenterSheet.ghostBtn(this, "关闭");
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, dp(40));

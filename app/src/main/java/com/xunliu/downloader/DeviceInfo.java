@@ -75,87 +75,26 @@ public final class DeviceInfo {
         final Dialog d = new SheetDialog(a);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
 
-        LinearLayout sheet = new LinearLayout(a);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(SheetKit.flat(a, SheetKit.R, sheetBg,
-                Math.max(1, Ui.dp(a, 1)), dark ? 0x22FFFFFF : 0xFFECE6FF));
-
-        // 抓手
-        android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
-        hg.setColor(dark ? 0xFF4B3F59 : 0xFFDDD5F5);
-        hg.setCornerRadius(Ui.dp(a, 99));
-        View handle = new View(a);
-        handle.setBackground(hg);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 4));
-        hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.topMargin = Ui.dp(a, 9);
-        hlp.bottomMargin = Ui.dp(a, 2);
-        sheet.addView(handle, hlp);
-
-        // ---- 头部 ----
-        LinearLayout header = new LinearLayout(a);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.TOP);
-        header.setPadding(Ui.dp(a, 16), Ui.dp(a, 6), Ui.dp(a, 16), Ui.dp(a, 10));
-
-        LinearLayout titleBox = new LinearLayout(a);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        header.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        LinearLayout titleRow = new LinearLayout(a);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleBox.addView(titleRow);
-
-        TextView title = new TextView(a);
-        title.setText("设备信息");
-        title.setTextSize(18.5f);
-        title.setTextColor(Ui.textPrimary(a));
-        title.getPaint().setFakeBoldText(true);
-        title.setLetterSpacing(-0.02f);
-        titleRow.addView(title);
+        // 2.30.445：改成标准居中大圆角白卡（CenterSheet），跟设置里其它弹窗同一套壳
+        LinearLayout sheet = CenterSheet.card(a, d, "设备信息",
+                "普通权限可读的系统参数 · 点右侧「复制」单独取一条");
 
         final TextView badge = new TextView(a);
         badge.setText("读取中");
         badge.setTextSize(11f);
         badge.setTextColor(rose);
         badge.getPaint().setFakeBoldText(true);
-        badge.setPadding(Ui.dp(a, 8), Ui.dp(a, 2), Ui.dp(a, 8), Ui.dp(a, 2));
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(Ui.dp(a, 9), Ui.dp(a, 3), Ui.dp(a, 9), Ui.dp(a, 3));
         android.graphics.drawable.GradientDrawable bbg = new android.graphics.drawable.GradientDrawable();
         bbg.setCornerRadius(Ui.dp(a, 99));
         bbg.setColor(Ui.withAlpha(rose, dark ? 0x29 : 0x1F));
         bbg.setStroke(Math.max(1, Ui.dp(a, 1)), Ui.withAlpha(rose, dark ? 0x52 : 0x3D));
         badge.setBackground(bbg);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-        blp.leftMargin = Ui.dp(a, 8);
-        titleRow.addView(badge, blp);
-
-        final TextView sub = new TextView(a);
-        sub.setText("普通权限可读的系统参数 · 点右侧「复制」单独取一条");
-        sub.setTextSize(11.5f);
-        sub.setTextColor(Ui.textTertiary(a));
-        sub.setPadding(0, Ui.dp(a, 4), 0, 0);
-        titleBox.addView(sub);
-
-        TextView close = new TextView(a);
-        close.setText("✕");
-        close.setTextSize(13f);
-        close.setGravity(Gravity.CENTER);
-        close.setTextColor(dark ? 0xFFD7CCE2 : 0xFF6B5F80);
-        close.getPaint().setFakeBoldText(true);
-        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
-        cbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        cbg.setColor(dark ? 0x14FFFFFF : 0xFFEFE9F7);
-        cbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x1FFFFFFF : 0xFFE2D8F2);
-        close.setBackground(cbg);
-        header.addView(close, new LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30)));
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-        sheet.addView(header);
+        blp.gravity = Gravity.START;
+        blp.bottomMargin = Ui.dp(a, 8);
+        sheet.addView(badge, blp);
 
         // ---- 搜索框 ----
         LinearLayout searchWrap = new LinearLayout(a);
@@ -165,9 +104,7 @@ public final class DeviceInfo {
                 Math.max(1, Ui.dp(a, 1)), cardLine));
         searchWrap.setPadding(Ui.dp(a, 11), 0, Ui.dp(a, 11), 0);
         LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 38));
-        swlp.leftMargin = Ui.dp(a, 14);
-        swlp.rightMargin = Ui.dp(a, 14);
-        swlp.bottomMargin = Ui.dp(a, 6);
+        swlp.bottomMargin = Ui.dp(a, 8);
         sheet.addView(searchWrap, swlp);
 
         TextView mag = new TextView(a);
@@ -190,13 +127,11 @@ public final class DeviceInfo {
         ScrollView sc = new ScrollView(a);
         sc.setVerticalScrollBarEnabled(false);
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        sclp.leftMargin = Ui.dp(a, 14);
-        sclp.rightMargin = Ui.dp(a, 14);
         sheet.addView(sc, sclp);
 
         final LinearLayout body = new LinearLayout(a);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 14));
+        body.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
         sc.addView(body, new ScrollView.LayoutParams(-1, -2));
 
         final TextView loading = new TextView(a);
@@ -210,11 +145,12 @@ public final class DeviceInfo {
         // ---- 底栏（固定） ----
         LinearLayout footer = new LinearLayout(a);
         footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 15));
-        sheet.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.topMargin = Ui.dp(a, 10);
+        sheet.addView(footer, flp);
 
-        TextView again = btn(a, "重新检测", false, dark);
-        footer.addView(again, new LinearLayout.LayoutParams(0, Ui.dp(a, 43), 1f));
+        TextView again = CenterSheet.ghostBtn(a, "重新检测");
+        footer.addView(again, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1f));
         again.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -223,8 +159,8 @@ public final class DeviceInfo {
             }
         });
 
-        final TextView copyAll = btn(a, "复制全部", true, dark);
-        LinearLayout.LayoutParams calf = new LinearLayout.LayoutParams(0, Ui.dp(a, 43), 1.5f);
+        final TextView copyAll = CenterSheet.primaryBtn(a, "复制全部");
+        LinearLayout.LayoutParams calf = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1.5f);
         calf.leftMargin = Ui.dp(a, 8);
         footer.addView(copyAll, calf);
 
@@ -236,18 +172,9 @@ public final class DeviceInfo {
             }
         });
 
-        d.setContentView(sheet);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            WindowManager.LayoutParams wlp = d.getWindow().getAttributes();
-            wlp.gravity = Gravity.BOTTOM;
-            int m = Ui.dp(a, 6);
-            wlp.width = a.getResources().getDisplayMetrics().widthPixels - m * 2;
-            wlp.height = (int) (Ui.usableHeight(a) * 0.86f);
-            wlp.y = Ui.dp(a, 4);
-            d.getWindow().setAttributes(wlp);
-            d.getWindow().setWindowAnimations(R.style.SheetAnim);
-        }
+        sheet.setLayoutParams(new android.view.ViewGroup.LayoutParams(-1, -1));
+        d.setContentView(sheet, new android.view.ViewGroup.LayoutParams(-1, -1));
+        CenterSheet.prepare(a, d, sheet, (int) (Ui.usableHeight(a) * 0.82f));
         Ui.showSafe(d);
 
         final List<Row> rows = new ArrayList<>();

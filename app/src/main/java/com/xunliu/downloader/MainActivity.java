@@ -7115,9 +7115,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             String label = valueLabel;
             if (tailArrow && !label.contains("›") && !label.contains("⇅")) label = label + " ›";
             r.value = settingsValuePill(label);
-            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
-            vlp.leftMargin = dp(8);
-            r.root.addView(r.value, vlp);
+            // 2.30.445：长读数（如内存详情「线程数」那串 58 个 · 下载 0 · 任务 0 · 其余系统 58）
+            // 横着挤在右边会把左边标题压成一字一行，改成垫到副文下面、允许换两行。
+            if (valueLabel.length() > 12) {
+                r.value.setMaxLines(3);
+                r.value.setSingleLine(false);
+                r.value.setEllipsize(null);
+                r.value.setLineSpacing(dp(2), 1.1f);
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+                vlp.topMargin = dp(6);
+                col.addView(r.value, vlp);
+            } else {
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+                vlp.leftMargin = dp(8);
+                r.root.addView(r.value, vlp);
+            }
         }
         card.addView(r.root, new LinearLayout.LayoutParams(-1, -2));
         return r;
@@ -8217,15 +8229,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // ---------------------------------------------------------- 6 关于与更新
         LinearLayout g6 = settingsGroup(body, "关于与更新");
-
-        // 2.30.404：公告的兜底入口。首页公告条点不开时，这里永远能翻全部公告。
-        settingsLink(g6, "公告", "线上投放的全部公告，一条不落能翻到；首页那条点不开时走这里", null,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        showNoticeList();
-                    }
-                });
 
         // 版本号连点 5 次 = 高级模式（2 秒内算连点），和上面那个入口等价
         if (pure) {

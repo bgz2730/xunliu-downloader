@@ -56,10 +56,21 @@ public class AboutActivity extends AppCompatActivity {
         updateBtn = findViewById(R.id.updateBtn);
         checkBtn = findViewById(R.id.checkBtn);
 
-        // 卡片统一用轻玻璃（目标稿：#CCFFFFFF + 26dp 圆角 + 1dp 白色高光边）
+        // 2.30.445：关于页三张卡换成和设置弹窗同一套的标准白卡（24dp 圆角、白→#F9FBFF、1dp 白边、elev 8）
         for (int id : new int[]{R.id.deviceCard, R.id.linksCard, R.id.updateCard}) {
             View v = findViewById(id);
-            if (v != null) v.setBackground(Ui.auroraCard(this, SheetKit.R));
+            if (v != null) {
+                boolean dk = Ui.isDark(this);
+                android.graphics.drawable.GradientDrawable cg =
+                        new android.graphics.drawable.GradientDrawable(
+                                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                                dk ? new int[]{0xFF1D2229, 0xFF171C24}
+                                        : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                cg.setCornerRadius(Ui.dp(this, 24));
+                cg.setStroke(Math.max(1, Ui.dp(this, 1)), dk ? 0x26FFFFFF : 0xEBFFFFFF);
+                v.setBackground(cg);
+                Ui.elev(v, 8);
+            }
         }
 
         checkBtn.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
@@ -306,87 +317,43 @@ public class AboutActivity extends AppCompatActivity {
         finish();
     }
 
+    /** 2.30.445：长按更新卡改更新地址 —— 换成标准居中大圆角白卡（CenterSheet）。 */
     private void askUpdateUrl() {
         final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
-        box.setBackground(Ui.glass(this, Ui.R_CARD));
-        int pad = Ui.dp(this, 22);
-        box.setPadding(pad, pad, pad, Ui.dp(this, 14));
+        LinearLayout card = CenterSheet.card(this, d, "在线更新地址",
+                "官方通道填 GitHub 仓库：编译成功后机器人自动发布 Release，App 走官方接口取版本");
 
-        TextView title = new TextView(this);
-        title.setText("在线更新地址");
-        title.setTextColor(Ui.textPrimary(this));
-        title.setTextSize(17);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        box.addView(title);
+        final EditText repoInput = CenterSheet.input(this, "owner/repo（官方 Releases 通道）",
+                UpdateChecker.repo(this), false);
+        card.addView(repoInput, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView tip = new TextView(this);
-        tip.setText("官方通道填 GitHub 仓库：编译成功后机器人自动发布 Release，App 走官方接口取版本");
-        tip.setTextColor(Ui.textSoft(this));
-        tip.setTextSize(11);
-        android.widget.LinearLayout.LayoutParams tp =
-                new android.widget.LinearLayout.LayoutParams(-1, -2);
-        tp.topMargin = Ui.dp(this, 6);
-        box.addView(tip, tp);
+        final EditText input = CenterSheet.input(this, "https://…/update.json（备用）",
+                UpdateChecker.url(this), false);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
+        ip.topMargin = Ui.dp(this, 10);
+        card.addView(input, ip);
 
-        final EditText repoInput = new EditText(this);
-        repoInput.setText(UpdateChecker.repo(this));
-        repoInput.setHint("owner/repo（官方 Releases 通道）");
-        repoInput.setTextColor(Ui.textPrimary(this));
-        repoInput.setHintTextColor(Ui.textHint(this));
-        repoInput.setTextSize(12);
-        repoInput.setSingleLine(true);
-        repoInput.setBackground(Ui.subtle(this, Ui.R_BTN));
-        repoInput.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        android.widget.LinearLayout.LayoutParams rp0 =
-                new android.widget.LinearLayout.LayoutParams(-1, -2);
-        rp0.topMargin = Ui.dp(this, 12);
-        box.addView(repoInput, rp0);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp =
+                new LinearLayout.LayoutParams(-1, -2);
+        rp.topMargin = Ui.dp(this, 14);
+        card.addView(row, rp);
 
-        final EditText input = new EditText(this);
-        input.setText(UpdateChecker.url(this));
-        input.setHint("https://…/update.json（备用）");
-        input.setTextColor(Ui.textPrimary(this));
-        input.setHintTextColor(Ui.textHint(this));
-        input.setTextSize(12);
-        input.setSingleLine(true);
-        input.setBackground(Ui.subtle(this, Ui.R_BTN));
-        input.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        android.widget.LinearLayout.LayoutParams ip =
-                new android.widget.LinearLayout.LayoutParams(-1, -2);
-        ip.topMargin = Ui.dp(this, 14);
-        box.addView(input, ip);
-
-        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.setGravity(Gravity.END);
-        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextColor(Ui.textSecondary(this));
-        cancel.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
-        TextView ok = new TextView(this);
-        ok.setText("保存");
-        ok.setTextColor(Ui.textPrimary(this));
-        ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
-        ok.setPadding(Ui.dp(this, 20), Ui.dp(this, 11), Ui.dp(this, 20), Ui.dp(this, 11));
-        android.widget.LinearLayout.LayoutParams okp =
-                new android.widget.LinearLayout.LayoutParams(-2, -2);
-        okp.leftMargin = Ui.dp(this, 10);
-        row.addView(cancel);
-        row.addView(ok, okp);
-        android.widget.LinearLayout.LayoutParams rp =
-                new android.widget.LinearLayout.LayoutParams(-1, -2);
-        rp.topMargin = Ui.dp(this, 12);
-        box.addView(row, rp);
-
+        TextView cancel = CenterSheet.ghostBtn(this, "取消");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f);
+        clp.rightMargin = Ui.dp(this, 9);
+        row.addView(cancel, clp);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
+
+        TextView ok = CenterSheet.primaryBtn(this, "保存");
+        row.addView(ok, new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1.45f));
         ok.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -398,19 +365,8 @@ public class AboutActivity extends AppCompatActivity {
             }
         });
 
-        d.setContentView(box);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams p = w.getAttributes();
-            p.dimAmount = 0.45f;
-            p.gravity = Gravity.CENTER;
-            p.width = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40);
-            p.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            w.setAttributes(p);
-        }
-        Ui.showSafe(d);
+        d.setContentView(card);
+        CenterSheet.show(this, d, card);
     }
 
     private void toast(String s) {

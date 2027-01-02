@@ -274,6 +274,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             ver.setVisibility(View.GONE);   // 2.18.3：目标稿把版本号放进副标题，首页不再顶一个 chip
         }
         refreshHomeSub();
+        // 2.30.425：首页显示在线人数 / 累计使用（Presence 心跳回来就变，3 秒看一次静态值，开销为零）
+        ONLINE_H.postDelayed(ONLINE_TICK, 800L);
         // 2.30.85：首页「检查更新」整块下线（公告顶到它原来的位置），手动更新走设置页/弹窗
         View sortEntry = findViewById(R.id.sortEntry);
         if (sortEntry instanceof TextView) ((TextView) sortEntry).setTextColor(ACCENT());
@@ -1382,6 +1384,37 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * 首页副信息（2.18.0）：「已关注 N · 可更新 M · vX.Y.Z」。
      * 只读本地数据（Follows 列表 + 自更新缓存），不发网络；每次回前台刷新一次。
      */
+    /** 2.30.425 首页在线人数 / 累计使用：读 Presence 静态值，没拿到先藏起来。 */
+    private final android.os.Handler ONLINE_H = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable ONLINE_TICK = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                updateOnlineChip();
+            } catch (Throwable ignored) {
+            }
+            ONLINE_H.postDelayed(this, 3000L);
+        }
+    };
+
+    private void updateOnlineChip() {
+        TextView v = findViewById(R.id.onlineChip);
+        if (v == null) return;
+        int o = Presence.online();
+        int t = Presence.total();
+        if (o < 0 && t < 0) {
+            v.setVisibility(View.GONE);
+            return;
+        }
+        String s = (o >= 0 ? "当前在线 " + o + " 人" : "当前在线 …")
+                + "  ·  " + (t >= 0 ? "累计使用 " + t + " 人" : "累计 …");
+        if (!s.equals(v.getText().toString())) {
+            v.setText(s);
+            if (v.getBackground() == null) v.setBackground(Ui.chip(MainActivity.this, Ui.R_BTN));
+            v.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void refreshHomeSub() {
         TextView sub = findViewById(R.id.subtitle);
         if (sub == null) return;
@@ -6375,6 +6408,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     @Override
     protected void onDestroy() {
+        try { ONLINE_H.removeCallbacks(ONLINE_TICK); } catch (Throwable ignored) {}
+
         if (engine != null) engine.setListener(null);
         stopWatchLoop();
         // 2.19.5：把挂在 Activity 上的定时器/延迟任务全部摘掉。

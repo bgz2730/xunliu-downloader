@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.424（本版）\n\n"
+                "v2.30.425（本版）\n\n"
+                        + "在线人数 / 累计使用搬到首页 —\n"
+                        + "① 首页更新条下面新增一枚小字：「当前在线 N 人 · 累计使用 M 人」，3 秒看一次 Presence 静态值，心跳回来就变；\n"
+                        + "② 关于页设备信息卡删掉这两行，设备信息照旧。\n\n"
+                        +                 "v2.30.424\n\n"
                         + "新增「累计使用」总人数 —\n"
                         + "① 关于页设备信息卡在「当前在线」下面加一行「累计使用」：装过并打开过 Git.App 的设备总数（按设备哈希去重，全表 COUNT）；\n"
                         + "② 后端 ping.php / online.php 返回里多一个 total 字段，Presence.java 同步解析 total()，官网徽章也显示累计；\n"

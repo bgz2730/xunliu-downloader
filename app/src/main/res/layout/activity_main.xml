@@ -201,6 +201,24 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
+                    <!-- 2.30.425：在线人数 / 累计使用（从关于页搬过来），Presence 每 60s 心跳后由 MainActivity 刷新 -->
+                    <TextView
+                        android:id="@+id/onlineChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start"
+                        android:layout_marginTop="6dp"
+                        android:letterSpacing="0.02"
+                        android:paddingStart="9dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="3dp"
+                        android:text=""
+                        android:textColor="@color/accent"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
                     <TextView
                         android:id="@+id/verChip"
                         android:layout_width="wrap_content"

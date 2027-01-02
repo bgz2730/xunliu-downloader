@@ -8,7 +8,13 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.438（本版）\n\n"
+                "v2.30.439（本版）\n\n"
+                        + "「我的 GitHub → 切换账号」弹窗照「切换账号弹窗设计预览」稿重做 —\n"
+                        + "① 居中 316dp 白卡 24dp 圆角（顶白→底 #F9FBFF 渐变）、16dp 内边距；\n"
+                        + "② 头部 32dp 浅蓝图标框（双人描边图标）+「切换账号」16sp 粗体 + 28dp 圆形 ✕；副行「换账号不会动当前仓库、关注和本机已存的令牌文件。」11sp #64748B；\n"
+                        + "③ 三张选项卡（白底 15dp 圆角 #E8EFF8 描边，36dp 色块图标 + 13.5sp 粗体标题 + 10.5sp 副行 + ›）：重新登录（橙 #FFF4E6/#EA580C 刷新箭头）、粘贴新的令牌（蓝 #EAF3FF/#2563EB 钥匙）、退出登录（红 danger #FFF8F8/#FDE2E4 底、#BE123C/#FB7185 字、退出门图标）；图标全部按稿 SVG 路径自绘（新 LineIcon.java，USERS/REFRESH/KEY/LOGOUT）；\n"
+                        + "④ 底部整宽 40dp「取消」#EEF2F7；locked=true 自己居中、压暗 0.42（不搞实时模糊），160ms 轻弹入场；行为不变：重新登录→openDeviceLogin，粘贴→paste，退出→logout。\n\n"
+                        +                 "v2.30.438\n\n"
                         + "修「消息页右上角 ⋯ 还是旧编号菜单」 — 2.30.437 只改了 MsgActivity 用的 MsgAdminSheet，"
                         + "但首页消息面板 HomePanel 的 ⋯ 直调 MenuSheet.show（标题「消息」、编号 1/2 两项），截图里就是这张。\n"
                         + "现在 HomePanel 也走同一个 MsgAdminSheet 新弹窗（居中 304 白卡/标题栏/双行动作卡/关闭），"

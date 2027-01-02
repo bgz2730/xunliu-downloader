@@ -841,19 +841,106 @@ final class GithubPane {
     }
 
     /**
-     * 「切换」：换账号 / 重新登录。
-     *
-     * <p>2.30.243：原来是自己 new Dialog + 300dp 窄窗 + 手写分隔线的菜单，
-     * 跟「令牌管理」「⋯」那两套方体卡不是一个模样。现在统一走 {@link SheetKit}：
-     * 同一张 16dp 方体卡、同一种动作行、底部同一枚取消。
+     * 「切换」：换账号 / 重新登录。2.30.439 照「切换账号弹窗设计预览」稿重做：
+     * 居中 316dp 白卡 24dp 圆角（顶白→底 #F9FBFF 渐变），16dp 内边距；
+     * 头部 32dp 浅蓝图标框（双人描边图标）+「切换账号」16sp 粗体 + 28dp 圆形 ✕；
+     * 副行「换账号不会动当前仓库、关注和本机已存的令牌文件。」11sp #64748B；
+     * 三张选项卡（白底 15dp 圆角 #E8EFF8 描边，36dp 色块图标 + 13.5sp 粗体标题 + 10.5sp 副行 + ›）：
+     * 重新登录（橙）/ 粘贴新的令牌（蓝）/ 退出登录（红 danger #FFF8F8 底 #FDE2E4 边）；
+     * 底部整宽 40dp「取消」#EEF2F7。窗口自己管（locked=true）：居中、压暗 0.42，不开实时模糊。
+     * 动作与回调不变：重新登录 → openDeviceLogin()，粘贴 → paste()，退出 → logout()。
      */
     private void switchAccount() {
-        final android.app.Dialog[] dh = new android.app.Dialog[1];
-        LinearLayout wrap = sheetBox("切换账号", "换账号不会动当前仓库、关注和本机已存的令牌文件。", dh);
-        final android.app.Dialog d = dh[0];
+        final boolean dark = Ui.isDark(act);
+        final android.app.Dialog d = new SheetDialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        ((SheetDialog) d).locked = true;
+        d.setCanceledOnTouchOutside(true);
 
-        wrap.addView(SheetKit.row(act, "\uD83D\uDD01", "重新登录",
-                "走设备码授权 / 扫码，登完自动接回来", 0, false,
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int pd = Ui.dp(act, 16);
+        card.setPadding(pd, pd, pd, pd);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+        bg.setCornerRadius(Ui.dp(act, 24));
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xE6FFFFFF);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        Ui.elev(card, 8);
+
+        // ---- 头部：图标框 + 标题 / ✕ ----
+        LinearLayout header = new LinearLayout(act);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.bottomMargin = Ui.dp(act, 6);
+        card.addView(header, hlp);
+
+        android.widget.FrameLayout tIcon = new android.widget.FrameLayout(act);
+        android.graphics.drawable.GradientDrawable tbg = new android.graphics.drawable.GradientDrawable();
+        tbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        tbg.setCornerRadius(Ui.dp(act, 10));
+        tbg.setColor(dark ? 0xFF1E3252 : 0xFFEAF2FF);
+        tIcon.setBackground(tbg);
+        header.addView(tIcon, new LinearLayout.LayoutParams(Ui.dp(act, 32), Ui.dp(act, 32)));
+
+        LineIcon tGlyph = new LineIcon(act, LineIcon.USERS, dark ? 0xFF93C5FD : 0xFF2563EB);
+        android.widget.FrameLayout.LayoutParams tgLp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(act, 17), Ui.dp(act, 17));
+        tgLp.gravity = Gravity.CENTER;
+        tIcon.addView(tGlyph, tgLp);
+
+        LinearLayout tBox = new LinearLayout(act);
+        tBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.leftMargin = Ui.dp(act, 9);
+        header.addView(tBox, tlp);
+
+        TextView title = new TextView(act);
+        title.setText("切换账号");
+        title.setTextSize(16f);
+        title.setIncludeFontPadding(false);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        tBox.addView(title);
+
+        TextView x = new TextView(act);
+        x.setText("✕");
+        x.setTextSize(12f);
+        x.setGravity(Gravity.CENTER);
+        x.setIncludeFontPadding(false);
+        x.getPaint().setFakeBoldText(true);
+        x.setTextColor(dark ? 0xFFA8B3C4 : 0xFF64748B);
+        android.graphics.drawable.GradientDrawable xb = new android.graphics.drawable.GradientDrawable();
+        xb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        xb.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        x.setBackground(xb);
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        header.addView(x, new LinearLayout.LayoutParams(Ui.dp(act, 28), Ui.dp(act, 28)));
+
+        // ---- 副行 ----
+        TextView sub = new TextView(act);
+        sub.setText("换账号不会动当前仓库、关注和本机已存的令牌文件。");
+        sub.setTextSize(11f);
+        sub.setIncludeFontPadding(false);
+        sub.setLineSpacing(Ui.dp(act, 2), 1.2f);
+        sub.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.bottomMargin = Ui.dp(act, 12);
+        card.addView(sub, slp);
+
+        // ---- 三张选项卡，间距 8dp ----
+        // 橙：重新登录
+        card.addView(swRow(dark, LineIcon.REFRESH, 0, false, "重新登录",
+                "走设备码授权 / 扫码，登完自动接回来",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -861,36 +948,161 @@ final class GithubPane {
                         openDeviceLogin();
                     }
                 }));
-        wrap.addView(SheetKit.row(act, "\uD83D\uDD11", "粘贴新的令牌",
-                "手里已经有 PAT 就直接填，不必走网页", 1, false,
+        // 蓝：粘贴新的令牌
+        LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(-1, -2);
+        g1.topMargin = Ui.dp(act, 8);
+        card.addView(swRow(dark, LineIcon.KEY, 1, false, "粘贴新的令牌",
+                "手里已经有 PAT 就直接填，不必走网页",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         d.dismiss();
                         paste();
                     }
-                }));
-        wrap.addView(SheetKit.row(act, "\u23CF", "退出登录",
-                "只清本机保存的令牌，不影响 GitHub 账号", 2, true,
+                }), g1);
+        // 红：退出登录
+        LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(-1, -2);
+        g2.topMargin = Ui.dp(act, 8);
+        card.addView(swRow(dark, LineIcon.LOGOUT, 2, true, "退出登录",
+                "只清本机保存的令牌，不影响 GitHub 账号",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         d.dismiss();
                         logout();
                     }
-                }));
+                }), g2);
 
-        TextView cancel = SheetKit.pill(act, "取消", false, new View.OnClickListener() {
+        // ---- 底部整宽「取消」40dp 圆角 13 ----
+        TextView cancel = new TextView(act);
+        cancel.setText("取消");
+        cancel.setTextSize(13.5f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setIncludeFontPadding(false);
+        cancel.getPaint().setFakeBoldText(true);
+        cancel.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cbg.setCornerRadius(Ui.dp(act, 13));
+        cbg.setColor(dark ? 0xFF262D38 : 0xFFEEF2F7);
+        cancel.setBackground(cbg);
+        Anim.press(cancel, 0.98f);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
+        clp.topMargin = Ui.dp(act, 12);
+        card.addView(cancel, clp);
+        cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 44));
-        clp.topMargin = Ui.dp(act, 4);
-        wrap.addView(cancel, clp);
 
-        sheetShow(d, wrap);
+        // 入场轻弹：0.94 → 1，160ms
+        card.setAlpha(0f);
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
+
+        d.setContentView(card);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(act, 316),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 24));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+        }
+        Ui.showSafe(d);
+    }
+
+    /** 切换账号弹窗的一行选项：36dp 色块图标（0 橙 / 1 蓝 / 2 红）+ 标题 / 副行 + ›。 */
+    private View swRow(boolean dark, int iconKind, int tone, boolean danger,
+                       String name, String desc, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(Ui.dp(act, 15));
+        if (dark) {
+            bg.setColor(danger ? 0xFF2A1D22 : 0xFF20252E);
+            bg.setStroke(Math.max(1, Ui.dp(act, 1)), danger ? 0x33FB7185 : 0x1FFFFFFF);
+        } else {
+            bg.setColor(danger ? 0xFFFFF8F8 : 0xFFFFFFFF);
+            bg.setStroke(Math.max(1, Ui.dp(act, 1)), danger ? 0xFFFDE2E4 : 0xFFE8EFF8);
+        }
+        row.setBackground(bg);
+        row.setPadding(Ui.dp(act, 11), Ui.dp(act, 10), Ui.dp(act, 11), Ui.dp(act, 10));
+        Ui.elev(row, 1);
+        Anim.press(row, 0.98f);
+
+        android.widget.FrameLayout icBox = new android.widget.FrameLayout(act);
+        android.graphics.drawable.GradientDrawable ib = new android.graphics.drawable.GradientDrawable();
+        ib.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        ib.setCornerRadius(Ui.dp(act, 11));
+        int icColor;
+        if (dark) {
+            ib.setColor(tone == 0 ? 0xFF3A2A18 : (tone == 1 ? 0xFF1E3252 : 0xFF3A2028));
+            icColor = tone == 0 ? 0xFFFDBA74 : (tone == 1 ? 0xFF93C5FD : 0xFFFB7185);
+        } else {
+            ib.setColor(tone == 0 ? 0xFFFFF4E6 : (tone == 1 ? 0xFFEAF3FF : 0xFFFFECEE));
+            icColor = tone == 0 ? 0xFFEA580C : (tone == 1 ? 0xFF2563EB : 0xFFE11D48);
+        }
+        icBox.setBackground(ib);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36));
+        ilp.rightMargin = Ui.dp(act, 11);
+        row.addView(icBox, ilp);
+
+        LineIcon g = new LineIcon(act, iconKind, icColor);
+        android.widget.FrameLayout.LayoutParams glp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(act, 18), Ui.dp(act, 18));
+        glp.gravity = Gravity.CENTER;
+        icBox.addView(g, glp);
+
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        row.addView(box, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView nm = new TextView(act);
+        nm.setText(name);
+        nm.setTextSize(13.5f);
+        nm.setIncludeFontPadding(false);
+        nm.getPaint().setFakeBoldText(true);
+        nm.setTextColor(dark
+                ? (danger ? 0xFFFDA4AF : 0xFFF1F5F9)
+                : (danger ? 0xFFBE123C : 0xFF1E293B));
+        box.addView(nm);
+
+        TextView ds = new TextView(act);
+        ds.setText(desc);
+        ds.setTextSize(10.5f);
+        ds.setIncludeFontPadding(false);
+        ds.setTextColor(dark
+                ? (danger ? 0xFFB77B87 : 0xFF8C99AA)
+                : (danger ? 0xFFFB7185 : 0xFF94A3B8));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+        dlp.topMargin = Ui.dp(act, 2);
+        box.addView(ds, dlp);
+
+        TextView chev = new TextView(act);
+        chev.setText("›");
+        chev.setTextSize(16f);
+        chev.setIncludeFontPadding(false);
+        chev.getPaint().setFakeBoldText(true);
+        chev.setTextColor(dark ? 0xFF4B5563 : 0xFFCBD5E1);
+        LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(-2, -2);
+        chlp.leftMargin = Ui.dp(act, 6);
+        row.addView(chev, chlp);
+
+        row.setOnClickListener(click);
+        return row;
     }
 
     /** 「更多」：低频/危险操作都收在这里，主界面只留两个高频动作。 */

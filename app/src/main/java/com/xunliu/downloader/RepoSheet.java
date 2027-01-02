@@ -216,15 +216,33 @@ public final class RepoSheet {
             show(act, repo, hit, start, flow, ph);
             return;
         }
-        // 网络这一跳经常 1–4 秒（日志里 1088 / 1660 / 1760 / 4202ms），干等首页上一个 toast 很煎熬。
-        // 先弹一张「载入中」小卡，把「点了有反应」这件事立刻兑现；数据回来原地换成正片。
-        final Dialog load = loadingCard(act, repo);
+        // 2.30.436：请求先发，加载卡延后 120ms 再弹（网络快时根本不出卡，不再闪一下）；
+        // 以前是先建卡弹卡再发请求，新卡视图多，把网络起步压后了，手感反而比旧版慢。
         final long tNet = android.os.SystemClock.uptimeMillis();
+        final android.os.Handler loadH = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Dialog[] loadRef = {null};
+        final boolean[] settled = {false};
+        final Runnable showLoad = new Runnable() {
+            @Override
+            public void run() {
+                if (settled[0] || act.isFinishing() || act.isDestroyed()) return;
+                try {
+                    loadRef[0] = loadingCard(act, repo);
+                } catch (Throwable ignored) {
+                    loadRef[0] = null;
+                }
+            }
+        };
+        loadH.postDelayed(showLoad, 120L);
         // 按平台分发：GitHub 走原路；Gitee 走 GiteeClient（release 优先，没有就退 tag + 源码 zip）
         GithubClient.Callback<List<Release>> relCb = new GithubClient.Callback<List<Release>>() {
             @Override
             public void onResult(List<Release> data, String error) {
-                dismissQuiet(load);
+                // 2.30.436：收工就把挂着的延迟弹卡任务撤掉并强关卡，杜绝「正片已出、加载卡还在转」
+                settled[0] = true;
+                loadH.removeCallbacks(showLoad);
+                dismissQuiet(loadRef[0]);
+                loadRef[0] = null;
                 ph.networkMs = android.os.SystemClock.uptimeMillis() - tNet;   // 取版本列表（毫秒）
                 // 先判 error：网络失败时 data 也是 null，2.8.0 先判空会把「请求失败」误记成「这个仓库没有 Release」，
                 // 还会把 no-res 缓存写进去（之后一直显示「无资源」）。顺序不能反。
@@ -2067,8 +2085,13 @@ public final class RepoSheet {
      * 底部两枚 42dp 圆角按钮：后台等待（浅蓝渐变 1.15）/ 取消（浅灰 0.85），点哪个都收卡。
      * 窗口 self-managed：locked=true，居中，压暗 0.46（深色 0.60），API31+ 加背景模糊。
      */
+    /** 2.30.436：全局只留一张加载卡，连点两下不会叠两张（后一张把前一张顶掉）。 */
+    private static Dialog LAST_LOAD;
+
     private static Dialog loadingCard(final Activity act, final Repo repo) {
+        if (LAST_LOAD != null) dismissQuiet(LAST_LOAD);
         final SheetDialog d = new SheetDialog(act);
+        LAST_LOAD = d;
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.locked = true;                       // 壳不接管：自己定位置/背景/圆角
         d.setCanceledOnTouchOutside(true);
@@ -2266,6 +2289,7 @@ public final class RepoSheet {
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(android.content.DialogInterface di2) {
+                if (LAST_LOAD == d) LAST_LOAD = null;
                 ui.removeCallbacks(dotTask);
                 try {
                     pctAnim.cancel();
@@ -2276,13 +2300,13 @@ public final class RepoSheet {
             }
         });
 
-        // 入场：0.92 缩放 + 透明 → 1，260ms 回弹（稿里的 popIn）
+        // 入场：0.94 缩放 + 透明 → 1，160ms，轻一点（2.30.436：260ms 回弹拖手感）
         wrap.setAlpha(0f);
-        wrap.setScaleX(0.92f);
-        wrap.setScaleY(0.92f);
+        wrap.setScaleX(0.94f);
+        wrap.setScaleY(0.94f);
         wrap.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(260)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
                 .start();
 
         d.setContentView(wrap);
@@ -2296,13 +2320,8 @@ public final class RepoSheet {
             lp.width = Math.min(Ui.dp(act, 330),
                     act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 48));
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                try {
-                    w.addFlags(0x00000004);   // FLAG_BLUR_BEHIND
-                    lp.setBlurBehindRadius(Ui.dp(act, 12));
-                } catch (Throwable ignored) {
-                }
-            }
+            // 2.30.436：去掉 FLAG_BLUR_BEHIND + setBlurBehindRadius —— 每帧实时模糊在 HyperOS 上
+            // 会把弹窗弹出/收起拖慢半拍，压暗遮罩已经够用。
             w.setAttributes(lp);
         }
         Ui.showSafe(d);
@@ -2489,8 +2508,10 @@ public final class RepoSheet {
 
     private static void dismissQuiet(Dialog d) {
         if (d == null) return;
+        // 2.30.436：不管 isShowing 记的是什么，直接 dismiss（没在显示的 dismiss 是空操作），
+        // 防止「刚 post 还没 show 完就收工」那一下漏关。
         try {
-            if (d.isShowing()) d.dismiss();
+            d.dismiss();
         } catch (Throwable ignored) {
         }
     }

@@ -1235,11 +1235,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Ui.showSafe(d);
     }
 
+    /** 2.30.432：公告弹窗按新稿重做 —— 白卡 24dp 圆角居中（宽 ≤326dp）、蓝底铃铛徽章 + 标题/同步时间 + 圆形 ✕、
+     *  正文浅灰卡片 #F8FAFC，底部整宽蓝渐变「知道了」；有跳转按钮 / 多条公告时加对应小件；urgent 不给 ✕ 且点外部不关。 */
     private void showNotice(final Notice.Item it) {
         // 2.30.65：退到后台/正在退出时不弹，防 BadTokenException（多机型闪退头号原因）
         if (isFinishing()) return;
         if (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()) return;
-        // 2.30.63：多条公告时，弹窗里能左右翻，不用关掉再点横幅
         final java.util.List<Notice.Item> all = Notice.pickAll(this);
         int pos = -1;
         for (int i = 0; i < all.size(); i++) {
@@ -1251,37 +1252,113 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final int idx = pos;
         final int total = all.size();
 
-        // 2.30.409：统一成居中的固定方块卡片（普通 Dialog，不走 SheetDialog 那套贴底壳）
         final Dialog d = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(20), dp(20), dp(20), dp(16));
-        card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
-        Ui.clipRound(card, 22f);
+        card.setBackground(noticeRect(0xFFFFFFFF, 24f, 0));
+        card.setClipToOutline(true);
+        try { card.setElevation(dp(22)); } catch (Throwable ignored) {}
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+        // ---------- 头部：徽章 + 标题/同步时间 + ✕ ----------
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(18), dp(18), dp(18), dp(12));
 
-        View dot = new View(this);
-        dot.setBackground(Ui.gradient(this, 4f, levelColor(it), levelColor(it)));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dlp.rightMargin = dp(8);
-        head.addView(dot, dlp);
+        android.widget.FrameLayout badge = new android.widget.FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFFE0EDFF, 0xFFC7DFFF});
+        bg.setCornerRadius(dp(14));
+        badge.setBackground(bg);
+        android.widget.ImageView ic = new android.widget.ImageView(this);
+        ic.setImageResource(R.drawable.ic_notice_bell);
+        badge.addView(ic, new android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        blp.rightMargin = dp(12);
+        header.addView(badge, blp);
 
+        LinearLayout tg = new LinearLayout(this);
+        tg.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText(it.title);
-        title.setTextSize(17f);
+        title.setText(it.title == null || it.title.isEmpty() ? "系统公告" : it.title);
+        title.setTextSize(16f);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setIncludeFontPadding(false);
-        title.setTextColor(Ui.col(this, R.color.ink_brand));
+        title.setTextColor(0xFF1E293B);
         title.getPaint().setFakeBoldText(true);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        tg.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        long at = Notice.lastAt(this);
+        TextView time = new TextView(this);
+        time.setText("公告同步 · " + ago(at));
+        time.setTextSize(12f);
+        time.setIncludeFontPadding(false);
+        time.setTextColor(0xFF94A3B8);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.topMargin = dp(3);
+        tg.addView(time, tlp);
+        header.addView(tg, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (!it.urgent()) {
+            TextView close = new TextView(this);
+            close.setText("✕");
+            close.setTextSize(15f);
+            close.setGravity(Gravity.CENTER);
+            close.setIncludeFontPadding(false);
+            close.setTextColor(0xFF64748B);
+            close.setBackground(noticeRect(0xFFF1F5F9, 16f, 0));
+            close.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Notice.markRead(MainActivity.this, it);
+                    d.dismiss();
+                    renderNotice();
+                }
+            });
+            header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        }
+        card.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        // ---------- 正文：浅灰圆角内容卡 ----------
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipToPadding(false);
+        sv.setPadding(dp(18), 0, dp(18), dp(16));
+        TextView body = new TextView(this);
+        body.setText(it.body == null ? "" : it.body);
+        body.setTextSize(14f);
+        body.setLineSpacing(dp(2), 1.2f);
+        body.setTextColor(0xFF334155);
+        body.setPadding(dp(16), dp(14), dp(16), dp(14));
+        body.setMinHeight(dp(76));
+        body.setBackground(noticeRect(0xFFF8FAFC, 16f, 0xFFEEF2F6));
+        sv.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        String plainBody = it.body == null ? "" : it.body;
+        boolean longBody = plainBody.length() > 240 || plainBody.split("\n", -1).length > 9;
+        if (longBody) {
+            // 长正文：正文区封顶，里面自己滚，整卡不超过屏幕 72%
+            int cap = (int) (getResources().getDisplayMetrics().heightPixels * 0.36f);
+            card.addView(sv, new LinearLayout.LayoutParams(-1, cap));
+        } else {
+            card.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        // ---------- 底部：多条翻页（有才画）+ 跳转按钮（有才画）+ 知道了 ----------
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(dp(18), 0, dp(18), dp(18));
 
         if (total > 1 && idx >= 0) {
             final int prev = (idx - 1 + total) % total;
             final int next = (idx + 1) % total;
+            LinearLayout pager = new LinearLayout(this);
+            pager.setOrientation(LinearLayout.HORIZONTAL);
+            pager.setGravity(Gravity.CENTER);
+
             TextView arrowL = navArrow("‹", true);
             arrowL.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1291,7 +1368,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     showNotice(all.get(prev));
                 }
             });
-            head.addView(arrowL, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            pager.addView(arrowL, new LinearLayout.LayoutParams(dp(30), dp(30)));
+
+            TextView num = new TextView(this);
+            num.setText("第 " + (idx + 1) + " / " + total + " 条");
+            num.setTextSize(11.5f);
+            num.setIncludeFontPadding(false);
+            num.setTextColor(0xFF94A3B8);
+            num.setPadding(dp(6), 0, dp(6), 0);
+            pager.addView(num, new LinearLayout.LayoutParams(-2, -2));
 
             TextView arrowR = navArrow("›", true);
             arrowR.setOnClickListener(new View.OnClickListener() {
@@ -1302,50 +1387,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     showNotice(all.get(next));
                 }
             });
-            LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(dp(32), dp(32));
-            arlp.leftMargin = dp(4);
-            head.addView(arrowR, arlp);
+            pager.addView(arrowR, new LinearLayout.LayoutParams(dp(30), dp(30)));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+            plp.bottomMargin = dp(10);
+            footer.addView(pager, plp);
         }
-        card.addView(head);
-
-        TextView stamp = new TextView(this);
-        long at = Notice.lastAt(this);
-        String stampStr = at > 0 ? "公告同步 " + ago(at) : "本地缓存";
-        if (total > 1 && idx >= 0) stampStr = stampStr + " · 第 " + (idx + 1) + "/" + total + " 条";
-        stamp.setText(stampStr);
-        stamp.setTextSize(11.5f);
-        stamp.setIncludeFontPadding(false);
-        stamp.setTextColor(Ui.textHint(this));
-        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-2, -2);
-        stlp.topMargin = dp(6);
-        card.addView(stamp, stlp);
-
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        TextView body = new TextView(this);
-        body.setText(it.body);
-        body.setTextSize(14.5f);
-        body.setLineSpacing(dp(4), 1f);
-        body.setTextColor(Ui.textPrimary(this));
-        body.setPadding(0, dp(12), 0, dp(12));
-        sv.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        svlp.topMargin = dp(4);
-        card.addView(sv, svlp);
-
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.END);
 
         if (it.hasAction()) {
             TextView go = new TextView(this);
             go.setText(it.actionLabel == null || it.actionLabel.isEmpty() ? "去看看" : it.actionLabel);
-            go.setTextSize(14f);
+            go.setTextSize(14.5f);
             go.setIncludeFontPadding(false);
             go.setGravity(Gravity.CENTER);
-            go.setPadding(dp(16), dp(10), dp(16), dp(10));
-            go.setTextColor(Ui.col(this, R.color.accent));
-            go.setBackground(Ui.subtle(this, Ui.R_BTN));
+            go.setTextColor(0xFF2563EB);
+            go.getPaint().setFakeBoldText(true);
+            go.setBackground(noticeRect(0xFFEFF6FF, 14f, 0));
             go.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1359,19 +1415,20 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     renderNotice();
                 }
             });
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
-            glp.rightMargin = dp(8);
-            btns.addView(go, glp);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, dp(44));
+            glp.bottomMargin = dp(8);
+            footer.addView(go, glp);
         }
 
         TextView ok = new TextView(this);
         ok.setText("知道了");
-        ok.setTextSize(14f);
+        ok.setTextSize(15f);
         ok.setIncludeFontPadding(false);
         ok.setGravity(Gravity.CENTER);
-        ok.setPadding(dp(18), dp(10), dp(18), dp(10));
         ok.setTextColor(0xFFFFFFFF);
-        ok.setBackground(Ui.gradient(this, Ui.R_BTN, BTN_FROM, BTN_TO));
+        ok.getPaint().setFakeBoldText(true);
+        ok.setBackground(noticeBtnGrad());
+        try { ok.setElevation(dp(6)); } catch (Throwable ignored) {}
         ok.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1380,10 +1437,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 renderNotice();
             }
         });
-        btns.addView(ok, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(-1, -2);
-        btlp.topMargin = dp(6);
-        card.addView(btns, btlp);
+        footer.addView(ok, new LinearLayout.LayoutParams(-1, dp(44)));
+        card.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
         d.setContentView(card);
         Window w = d.getWindow();
@@ -1392,21 +1447,38 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams p = w.getAttributes();
             int scr = getResources().getDisplayMetrics().widthPixels;
-            int sch = getResources().getDisplayMetrics().heightPixels;
-            int dw = Math.min(scr - dp(48), dp(400));
-            int dh = Math.min(dp(340), sch - dp(280));
+            int dw = Math.min(scr - dp(48), dp(326));
             p.width = dw;
-            p.height = dh;
+            p.height = WindowManager.LayoutParams.WRAP_CONTENT;
             p.gravity = Gravity.CENTER;
-            p.dimAmount = it.urgent() ? 0.55f : 0.42f;
+            p.dimAmount = it.urgent() ? 0.55f : 0.45f;
             w.setAttributes(p);
-            w.setLayout(dw, dh);
+            w.setLayout(dw, WindowManager.LayoutParams.WRAP_CONTENT);
         }
         d.setCancelable(!it.urgent());
         d.setCanceledOnTouchOutside(!it.urgent());
         Ui.showSafe(d);
         Anim.popIn(card);
         if (it.urgent()) Anim.press(card, 0.995f);
+    }
+
+    /** 公告卡用的圆角矩形（填充 + 可选描边）。 */
+    private android.graphics.drawable.GradientDrawable noticeRect(int fill, float radius, int stroke) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setColor(fill);
+        g.setCornerRadius(dp(radius));
+        if (stroke != 0) g.setStroke(Math.max(1, dp(1)), stroke);
+        return g;
+    }
+
+    /** 公告「知道了」按钮渐变：#3B82F6 → #2563EB，14dp 圆角。 */
+    private android.graphics.drawable.GradientDrawable noticeBtnGrad() {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{0xFF3B82F6, 0xFF2563EB});
+        g.setCornerRadius(dp(14));
+        return g;
     }
 
     /**

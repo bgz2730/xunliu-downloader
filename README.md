@@ -2,7 +2,9 @@
 
 一个把 GitHub / Gitee 当软件源的 Android 下载器：**搜资源 → 看版本 → 走加速镜像下载 → 直接安装**，全程带一套「可自证」的运行日志。仓库名仍是 `xunliu-downloader`，包名仍是 `com.xunliu.downloader.xl`，只是对外名称统一成 Git.App。
 
-> 当前版本 **2.30.421（versionCode 621）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+> 当前版本 **2.30.422（versionCode 622）**，共存包名 `com.xunliu.downloader.xl`，minSdk 24 / targetSdk 33。
+
+> 官网：<https://gitapp.dada.im/>（前端静态页 + `count/ping.php` 在线人数计数，同一台虚拟主机）。
 
 ---
 
@@ -18,6 +20,7 @@
 | 关注 / 消息 / 作者页 | 关注作者与仓库、更新提醒、站内讨论区 |
 | AI 面板 | 内置悬浮对话面板：站内搜资源（结果只出一张可交互卡，每页 10 条就地翻页）、站外联网、看图、多想一层再回答 |
 | 本机应用识别 | 扫已装 GitHub 应用并比对最新 Release，分成「可更新 / 已是最新 / 未识别」三桶 |
+| 在线人数 | 前台每 60s 向 `https://gitapp.dada.im/count/ping.php` 发一拍心跳（只传 androidId 的 sha256 前 32 位），关于页显示「当前在线」；拉不到显示 —，不挡任何功能 |
 | 公告 | `notice.json` 广播，App 侧 5 分钟 raw 通道 + 25 分钟 API 备用通道，多条单卡轮播、读过的按 id 记账 |
 | 界面 | 液态玻璃一套底（浅色 / 深色随系统），按钮全胶囊圆角、玻璃卡、M3 Shared Axis 动效、按压缩放、转圈等待态 |
 | 日志 | `Logx`（异步落盘）+ `Trace`（traceId/flowId）+ `Track` + 20 余个 `log/*` 观测器，事件表见 [LOG_EVENTS.md](LOG_EVENTS.md) |

@@ -7,6 +7,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -138,6 +140,34 @@ public class AboutActivity extends AppCompatActivity {
         aboutRow(card, "硬件代号", null,
                 emptyTo(android.os.Build.DEVICE, "unknown") + " / "
                         + emptyTo(android.os.Build.BOARD, "unknown"), false, null);
+        // 2.30.422 在线人数：心跳 3 秒后才发第一拍，进来时可能还没值，轮询 2 秒刷到有为止
+        final int firstOnline = Presence.online();
+        aboutRow(card, "当前在线", "全国正在前台用 Git.App 的人数（约数）",
+                firstOnline >= 0 ? firstOnline + " 人" : "…", false, null);
+        if (firstOnline < 0) {
+            try {
+                LinearLayout lastRow = (LinearLayout) card.getChildAt(card.getChildCount() - 1);
+                final TextView oval = (TextView) lastRow.getChildAt(lastRow.getChildCount() - 1);
+                final Handler oh = new Handler(Looper.getMainLooper());
+                final Runnable[] tick = new Runnable[1];
+                final int[] tries = {0};
+                tick[0] = new Runnable() {
+                    @Override
+                    public void run() {
+                        int n = Presence.online();
+                        if (n >= 0) {
+                            oval.setText(n + " 人");
+                        } else if (++tries[0] > 8) {
+                            oval.setText("—");
+                        } else {
+                            oh.postDelayed(tick[0], 2000L);
+                        }
+                    }
+                };
+                oh.postDelayed(tick[0], 1500L);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static String emptyTo(String v, String fallback) {

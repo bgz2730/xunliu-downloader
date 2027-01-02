@@ -104,6 +104,11 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         CTX = this;
+        // 2.30.422：在线人数心跳（前台每 60s 一拍，静默失败，不影响启动）
+        try {
+            Presence.start(this);
+        } catch (Throwable ignored) {
+        }
         // 2.30.145：第一件事先把 SharedPreferences 体检一遍 —— 换机/恢复备份后类型错位会
         // 崩在启动路径上（表现出来就是「打开就闪退」），坏文件备份后重建，功能回默认但能开。
         try {

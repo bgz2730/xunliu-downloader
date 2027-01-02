@@ -16,8 +16,8 @@ android {
         applicationId "com.xunliu.downloader.xl"
         minSdk 24
         targetSdk 33
-        versionCode 621
-        versionName "2.30.421"
+        versionCode 622
+        versionName "2.30.422"
     }
 
     signingConfigs {

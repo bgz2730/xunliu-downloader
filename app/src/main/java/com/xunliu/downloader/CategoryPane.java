@@ -385,7 +385,8 @@ final class CategoryPane {
                 page++;
                 if (subIdx > 0 && page >= 10) page = 0;   // 子类最多翻 10 批（500 条），再绕回第 1 批
                 if (subIdx == 0) {
-                    int batches = Math.max(1, (allPool().size() + ALL_BATCH - 1) / ALL_BATCH);
+                    int batches = extraKw.isEmpty()
+                            ? Math.max(1, (allPool().size() + ALL_BATCH - 1) / ALL_BATCH) : 1;
                     if (page >= batches) page = 0;
                 }
                 exhausted = false;
@@ -633,6 +634,7 @@ final class CategoryPane {
     private boolean canLoadMore() {
         if (catIdx < 0) return false;
         if (subIdx > 0) return page < 9;                       // 子类：最多 10 批 500 条
+        if (!extraKw.isEmpty()) return false;                  // 全部 + 筛选：一次把全部子类词筛完
         int batches = Math.max(1, (allPool().size() + ALL_BATCH - 1) / ALL_BATCH);
         return page < batches - 1;                             // 全部：按子类关键词池分批聚合
     }
@@ -806,11 +808,26 @@ final class CategoryPane {
                 });
     }
 
-    /** 「全部」：每批并发聚合 ALL_BATCH 条子类关键词，合并去重后展示；滑到底继续下一批。 */
+    /** 把一批搜索结果并进 merged（按 fullName 去重）。 */
+    private static void putAll(Map<String, Repo> target, List<Repo> data) {
+        if (data == null) return;
+        for (Repo r : data) {
+            if (r != null && r.fullName != null) target.put(r.fullName, r);
+        }
+    }
+
+    /**
+     * 「全部」聚合：
+     * - 无筛选：每批并发 2 条子类词（每条 50），滑到底 / 换一批继续下一批，直到覆盖本类全部子类词；
+     * - 有筛选词：一次把本类全部子类词都带上筛选词筛完，主查询命中 <3 条时自动放宽 README 再搜
+     *   （修 2.30.457「子类搜得到、全部搜不到」：子类走了 README 放宽，全部没走）。
+     */
     private void loadAll(final int seq, final boolean append, final int targetPage) {
         final List<String> pool = allPool();
-        final int batches = Math.max(1, (pool.size() + ALL_BATCH - 1) / ALL_BATCH);
-        if (targetPage >= batches) {
+        final boolean filtered = !extraKw.isEmpty();
+        final int batches = filtered ? 1
+                : Math.max(1, (pool.size() + ALL_BATCH - 1) / ALL_BATCH);
+        if (!filtered && targetPage >= batches) {
             loading = false;
             exhausted = true;
             if (append) {
@@ -822,64 +839,147 @@ final class CategoryPane {
             }
             return;
         }
-        int from = targetPage * ALL_BATCH;
-        int to = Math.min(pool.size(), from + ALL_BATCH);
-        final List<String> tasks = new ArrayList<>(pool.subList(from, to));
-        if (append) {
-            dState.setText("正在加载第 " + (targetPage + 1) + "/" + batches + " 批「全部」：子类词 " + tasks.size() + " 条…");
+        final List<String> tasks = filtered
+                ? new ArrayList<>(pool)
+                : new ArrayList<>(pool.subList(targetPage * ALL_BATCH,
+                        Math.min(pool.size(), targetPage * ALL_BATCH + ALL_BATCH)));
+        if (filtered) {
+            dState.setText("正在本类全部 " + tasks.size() + " 条子类词里筛「" + extraKw
+                    + "」（命中少时自动放宽到 README）…");
+        } else if (append) {
+            dState.setText("正在加载第 " + (targetPage + 1) + "/" + batches + " 批「全部」：子类词 "
+                    + tasks.size() + " 条…");
         } else {
             dState.setText("正在第 " + (targetPage + 1) + "/" + batches + " 批聚合「全部」：子类词 "
                     + tasks.size() + " 条（共 " + pool.size() + " 条子类查询词）…");
         }
+
         final Map<String, Repo> merged = new LinkedHashMap<>();
-        final int[] left = {tasks.size()};
         final String[] firstErr = {null};
-        for (int i = 0; i < tasks.size(); i++) {
-            final String q = tasks.get(i);
-            GithubClient.searchPage(q, 1, "cat-all-" + catIdx + "-" + targetPage + "-" + i,
-                    new GithubClient.Callback<List<Repo>>() {
+        final boolean[] hitLimit = {false};
+        final int[] cursor = {0};
+        final int[] active = {0};
+        final int[] left = {tasks.size()};
+        final int MAXW = 2;
+        final Runnable[] pump = new Runnable[1];
+        final Runnable[] done = new Runnable[1];
+
+        done[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (seq != reqSeq) return;
+                String label = filtered
+                        ? (extraKw + " · " + tasks.size() + " 条子类词筛选")
+                        : (tasks.get(0) + (tasks.size() > 1 ? " 等 " + tasks.size() + " 条子类词聚合" : ""));
+                if (merged.isEmpty() && firstErr[0] == null) {
+                    final String tq = topicQuery(0);
+                    if (tq != null) {
+                        dState.setText("子类词没命中，再用话题标签 topic:" + CATS[catIdx]
+                                .topics[Math.floorMod(targetPage, CATS[catIdx].topics.length)] + " 补一层…");
+                        final String flabel = label;
+                        GithubClient.searchPage(tq, 1, "cat-all-topic-" + catIdx + "-" + targetPage,
+                                new GithubClient.Callback<List<Repo>>() {
+                                    @Override
+                                    public void onResult(List<Repo> tmore, String err3) {
+                                        if (seq != reqSeq) return;
+                                        putAll(merged, tmore);
+                                        deliverAll(seq, append, targetPage, merged, flabel,
+                                                err3 != null ? err3 : firstErr[0], pool.size(), filtered);
+                                    }
+                                });
+                        return;
+                    }
+                }
+                String err = hitLimit[0] ? "部分关键词被限流，点提示重试补齐" : firstErr[0];
+                deliverAll(seq, append, targetPage, merged, label, err, pool.size(), filtered);
+            }
+        };
+
+        pump[0] = new Runnable() {
+            @Override
+            public void run() {
+                while (active[0] < MAXW && cursor[0] < tasks.size()) {
+                    final int idx = cursor[0]++;
+                    final String q = tasks.get(idx);
+                    final String tag = "cat-all-" + catIdx + "-" + targetPage + "-" + idx;
+                    active[0]++;
+                    GithubClient.searchPage(q, 1, tag, new GithubClient.Callback<List<Repo>>() {
                         @Override
                         public void onResult(List<Repo> data, String error) {
                             if (seq != reqSeq) return;
-                            if (data != null) {
-                                for (Repo r : data) {
-                                    if (r != null && r.fullName != null) merged.put(r.fullName, r);
-                                }
+                            putAll(merged, data);
+                            if (error != null) {
+                                if (firstErr[0] == null) firstErr[0] = error;
+                                if (isRateLimited(error)) hitLimit[0] = true;
                             }
-                            if (error != null && firstErr[0] == null) firstErr[0] = error;
-                            left[0]--;
-                            if (left[0] > 0) return;
-                            String label = tasks.get(0) + (tasks.size() > 1 ? " 等 " + tasks.size() + " 条子类词聚合" : "");
-                            if (append) {
-                                int before = items.size();
-                                List<Repo> add = new ArrayList<>();
-                                for (Repo r : merged.values()) {
-                                    boolean dup = false;
-                                    for (Repo old : items) {
-                                        if (r.fullName.equals(old.fullName)) { dup = true; break; }
-                                    }
-                                    if (!dup) add.add(r);
-                                }
-                                loading = false;
-                                if (add.isEmpty()) {
-                                    exhausted = true;
-                                    dState.setOnClickListener(null);
-                                    dState.setText("已到底 · 共 " + before + " 个仓库 · 已覆盖本类全部 "
-                                            + pool.size() + " 条子类关键词");
-                                    return;
-                                }
-                                items.addAll(add);
-                                adapter.notifyDataSetChanged();
-                                page = targetPage;
-                                dState.setOnClickListener(null);
-                                dState.setText("已加载 " + items.size() + " 个仓库 · 第 " + (targetPage + 1)
-                                        + "/" + batches + " 批 · 子类词聚合 · 继续下滑加载更多");
+                            boolean low = data == null || data.size() < 3;
+                            if (!low || isRateLimited(error)) {
+                                finishOne();
                                 return;
                             }
-                            finish(seq, merged, label, targetPage, tasks.size() > 1, firstErr[0]);
+                            // 关键：全部里每条子类词命中少时也放宽 README（子类页一直有这一步）
+                            GithubClient.searchPage(q + " in:name,description,readme", 1, tag + "-w",
+                                    new GithubClient.Callback<List<Repo>>() {
+                                        @Override
+                                        public void onResult(List<Repo> more, String err2) {
+                                            if (seq != reqSeq) return;
+                                            putAll(merged, more);
+                                            if (err2 != null) {
+                                                if (firstErr[0] == null) firstErr[0] = err2;
+                                                if (isRateLimited(err2)) hitLimit[0] = true;
+                                            }
+                                            finishOne();
+                                        }
+                                    });
+                        }
+
+                        private void finishOne() {
+                            if (seq != reqSeq) return;
+                            active[0]--;
+                            left[0]--;
+                            if (left[0] == 0) {
+                                done[0].run();
+                            } else {
+                                pump[0].run();
+                            }
                         }
                     });
+                }
+            }
+        };
+        pump[0].run();
+    }
+
+    private void deliverAll(int seq, boolean append, int targetPage, Map<String, Repo> merged,
+                            String label, String err, int poolSize, boolean filtered) {
+        if (seq != reqSeq) return;
+        if (!append) {
+            finish(seq, merged, label, targetPage, true, err);
+            return;
         }
+        int before = items.size();
+        List<Repo> add = new ArrayList<>();
+        for (Repo r : merged.values()) {
+            boolean dup = false;
+            for (Repo old : items) {
+                if (r.fullName.equals(old.fullName)) { dup = true; break; }
+            }
+            if (!dup) add.add(r);
+        }
+        loading = false;
+        if (add.isEmpty()) {
+            exhausted = true;
+            dState.setOnClickListener(null);
+            dState.setText("已到底 · 共 " + before + " 个仓库 · 已覆盖本类全部 "
+                    + poolSize + " 条子类关键词");
+            return;
+        }
+        items.addAll(add);
+        adapter.notifyDataSetChanged();
+        page = targetPage;
+        dState.setOnClickListener(null);
+        dState.setText("已加载 " + items.size() + " 个仓库 · 第 " + (targetPage + 1)
+                + " 批 · 子类词聚合 · 继续下滑加载更多");
     }
 
     private void finish(int seq, Map<String, Repo> merged, final String q, int pg, boolean expanded, String error) {
@@ -901,8 +1001,10 @@ final class CategoryPane {
         } else {
             page = pg;
             dState.setOnClickListener(null);
+            boolean noMore = subIdx == 0 && !extraKw.isEmpty();
             dState.setText("找到 " + items.size() + " 个仓库 · 第 " + (pg + 1) + " 批 · 关键词：" + q
-                    + (expanded ? "（已合并同类关键词）" : "") + " · 滑到底自动加载更多");
+                    + (expanded ? "（已合并同类关键词）" : "")
+                    + (noMore ? " · 点卡片看详情和下载" : " · 滑到底自动加载更多"));
         }
     }
 }

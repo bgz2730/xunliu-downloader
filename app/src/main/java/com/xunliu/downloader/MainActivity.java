@@ -5248,6 +5248,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         navBar.setClipToOutline(false);
         dockBg = (DockView) findViewById(R.id.dockBg);
         if (dockBg != null) {
+            dockBg.setStyle(Prefs.navStyle(this));
             // 2.30.350：壳必须自带 elevation。设置页那层 host 是 4，壳一直是 0，
             // 于是进设置后壳被压在设置页实底下面 —— 真机就是「底栏玻璃背景消失，只剩图标和字浮着」。
             // 壳 9 < 图标条 10，内部层级（壳在字下）不变。
@@ -5283,8 +5284,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // 2.30.231 照稿：彩色水晶（未选）/ 冰白水晶（选中），文字深墨压在透明玻璃片上
         boolean darkDock = Ui.isDark(this);
-        int inactiveText = darkDock ? 0xFFC9C0DE : 0xFF4A5368;
-        int activeText = darkDock ? 0xFFFFFFFF : 0xFF1D2433;
+        int inactiveText = navIdleColor();
+        int activeText = navActiveColor();
         findViewById(R.id.navStore).setBackground(null);
         View storeBarV = findViewById(R.id.navStoreBar);
         if (storeBarV != null) storeBarV.setVisibility(View.GONE);
@@ -6309,6 +6310,54 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      *  否则「商店→设置→切页」会在滑出那 200ms 里看到商店的时钟天气从底下透出来。 */
     private boolean settingsExiting = false;
 
+    /** 2.30.472：底栏文字两态色 —— 柔光毛玻璃的选中字走主题强调色，其余沿用玻璃透镜上的深墨/白字。 */
+    private int navIdleColor() {
+        return Ui.isDark(this) ? 0xFFC9C0DE : 0xFF4A5368;
+    }
+
+    private int navActiveColor() {
+        if (Prefs.navStyle(this) == 1) return Theme.accent(this);
+        return Ui.isDark(this) ? 0xFFFFFFFF : 0xFF1D2433;
+    }
+
+    /** 2.30.472：切完底栏外观立刻就地重画壳 + 图标/文字染色，不用重建整页。 */
+    private void applyBottomBarStyle() {
+        int s = Prefs.navStyle(this);
+        if (dockBg != null) {
+            dockBg.setStyle(s);
+            dockBg.refresh();
+        }
+        if (settingsOpen()) {
+            paintSettingsTab(true);
+            return;
+        }
+        boolean dark = Ui.isDark(this);
+        int idle = navIdleColor(), active = navActiveColor();
+        int[] ids = {R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg,
+                R.id.navMe, R.id.navSettings};
+        int[] icons = {R.id.navStoreIcon, R.id.navCatIcon, R.id.navFollowIcon,
+                R.id.navMsgIcon, R.id.navMeIcon, R.id.navSettingsIcon};
+        int[] texts = {R.id.navStoreText, R.id.navCatText, R.id.navFollowText,
+                R.id.navMsgText, R.id.navMeText, R.id.navSettingsText};
+        for (int i = 0; i < ids.length; i++) {
+            boolean on = i < 5 && i == navSel;
+            View item = findViewById(ids[i]);
+            ImageView ic = (ImageView) findViewById(icons[i]);
+            TextView tx = (TextView) findViewById(texts[i]);
+            if (item != null) item.setBackground(null);
+            if (ic != null) {
+                paintDockIcon(ic, i, on);
+                ic.setAlpha(on ? 1f : (dark ? 0.96f : 0.88f));
+            }
+            if (tx != null) {
+                tx.setTextColor(on ? active : idle);
+                tx.getPaint().setFakeBoldText(on);
+                if (on && dark) tx.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
+                else tx.setShadowLayer(0, 0, 0, 0);
+            }
+        }
+    }
+
     /** 底栏图标两态：0 商店 / 1 分类 / 2 关注 / 3 消息 / 4 GitHub / 5 设置。彩色水晶 ↔ 冰白水晶。 */
     private void paintDockIcon(ImageView ic, int slot, boolean on) {
         if (ic == null) return;
@@ -6390,8 +6439,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         syncStoreLayers();   // 2.30.118：navSel 定了，商店层的可见性在这里统一落定
         // 2.30.228 照稿：磨砂紫（未选）/ 冰白（选中），选中那格压在液态透镜上
         boolean darkDock = Ui.isDark(this);
-        int inactiveText = darkDock ? 0xFFC9C0DE : 0xFF4A5368;
-        int activeText = darkDock ? 0xFFFFFFFF : 0xFF1D2433;
+        int inactiveText = navIdleColor();
+        int activeText = navActiveColor();
         if (navActiveBg == null) navActiveBg = Ui.navActive(this, ACCENT());
         // 透镜滑到目标格（没变就不动）
         // 2.30.349：透镜按「可见序列」的序号滑，净化只剩两格时 4 就是第 2 格
@@ -7325,8 +7374,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ImageView ic = (ImageView) findViewById(R.id.navSettingsIcon);
         TextView tx = (TextView) findViewById(R.id.navSettingsText);
         boolean darkDock = Ui.isDark(this);
-        int idleText = darkDock ? 0xFFC9C0DE : 0xFF4A5368;
-        int onText = darkDock ? 0xFFFFFFFF : 0xFF1D2433;
+        int idleText = navIdleColor();
+        int onText = navActiveColor();
         if (item != null) item.setBackground(null);
         if (ic != null) {
             paintDockIcon(ic, 5, on);
@@ -8090,6 +8139,30 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 pickDarkMode();
             }
         });
+        // 2.30.472：底栏外观（默认玻璃 / 柔光毛玻璃 / 液态玻璃气泡 / 透明液态玻璃 / 六项液态玻璃）
+        final SetRow[] navStyleRowRef = new SetRow[1];
+        navStyleRowRef[0] = settingsValueRow(g1, "底栏外观", "底部导航条的玻璃样式，点一下立刻换",
+                DockView.STYLE_NAMES[Prefs.navStyle(this)], "⇅", new Runnable() {
+                    @Override
+                    public void run() {
+                        pick("底栏外观", DockView.STYLE_NAMES,
+                                DockView.STYLE_NAMES[Prefs.navStyle(MainActivity.this)], new Pick() {
+                                    @Override
+                                    public void on(String value) {
+                                        int idx = 0;
+                                        for (int i = 0; i < DockView.STYLE_NAMES.length; i++) {
+                                            if (DockView.STYLE_NAMES[i].equals(value)) idx = i;
+                                        }
+                                        Prefs.setNavStyle(MainActivity.this, idx);
+                                        applyBottomBarStyle();
+                                        if (navStyleRowRef[0] != null && navStyleRowRef[0].value != null) {
+                                            navStyleRowRef[0].value.setText(DockView.STYLE_NAMES[idx] + " ⇅");
+                                        }
+                                        toast("已切换底栏外观：" + DockView.STYLE_NAMES[idx]);
+                                    }
+                                });
+                    }
+                });
         settingsToggle(g1, "界面动效", "关掉后入场、按压、骨架动画全部跳过，更省电更跟手",
                 Prefs.animOn(this), new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override

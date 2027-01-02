@@ -623,6 +623,21 @@ public final class Prefs {
         sp(c).edit().putInt("theme", id).apply();
     }
 
+    /** 2.30.472：底栏外观编号（见 DockView.STYLE_NAMES）。 */
+    public static int navStyle(Context c) {
+        try {
+            return Math.max(0, Math.min(DockView.STYLE_NAMES.length - 1,
+                    sp(c).getInt("nav_style", 0)));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    public static void setNavStyle(Context c, int id) {
+        sp(c).edit().putInt("nav_style",
+                Math.max(0, Math.min(DockView.STYLE_NAMES.length - 1, id))).apply();
+    }
+
     /**
      * 首页列表容器：true = 新版（整页唯一 RecyclerView），false = 旧版（ScrollView + 手写行）。
      *

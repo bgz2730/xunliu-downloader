@@ -25,6 +25,24 @@ import android.animation.ValueAnimator;
 public class DockView extends View {
 
     private static final int ITEMS = 6;
+
+    /** 2.30.472：底栏外观（设置 → 外观与交互 → 底栏外观）。 */
+    public static final String[] STYLE_NAMES = {
+            "默认玻璃", "柔光毛玻璃", "液态玻璃气泡", "透明液态玻璃", "六项液态玻璃"
+    };
+    private int style = 0;
+
+    public void setStyle(int s) {
+        int want = Math.max(0, Math.min(STYLE_NAMES.length - 1, s));
+        if (want == style) return;
+        style = want;
+        shReady = false;
+        invalidate();
+    }
+
+    public int style() {
+        return style;
+    }
     /** 2.30.349：真正参与排布的格数。净化时底栏只剩商店 + 设置两格，
      *  壳和透镜都必须按 2 格算；还按写死的 5 格算，一格只有 22dp，
      *  56dp 的透镜当场画到壳外面 —— 真机就是「选中片跑出胶囊、图标文字压边」。 */
@@ -286,15 +304,47 @@ public class DockView extends View {
         ensureShaders(w, h, dark);
         shell.set(0, 0, w, h);
 
-        // ---------- 1 壳底：155° 四段白玻璃（中性，无紫）
+        // ---------- 1 壳底：按底栏外观选玻璃配方（2.30.472）
+        final int accent = Theme.accent(getContext());
+        final boolean soft = style == 1;
+        final boolean ultra = style == 3;
+        final boolean six = style == 4;
         p.setStyle(Paint.Style.FILL);
-        // 深色下玻璃要落在「墨紫」这一族里 —— 纯白半透叠暗底就是一块脏灰。
-        // 浅色页是白底，纯白玻璃叠白就是一块死白，先垫一层极淡墨蓝雾才有层次。
-        p.setShader(dark ? shShellDark : shShellLight);
-        cv.drawRoundRect(shell, r, r, p);
-        p.setShader(dark ? shGlassDark : shGlassLight);
-        cv.drawRoundRect(shell, r, r, p);
-        p.setShader(null);
+        if (style == 0) {
+            // 默认：155° 四段白玻璃（中性，无紫）
+            p.setShader(dark ? shShellDark : shShellLight);
+            cv.drawRoundRect(shell, r, r, p);
+            p.setShader(dark ? shGlassDark : shGlassLight);
+            cv.drawRoundRect(shell, r, r, p);
+            p.setShader(null);
+        } else {
+            final int[] cols;
+            if (soft) {
+                cols = dark ? new int[]{0xEB20252D, 0xDF191D24}
+                        : new int[]{0xF5FFFFFF, 0xE8F7FAFF, 0xDEFFFFFF};
+            } else if (style == 2) {
+                cols = dark ? new int[]{0x9920252D, 0x66171C24}
+                        : new int[]{0xA6FFFFFF, 0x66F2F7FF};
+            } else if (ultra) {
+                cols = dark ? new int[]{0x661F242C, 0x45161A21}
+                        : new int[]{0x5CFFFFFF, 0x26FFFFFF};
+            } else {
+                cols = dark ? new int[]{0x7320252D, 0x4D171C24}
+                        : new int[]{0x70FFFFFF, 0x33F6FAFF};
+            }
+            p.setShader(new LinearGradient(0, 0, w * 0.9f, h, cols,
+                    cols.length == 3 ? new float[]{0f, 0.5f, 1f} : new float[]{0f, 1f},
+                    Shader.TileMode.CLAMP));
+            cv.drawRoundRect(shell, r, r, p);
+            // 液态系在壳里混一层当前主题色，玻璃才不是死白
+            if (!soft) {
+                p.setShader(null);
+                p.setColor(Theme.withAlpha(accent, ultra ? 0x18 : 0x22));
+                cv.drawRoundRect(shell, r, r, p);
+            } else {
+                p.setShader(null);
+            }
+        }
 
         // 壳内阴影：上沿 1.5dp 白、下沿 1.5dp 黑、左右各 1dp
         clipPath.reset();
@@ -338,65 +388,117 @@ public class DockView extends View {
         cv.drawRoundRect(tmpC, dp(0.7f), dp(0.7f), p);
         p.setShader(null);
 
+        // 液态系底部折射焦散：一条主题色细光带（透明液态 / 六项 / 气泡共用）
+        if (style >= 2) {
+            p.setColor(Theme.withAlpha(accent, ultra ? 0x66 : 0x55));
+            tmpC.set(dp(22), h - dp(3.4f), w - dp(22), h - dp(1.2f));
+            cv.drawRoundRect(tmpC, dp(1.1f), dp(1.1f), p);
+        }
+
         // ---------- 2 拖尾：2.30.235 按用户要求整段去掉（切换时那根跟着跑的小横条）
 
-        // ---------- 3 选中玻璃片 56×50 顶 7
+        // ---------- 3 选中态：柔光毛玻璃=图标小胶囊+顶部指示点；其余=滑动玻璃透镜
         float cx = (lensLeft < 0 ? targetLeft(sel) : lensLeft);
-        float lw = lensW() * stretchX;
-        float lh = dp(LENS_H) * stretchY;
-        float lx = cx + (lensW() - lw) / 2f;
-        float ly = dp(LENS_TOP) + (dp(LENS_H) - lh) / 2f;
-        lensRect.set(lx, ly, lx + lw, ly + lh);
-        float lr = lh / 2f;
+        float cell = itemW();
+        if (soft) {
+            float pw = Math.max(dp(28), Math.min(dp(44), cell - dp(8)));
+            float ph = dp(30);
+            float px = cx + (lensW() - pw) / 2f;
+            float py = dp(7);
+            lensRect.set(px, py, px + pw, py + ph);
+            float pr = ph / 2f;
+            p.setColor(0x1A141A26);
+            tmpD.set(lensRect);
+            tmpD.offset(0, dp(2f));
+            cv.drawRoundRect(tmpD, pr, pr, p);
+            p.setColor(Theme.withAlpha(accent, dark ? 0x40 : 0x26));
+            cv.drawRoundRect(lensRect, pr, pr, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1f));
+            p.setColor(Theme.withAlpha(accent, dark ? 0x88 : 0x55));
+            cv.drawRoundRect(lensRect, pr, pr, p);
+            p.setStyle(Paint.Style.FILL);
+            // 顶部小指示点（替代上一版底部灰色椭圆）
+            p.setColor(accent);
+            cv.drawCircle(cx + lensW() / 2f, dp(3.2f), dp(2f), p);
+        } else {
+            float lw = lensW() * stretchX;
+            float lh = dp(LENS_H) * stretchY;
+            if (six) {
+                lw = Math.max(dp(26), Math.min(cell - dp(6), lensW())) * stretchX;
+                lh = (h - dp(12)) * stretchY;
+            }
+            float lx = cx + (lensW() - lw) / 2f;
+            float ly = dp(LENS_TOP) + (dp(LENS_H) - lh) / 2f;
+            lensRect.set(lx, ly, lx + lw, ly + lh);
+            float lr = lh / 2f;
 
-        // 投影 0 3px 8px rgba(20,26,38,.10)
-        p.setColor(0x1A141A26);
-        tmpD.set(lensRect);
-        tmpD.offset(0, dp(2.6f));
-        cv.drawRoundRect(tmpD, lr, lr, p);
+            // 投影
+            p.setColor(0x1A141A26);
+            tmpD.set(lensRect);
+            tmpD.offset(0, dp(2.6f));
+            cv.drawRoundRect(tmpD, lr, lr, p);
 
-        // 本体：158° 白 74% → 42% → #EEF2F8 46%
-        if (dark) {
-            p.setColor(0x401C1630);
+            if (dark) {
+                p.setColor(style == 0 ? 0x401C1630 : 0x2E1C1630);
+                cv.drawRoundRect(lensRect, lr, lr, p);
+            }
+            int[] lensCols;
+            if (style == 2) {
+                lensCols = dark ? new int[]{0xD9FFFFFF, 0x99FFFFFF, Theme.withAlpha(accent, 0x55)}
+                        : new int[]{0xF2FFFFFF, 0xC4FFFFFF, Theme.withAlpha(accent, 0x3A)};
+            } else if (ultra) {
+                lensCols = dark ? new int[]{0x80FFFFFF, 0x4DFFFFFF, Theme.withAlpha(accent, 0x2E)}
+                        : new int[]{0xB3FFFFFF, 0x73FFFFFF, Theme.withAlpha(accent, 0x24)};
+            } else if (six) {
+                lensCols = dark ? new int[]{0xB3FFFFFF, 0x73FFFFFF, Theme.withAlpha(accent, 0x36)}
+                        : new int[]{0xD1FFFFFF, 0x99FFFFFF, Theme.withAlpha(accent, 0x2E)};
+            } else {
+                lensCols = dark ? new int[]{0xCCFFFFFF, 0x80FFFFFF, 0x8CF4F1FF}
+                        : new int[]{0xEDFFFFFF, 0xBFFFFFFF, 0xA8E4ECF7};
+            }
+            p.setShader(new LinearGradient(lx, ly, lx + lw * 0.35f, ly + lh, lensCols,
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
             cv.drawRoundRect(lensRect, lr, lr, p);
-        }
-        p.setShader(new LinearGradient(lx, ly, lx + lw * 0.35f, ly + lh, dark ? new int[]{
-                0xCCFFFFFF, 0x80FFFFFF, 0x8CF4F1FF
-        } : new int[]{
-                0xEDFFFFFF, 0xBFFFFFFF, 0xA8E4ECF7
-        }, new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawRoundRect(lensRect, lr, lr, p);
-        p.setShader(null);
+            p.setShader(null);
 
-        // 2.30.236：选中片顶部那条白色小横条（原稿的 inset 高光）按用户要求去掉，
-        // 只留下沿的暗边压形，玻璃片上不再有独立横线
-        p.setColor(dark ? 0x0F000000 : 0x22000000);
-        tmpA.set(lx + dp(3), ly + lh - dp(6.4f), lx + lw - dp(3), ly + lh - dp(1.6f));
-        cv.drawRoundRect(tmpA, dp(2.6f), dp(2.6f), p);
+            // 沿下暗边压形
+            p.setColor(dark ? 0x0F000000 : 0x22000000);
+            tmpA.set(lx + dp(3), ly + lh - dp(6.4f), lx + lw - dp(3), ly + lh - dp(1.6f));
+            cv.drawRoundRect(tmpA, dp(2.6f), dp(2.6f), p);
 
-        // ::before 高光椭圆：left 11 top 5 26×9、白 88%、转 -8°
-        int s2 = cv.save();
-        cv.rotate(-8f, lx + dp(24), ly + dp(9.5f));
-        p.setShader(new RadialGradient(lx + dp(24), ly + dp(9.5f), dp(14),
-                0xE0FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        tmpB.set(lx + dp(11), ly + dp(5), lx + dp(37), ly + dp(14));
-        cv.drawOval(tmpB, p);
-        p.setShader(null);
-        cv.restoreToCount(s2);
+            // 顶部高光椭圆
+            int s2 = cv.save();
+            cv.rotate(-8f, lx + dp(24), ly + dp(9.5f));
+            p.setShader(new RadialGradient(lx + dp(24), ly + dp(9.5f), dp(14),
+                    0xE0FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            tmpB.set(lx + dp(11), ly + dp(5), lx + dp(37), ly + dp(14));
+            cv.drawOval(tmpB, p);
+            p.setShader(null);
+            cv.restoreToCount(s2);
 
-        // 白描边 1px rgba(255,255,255,.82)
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(dp(1));
-        if (!dark) {
-            p.setColor(0x381A2433);
+            // 描边
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(style == 2 ? 1.4f : 1f));
+            if (!dark) {
+                p.setColor(0x381A2433);
+                cv.drawRoundRect(lensRect, lr, lr, p);
+            }
+            if (ultra) p.setColor(Theme.withAlpha(accent, 0x99));
+            else p.setColor(0xE6FFFFFF);
             cv.drawRoundRect(lensRect, lr, lr, p);
+            p.setStyle(Paint.Style.FILL);
+
+            // 液态气泡 / 透明液态：选中片底部折射细弧光
+            if (style >= 2) {
+                p.setColor(Theme.withAlpha(accent, style == 2 ? 0x88 : 0x66));
+                tmpA.set(lx + dp(10), ly + lh - dp(4.4f), lx + lw - dp(10), ly + lh - dp(2.4f));
+                cv.drawRoundRect(tmpA, dp(1.2f), dp(1.2f), p);
+            }
         }
-        p.setColor(0xD1FFFFFF);
-        cv.drawRoundRect(lensRect, lr, lr, p);
-        p.setStyle(Paint.Style.FILL);
 
         // ---------- 4 细线涟漪：从原位扩到 1.2 倍、白 72%
-        if (ripple >= 0 && ripple <= 1 && rippleIndex >= 0) {
+        if (!soft && ripple >= 0 && ripple <= 1 && rippleIndex >= 0) {
             float bx = targetLeft(rippleIndex);
             float sc = 1f + 0.20f * ripple;
             float rw = lensW() * sc, rh = dp(LENS_H) * sc;

@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.426（本版）\n\n"
+                "v2.30.427（本版）\n\n"
+                        + "在线人数直接写进首页更新条 —\n"
+                        + "① 「都是最新版，没活儿要干」那行换成「当前在线 N 人 · 累计使用 M 人」，没拿到数时显示占位「…」；\n"
+                        + "② 有应用可更新时那行照旧显示「↑ N 个应用有新版本」；\n"
+                        + "③ 去掉单独那枚 onlineChip。\n\n"
+                        +                 "v2.30.426\n\n"
                         + "首页在线人数没出来 · 补丁 —\n"
                         + "① 首页 onlineChip 没拿到数时也先显示占位「当前在线 … · 累计使用 …」，不再整条藏起来；\n"
                         + "② Presence 首拍从 1.5 秒起（原来 3 秒），超时 3→5 秒，MainActivity.onResume 里 Presence.kick 立刻补一拍；\n"

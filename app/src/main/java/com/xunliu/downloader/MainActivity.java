@@ -1398,18 +1398,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     };
 
     private void updateOnlineChip() {
-        TextView v = findViewById(R.id.onlineChip);
+        // 2.30.427：直接写进更新条 tipText，顶掉「都是最新版，没活儿要干」；有新版本时那行留给「↑ N 个应用有新版本」
+        if (statUpd > 0) return;
+        TextView v = findViewById(R.id.tipText);
         if (v == null) return;
         int o = Presence.online();
         int t = Presence.total();
-        // 还没拿到值也显示占位，能看到这行在跑，心跳回来自然换成数字
         String s = (o >= 0 ? "当前在线 " + o + " 人" : "当前在线 …")
                 + "  ·  " + (t >= 0 ? "累计使用 " + t + " 人" : "累计使用 …");
-        if (!s.equals(v.getText().toString())) {
-            v.setText(s);
-            if (v.getBackground() == null) v.setBackground(Ui.chip(MainActivity.this, Ui.R_BTN));
-            v.setVisibility(View.VISIBLE);
-        }
+        if (!s.equals(v.getText().toString())) v.setText(s);
     }
 
     private void refreshHomeSub() {
@@ -1452,8 +1449,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     tipGo.setVisibility(View.VISIBLE);
                 }
             } else {
-                tipText.setText("都是最新版，没活儿要干");
                 if (tipGo != null) tipGo.setVisibility(View.GONE);
+                statUpd = 0;   // 先把旧的可更新数清掉，updateOnlineChip 里才不会被 statUpd>0 挡回
+                updateOnlineChip();
             }
         }
         // 2.30.201：把可更新数留给快捷入口角标

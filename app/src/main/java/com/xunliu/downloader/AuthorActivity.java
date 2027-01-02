@@ -1024,13 +1024,19 @@ public class AuthorActivity extends AppCompatActivity {
 
     /** 作者主卡的底：稿里是纯白 + 1px 淡粉边 + 20dp 圆角。 */
     private android.graphics.drawable.Drawable authorCardBg() {
+        // 2.30.470：作者主卡/仓库卡外框圆角跟主题配色走
+        int accent = Theme.accent(this);
         android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        Ui.isDark(this) ? new int[]{Theme.mix(0xFF171A20, accent, 0.11f),
+                                Theme.mix(0xFF171A20, accent, 0.05f)}
+                                : new int[]{Theme.mix(0xFFFFFFFF, accent, 0.035f),
+                                        Theme.mix(0xFFFFFFFF, accent, 0.10f)});
         g.setCornerRadius(Ui.dp(this, 20f));
-        g.setColor(Ui.isDark(this) ? 0xFF171A20 : 0xFFFFFFFF);
-        g.setStroke(Ui.dp(this, 1f),
-                Ui.isDark(this) ? Ui.withAlpha(Theme.accent(this), 0x3D) : 0xFFF1E3EA);
+        g.setStroke(Ui.dp(this, 1f), Ui.isDark(this)
+                ? Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.45f), 0x3D)
+                : Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.42f), 0xF0));
         return g;
     }
 

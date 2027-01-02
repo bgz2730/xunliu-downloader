@@ -12,7 +12,13 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.469（本版）\n\n"
+                "v2.30.470（本版）\n\n"
+                        + "资源卡外框圆角逐卡跟随主题配色：\n"
+                        + "① 首页 / 商店 / 分类 / 热门 / 搜索结果的资源卡（StoreAdapter.rowCard / decorateSearch）原写死白底或深灰底+固定淡紫描边，现统一走 resCard：浅色白里混当前强调色渐变、深色板岩里混强调色渐变，1dp 描边同色系，20dp/16dp 圆角不变；\n"
+                        + "② 关注页资源小卡 FollowPage.rowCard 同步换主题色淡染底 + 同色系描边（14dp 圆角不变）；\n"
+                        + "③ 作者页主卡/仓库卡 AuthorActivity.authorCardBg 同步；首页「全部 / 热门仓库」分段控件外胶囊底从固定粉白改白混主题色；\n"
+                        + "④ 切配色后 MainActivity recreate，新配色重画所有资源卡；上一版 2.30.469 全部弹窗/浮层换肤保留。\n\n"
+                        + "v2.30.469\n\n"
                         + "全应用大圆角窗口跟随主题配色（6 套配色切换后整套窗口换皮）：\n"
                         + "① 统一居中卡 CenterSheet（设置项单选/子页/内存/下载任务/模型选择/令牌/权限自检/设备信息/公告/筛选/排序/介绍/链接/下载方式等 20 余处）的卡面渐变、描边、把手、关闭圆钮、输入框、选项卡选中态与主/次按钮全部改取 Theme.winTop/winBottom/winStroke/winHandle/winField/winFieldLine/winSel* 与 Theme.accent，不再写死白/深灰/蓝紫；\n"
                         + "② 底部与穿透壳 Sheet：sheetBg / sheetFlat（含液态玻璃分支）/ pierceCard / 顶部把手统一跟主题配色；菜单长文本滚动块、搜索面板手柄/关闭钮/输入框同步；\n"

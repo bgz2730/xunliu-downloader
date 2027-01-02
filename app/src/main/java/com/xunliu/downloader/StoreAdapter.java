@@ -190,14 +190,24 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
      * 滚动时是一整面白墙，行没有边界。拆卡后卡与卡之间留 9dp 缝（XML 里 marginBottom）。
      */
     private static android.graphics.drawable.GradientDrawable rowCard(Context c) {
+        // 2.30.470：资源卡外框圆角跟当前主题配色走（浅色白里混强调色，深色板岩里混强调色，描边同色系）
+        return resCard(c, 20f);
+    }
+
+    /** 资源卡统一底：圆角 + 主题配色淡染渐变 + 同色系描边（首页/商店/分类/搜索共用）。 */
+    private static android.graphics.drawable.GradientDrawable resCard(Context c, float radiusDp) {
         boolean dark = Ui.isDark(c);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        // 2.30.213：方案D 的卡是「纯白 + 1px 淡粉边」，不是半透明白（原来透出底色，粉页上发灰）
-        g.setColor(dark ? 0xFF171A20 : 0xFFFFFFFF);
-        // 2.30.320：17 -> 20。首页/商店一屏里「块卡」只有一档圆角，跟 hero 双卡同一弧
-        g.setCornerRadius(Ui.dp(c, 20f));
-        g.setStroke(Ui.dp(c, 1f), dark ? Ui.withAlpha(Theme.accent(c), 0x3D) : 0xFFECE6FB);
+        int accent = Theme.accent(c);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{Theme.mix(0xFF171A20, accent, 0.11f),
+                                Theme.mix(0xFF171A20, accent, 0.05f)}
+                                : new int[]{Theme.mix(0xFFFFFFFF, accent, 0.035f),
+                                        Theme.mix(0xFFFFFFFF, accent, 0.10f)});
+        g.setCornerRadius(Ui.dp(c, radiusDp));
+        g.setStroke(Ui.dp(c, 1f), dark ? Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.45f), 0x3D)
+                : Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.42f), 0xF0));
         return g;
     }
 
@@ -473,13 +483,8 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         boolean dark = Ui.isDark(ctx);
         // 2.30.306：白卡回来了 —— 2.30.305 去掉之后一行行贴在卡底上，没有边界，看着是一整片糊的。
         // 照原样：白底 / 1px #E2E8F0 / 16dp 圆角（深色 #14171C + #262C36）。
-        android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        g.setCornerRadius(Ui.dp(ctx, 16f));
-        g.setColor(dark ? 0xFF14171C : 0xFFFFFFFF);
-        g.setStroke(Ui.dp(ctx, 1f), dark ? 0xFF262C36 : 0xFFE2E8F0);
-        v.setBackground(g);
+        // 2.30.470：搜索结果卡外框圆角同样跟主题配色走
+        v.setBackground(resCard(ctx, 16f));
         TextView nm = v.findViewById(R.id.name);
         if (nm != null) nm.setTextSize(15f);
         TextView mt = v.findViewById(R.id.meta);

@@ -2406,7 +2406,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 内部两段无间隙，选中段是实心 accent。原来是两个各自带底的独立 chip。
         row.setPadding(dp(3), dp(3), dp(3), dp(3));
         row.setBackground(Ui.solid(this, 99f,
-                Ui.isDark(this) ? Ui.withAlpha(ACCENT(), 0x24) : 0xFFF5E8EE));
+                Ui.isDark(this) ? Ui.withAlpha(ACCENT(), 0x24)
+                        : Theme.mix(0xFFFFFFFF, ACCENT(), 0.14f)));
         int padH = dp(9);
         // 只保留「全部」：其它归类都收起来，列表不再被分类拆碎
         for (final String cat : new String[]{"全部", "热门仓库"}) {

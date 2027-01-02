@@ -691,13 +691,19 @@ public final class FollowPage {
     }
 
     private android.graphics.drawable.GradientDrawable rowCard() {
+        // 2.30.470：关注页资源小卡外框圆角跟当前主题配色走
         boolean dark = Ui.isDark(act);
+        int accent = Theme.accent(act);
         android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        g.setColor(dark ? 0xF2171A20 : 0xF2FFFFFF);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{Theme.mix(0xFF171A20, accent, 0.11f),
+                                Theme.mix(0xFF171A20, accent, 0.05f)}
+                                : new int[]{Theme.mix(0xFFFFFFFF, accent, 0.035f),
+                                        Theme.mix(0xFFFFFFFF, accent, 0.10f)});
         g.setCornerRadius(Ui.dp(act, 14));
-        g.setStroke(Ui.dp(act, 1), dark ? 0x1FFFFFFF : 0x66FFFFFF);
+        g.setStroke(Ui.dp(act, 1), dark ? Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.45f), 0x3D)
+                : Ui.withAlpha(Theme.mix(0xFFFFFFFF, accent, 0.42f), 0xF0));
         return g;
     }
 

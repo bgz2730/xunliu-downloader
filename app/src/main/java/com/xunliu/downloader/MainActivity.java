@@ -6359,11 +6359,54 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
     }
 
-    /** 底栏图标两态：0 商店 / 1 分类 / 2 关注 / 3 消息 / 4 GitHub / 5 设置。彩色水晶 ↔ 冰白水晶。 */
+    /** 底栏图标两态：0 商店 / 1 分类 / 2 关注 / 3 消息 / 4 GitHub / 5 设置。
+     *  2.30.474：图标也按底栏外观切换——默认玻璃保留彩色水晶；柔光毛玻璃/液态气泡/透明液态
+     *  用四份 HTML 同款 24 网格线性描边图标（选中描边加粗、选中走主题色或稿子蓝）；6 项液态
+     *  玻璃用《6项液态玻璃底部导航》同款渐变填充图标（商店紫、分类蓝、关注粉、消息天蓝、
+     *  GitHub 蓝、设置紫）。 */
+    private static final int[] DOCK_LINE_OFF = {
+            R.drawable.ic_dock_line_shop, R.drawable.ic_dock_line_cat,
+            R.drawable.ic_dock_line_follow, R.drawable.ic_dock_line_msg,
+            R.drawable.ic_dock_line_gh, R.drawable.ic_dock_line_settings};
+    private static final int[] DOCK_LINE_ON = {
+            R.drawable.ic_dock_line_shop_on, R.drawable.ic_dock_line_cat_on,
+            R.drawable.ic_dock_line_follow_on, R.drawable.ic_dock_line_msg_on,
+            R.drawable.ic_dock_line_gh_on, R.drawable.ic_dock_line_settings_on};
+    private static final int[] DOCK_GRAD = {
+            R.drawable.ic_dock_grad_shop, R.drawable.ic_dock_grad_cat,
+            R.drawable.ic_dock_grad_follow, R.drawable.ic_dock_grad_msg,
+            R.drawable.ic_dock_grad_gh, R.drawable.ic_dock_grad_settings};
+
     private void paintDockIcon(ImageView ic, int slot, boolean on) {
         if (ic == null) return;
+        int i = Math.max(0, Math.min(5, slot));
+        int st = Prefs.navStyle(this);
+        if (st == 4) {
+            ic.setColorFilter(null);
+            ic.setImageResource(DOCK_GRAD[i]);
+            ic.setScaleX(on ? 1.08f : 1f);
+            ic.setScaleY(on ? 1.08f : 1f);
+            return;
+        }
+        ic.setScaleX(1f);
+        ic.setScaleY(1f);
+        if (st >= 1) {
+            ic.setImageResource(on ? DOCK_LINE_ON[i] : DOCK_LINE_OFF[i]);
+            int tint;
+            if (on) {
+                if (st == 1) {
+                    tint = Theme.accent(this);
+                } else {
+                    tint = Ui.isDark(this) ? 0xFF93C5FD : 0xFF1D4ED8;
+                }
+            } else {
+                tint = navIdleColor();
+            }
+            ic.setColorFilter(tint);
+            return;
+        }
         int res;
-        switch (slot) {
+        switch (i) {
             case 1:
                 res = on ? R.drawable.ic_dock_cat_on : R.drawable.ic_dock_cat;
                 break;

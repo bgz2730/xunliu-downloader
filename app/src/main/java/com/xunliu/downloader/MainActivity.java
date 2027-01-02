@@ -275,6 +275,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         refreshHomeSub();
         // 2.30.425：首页显示在线人数 / 累计使用（Presence 心跳回来就变，3 秒看一次静态值，开销为零）
+        // 2.30.435：顶条只留在线人数 / 累计使用，先立刻写一遍占位，别空白等 800ms
+        updateOnlineChip();
         ONLINE_H.postDelayed(ONLINE_TICK, 800L);
         // 2.30.85：首页「检查更新」整块下线（公告顶到它原来的位置），手动更新走设置页/弹窗
         View sortEntry = findViewById(R.id.sortEntry);
@@ -599,7 +601,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             tipStripV.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    openPanel(HomePanel.TAB_FOLLOW);
+                    // 2.30.435：顶条不再挂「去更新」，点一下顺手刷在线人数
+                    try { Presence.kick(MainActivity.this); } catch (Throwable ignored) {
+                    }
+                    updateOnlineChip();
                 }
             });
         }
@@ -1499,10 +1504,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     };
 
     private void updateOnlineChip() {
-        // 2.30.427：直接写进更新条 tipText，顶掉「都是最新版，没活儿要干」；有新版本时那行留给「↑ N 个应用有新版本」
-        if (statUpd > 0) return;
+        // 2.30.435：顶条固定只写在线人数 / 累计使用，永远不被「N 个应用有新版本」顶掉；
+        // 更新数只留在快捷入口「更新」角标上（statUpd）。
         TextView v = findViewById(R.id.tipText);
         if (v == null) return;
+        TextView go = findViewById(R.id.tipGo);
+        if (go != null && go.getVisibility() != View.GONE) {
+            go.setText("");
+            go.setVisibility(View.GONE);
+        }
         int o = Presence.online();
         int t = Presence.total();
         String s = (o >= 0 ? "当前在线 " + o + " 人" : "当前在线 …")
@@ -1511,23 +1521,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private void refreshHomeSub() {
-        TextView sub = findViewById(R.id.subtitle);
-        if (sub == null) return;
-        int n = 0, upd = 0;
-        try {
-            java.util.List<Follows.Item> list = Follows.all(this);
-            n = list == null ? 0 : list.size();
-            for (Follows.Item it : list) {
-                try {
-                    String remote = Ver.strip(it.remote());
-                    Detect.Result r = Detect.of(this, it.repo(), it, "");
-                    if (r != null && r.exists() && !TextUtils.isEmpty(remote)
-                            && Ver.cmp(remote, r.ver) > 0) upd++;
-                } catch (Throwable ignored) {
-                }
-            }
-        } catch (Throwable ignored) {
-        }
         // 2.30.212：副行固定是「地区 · 温度区间」，由 applySky 写；
         // 天气提示/AI 问候改写到独立那张 weatherTip 卡，两者不再抢同一行。
         String head = TextUtils.isEmpty(aiGreet) ? Sky.tip(this) : aiGreet;
@@ -1537,30 +1530,46 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             tipV.setBackground(Ui.subtle(this, 12f));
             tipV.setVisibility(View.VISIBLE);
         }
-        // 2.30.213：这三个数收进 Bento 底下那条整行更新条 —— 左边一句状态，右边「去更新 →」。
-        // 原来那枚 homeStat 胶囊跟 Hero 右侧挤在同一行，现在整条横跨一行，数字和动作都在一条线上。
-        TextView tipText = findViewById(R.id.tipText);
+        // 2.30.435：顶条不再写「↑ N 个应用有新版本 / 去更新」公告，固定只显示在线人数。
         TextView tipGo = findViewById(R.id.tipGo);
-        if (tipText != null) {
-            if (upd > 0) {
-                tipText.setText("↑ " + upd + " 个应用有新版本");
-                if (tipGo != null) {
-                    tipGo.setText("去更新 →");
-                    tipGo.setTextColor(ACCENT());
-                    tipGo.setVisibility(View.VISIBLE);
-                }
-            } else {
-                if (tipGo != null) tipGo.setVisibility(View.GONE);
-                statUpd = 0;   // 先把旧的可更新数清掉，updateOnlineChip 里才不会被 statUpd>0 挡回
-                updateOnlineChip();
-            }
+        if (tipGo != null) {
+            tipGo.setText("");
+            tipGo.setVisibility(View.GONE);
         }
-        // 2.30.201：把可更新数留给快捷入口角标
-        statUpd = upd;
-        // 2.30.202：数字变了就重画角标（这里是唯一入口）
-        applyQuickBadges();
-        // 2.30.224：软件介绍条里的「N 个资源」跟着列表刷新
-        refreshIntroLine();
+        updateOnlineChip();
+        // 2.30.435：关注列表逐条 Detect（包管理器查询 + 版本比较）搬到后台线程，
+        // 原来在 onCreate/onResume 主线程跑，关注多了直接拖慢首帧和点开面板。
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int upd = 0;
+                try {
+                    java.util.List<Follows.Item> list = Follows.all(app);
+                    for (Follows.Item it : list) {
+                        try {
+                            String remote = Ver.strip(it.remote());
+                            Detect.Result r = Detect.of(app, it.repo(), it, "");
+                            if (r != null && r.exists() && !TextUtils.isEmpty(remote)
+                                    && Ver.cmp(remote, r.ver) > 0) upd++;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                final int fUpd = upd;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        statUpd = fUpd;
+                        updateOnlineChip();
+                        applyQuickBadges();
+                        refreshIntroLine();
+                    }
+                });
+            }
+        }, "home-sub").start();
     }
 
     /** 首页「版本 v…」：读安装包真值，别再用写死的常量（以前常量和 build.gradle 对不上，截图里能看到落后几版）。 */
@@ -3595,6 +3604,27 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             scheduleLimitRecover();
             return;
         }
+        // 2.30.435：首屏秒出 —— 上次同一排序的榜单存在本地，冷启动先贴上去再后台刷新，
+        // 不再干等网络（原来最长 12s 才出内容）。
+        if (reset && !silentNext && shownRepos.isEmpty()) {
+            java.util.List<Repo> snap = readDiscoverSnap(recSort);
+            if (snap != null && !snap.isEmpty()) {
+                repos.clear();
+                repos.addAll(snap);
+                shownRepos.clear();
+                shownRepos.addAll(snap);
+                seen.clear();
+                for (Repo r : snap) {
+                    if (r != null && r.fullName != null) seen.add(r.fullName);
+                }
+                showRepos(true);
+                showSkeleton(false);
+                if (storeHint != null) storeHint.setText("先显示上次的，正在后台刷新…");
+                silentNext = true;
+                loadDiscover(reset);
+                return;
+            }
+        }
         final int myReq = ++reqSeq;
         loadingStore = true;
         setSearchMode(false);
@@ -3833,6 +3863,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
 
         showRepos(reset);
+        // 2.30.435：发现榜结果落盘，下次冷启动直接拿来先贴屏
+        if (isDiscoverCat(currentCat) && !usedHot && !shownRepos.isEmpty()) {
+            saveDiscoverSnap(recSort, new java.util.ArrayList<>(shownRepos));
+        }
         logBatch(acc == null ? 0 : acc.size(), shownRepos.size());
         if (btnMore != null) {
             btnMore.setText("加载更多");
@@ -3856,6 +3890,123 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
             }, 400);
         }
+    }
+
+    // ------------------------------------------------------------ 首页发现榜本地快照（2.30.435）
+
+    private static final String DISCOVER_SNAP = "home_discover_snap.json";
+    private static final long DISCOVER_SNAP_TTL = 24L * 3600L * 1000L;
+
+    /** 读上次发现榜快照；排序口径不一致或超过 24 小时就当没有。 */
+    private java.util.List<Repo> readDiscoverSnap(String sortMode) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), DISCOVER_SNAP);
+            if (!f.exists() || f.length() <= 0 || f.length() > 512 * 1024) return null;
+            // minSdk 24：不用 java.nio.file.Files（API 26 才有），老老实实流读
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            java.io.FileInputStream fi = new java.io.FileInputStream(f);
+            try {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = fi.read(buf)) > 0) {
+                    bo.write(buf, 0, n);
+                    if (bo.size() > 512 * 1024) return null;
+                }
+            } finally {
+                fi.close();
+            }
+            String body = new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            org.json.JSONObject root = new org.json.JSONObject(body);
+            String mode = root.optString("sort", "");
+            if (!sortMode.equals(mode)) return null;
+            long at = root.optLong("at", 0);
+            if (at <= 0 || System.currentTimeMillis() - at > DISCOVER_SNAP_TTL) return null;
+            org.json.JSONArray arr = root.optJSONArray("repos");
+            if (arr == null || arr.length() == 0) return null;
+            java.util.List<Repo> out = new java.util.ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                Repo r = new Repo();
+                r.source = o.optString("source", Repo.GH);
+                r.owner = o.optString("owner", "");
+                r.name = o.optString("name", "");
+                r.fullName = o.optString("fullName", "");
+                r.desc = o.optString("desc", "");
+                r.stars = o.optInt("stars", 0);
+                r.todayStars = o.optInt("todayStars", 0);
+                r.forks = o.optInt("forks", 0);
+                r.downloads = o.optInt("downloads", -1);
+                r.topics = o.optString("topics", "");
+                r.category = o.optString("category", "");
+                r.curated = o.optBoolean("curated", false);
+                r.fork = o.optBoolean("fork", false);
+                r.avatarUrl = o.optString("avatarUrl", "");
+                r.lang = o.optString("lang", "");
+                r.pushedAt = o.optLong("pushedAt", 0);
+                r.createdAt = o.optLong("createdAt", 0);
+                if (r.fullName == null || r.fullName.isEmpty()) continue;
+                out.add(r);
+            }
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 写发现榜快照（后台线程，先写临时文件再改名，写一半断电不会留坏档）。 */
+    private void saveDiscoverSnap(final String sortMode, final java.util.List<Repo> list) {
+        if (list == null || list.size() < 6) return;
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray();
+                    int n = Math.min(list.size(), 40);
+                    for (int i = 0; i < n; i++) {
+                        Repo r = list.get(i);
+                        if (r == null || r.fullName == null) continue;
+                        org.json.JSONObject o = new org.json.JSONObject();
+                        o.put("source", r.source == null ? Repo.GH : r.source);
+                        o.put("owner", r.owner == null ? "" : r.owner);
+                        o.put("name", r.name == null ? "" : r.name);
+                        o.put("fullName", r.fullName);
+                        o.put("desc", r.desc == null ? "" : r.desc);
+                        o.put("stars", r.stars);
+                        o.put("todayStars", r.todayStars);
+                        o.put("forks", r.forks);
+                        o.put("downloads", r.downloads);
+                        o.put("topics", r.topics == null ? "" : r.topics);
+                        o.put("category", r.category == null ? "" : r.category);
+                        o.put("curated", r.curated);
+                        o.put("fork", r.fork);
+                        o.put("avatarUrl", r.avatarUrl == null ? "" : r.avatarUrl);
+                        o.put("lang", r.lang == null ? "" : r.lang);
+                        o.put("pushedAt", r.pushedAt);
+                        o.put("createdAt", r.createdAt);
+                        arr.put(o);
+                    }
+                    org.json.JSONObject root = new org.json.JSONObject();
+                    root.put("sort", sortMode);
+                    root.put("at", System.currentTimeMillis());
+                    root.put("repos", arr);
+                    java.io.File dir = app.getFilesDir();
+                    java.io.File tmp = new java.io.File(dir, DISCOVER_SNAP + ".tmp");
+                    java.io.File dst = new java.io.File(dir, DISCOVER_SNAP);
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp);
+                    try {
+                        fo.write(root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        fo.getFD().sync();
+                    } finally {
+                        fo.close();
+                    }
+                    if (dst.exists()) dst.delete();
+                    tmp.renameTo(dst);
+                } catch (Throwable ignored) {
+                }
+            }
+        }, "snap-save").start();
     }
 
     /** 收工后统一复位：loading 标记、按钮文案、下拉胶囊。 */

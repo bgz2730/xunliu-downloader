@@ -2547,124 +2547,57 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private static final String TAG_SHEET_BODY = "sheetBody2";
     private static final String TAG_SHEET_FOOT = "sheetFooter2";
 
-    /** 造一个底部上滑弹层：只圆上两角 28dp、左右各留 8dp、底部贴边。tall=true 时占 86% 高。 */
+    /**
+     * 2.30.444：设置页子页弹层统一成标准居中大圆角白卡（CenterSheet：324dp、24dp 圆角、白→#F9FBFF、
+     * 把手 + 16sp 粗体标题 + 26dp 圆形 ✕、压暗 0.42、160ms 轻弹）。内部滚动、页脚按钮；
+     * tall=true 固定占可用高度 82%（内存详情 / 存储与缓存），否则按内容自适应并封顶 56%。
+     */
     private Dialog sheetPage(String title, String sub, boolean tall) {
-        final boolean dark = Ui.isDark(this);
-        Dialog d = new SheetDialog(this);
+        final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        g.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
-        g.setColor(dark ? 0xFF1A1726 : 0xFFFFFFFF);
-        g.setStroke(Math.max(1, dp(1)), dark ? 0xFF322A4C : 0xFFECE6FF);
-        root.setBackground(g);
-        root.setClipToOutline(true);
+        final LinearLayout root = CenterSheet.card(this, d, title, sub);
 
-        // 拖柄 38×4
-        View handle = new View(this);
-        android.graphics.drawable.GradientDrawable hg =
-                new android.graphics.drawable.GradientDrawable();
-        hg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        hg.setCornerRadius(dp(99));
-        hg.setColor(dark ? 0xFF3A3352 : 0xFFDDD5F5);
-        handle.setBackground(hg);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(38), dp(4));
-        hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.topMargin = dp(10);
-        hlp.bottomMargin = dp(4);
-        root.addView(handle, hlp);
-
-        // 头部：标题 + 副行 + ✕，底下 1px 分线
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.TOP);
-        head.setPadding(dp(18), dp(4), dp(18), dp(12));
-        root.addView(head, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout hcol = new LinearLayout(this);
-        hcol.setOrientation(LinearLayout.VERTICAL);
-        head.addView(hcol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(18f);
-        t.setIncludeFontPadding(false);
-        t.getPaint().setFakeBoldText(true);
-        t.setTextColor(dark ? 0xFFF2EFFA : 0xFF1B1630);
-        hcol.addView(t);
-
-        if (sub != null && !sub.isEmpty()) {
-            TextView st = new TextView(this);
-            st.setText(sub);
-            st.setTextSize(11.5f);
-            st.setIncludeFontPadding(false);
-            st.setTextColor(dark ? 0xFF9A93AE : 0xFF817996);
-            st.setPadding(0, dp(2), 0, 0);
-            hcol.addView(st);
-        }
-
-        TextView x = new TextView(this);
-        x.setText("✕");
-        x.setTextSize(13f);
-        x.setGravity(Gravity.CENTER);
-        x.setIncludeFontPadding(false);
-        x.setTextColor(dark ? 0xFFC9C2DC : 0xFF6E6590);
-        android.graphics.drawable.GradientDrawable xg =
-                new android.graphics.drawable.GradientDrawable();
-        xg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        xg.setColor(dark ? 0xFF2B2540 : 0xFFF4F1FF);
-        x.setBackground(xg);
-        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(dp(30), dp(30));
-        xlp.leftMargin = dp(8);
-        head.addView(x, xlp);
-        x.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-
-        View headLine = new View(this);
-        headLine.setBackgroundColor(dark ? 0xFF2A2438 : 0xFFF2EFFA);
-        root.addView(headLine, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
-
-        // 滚动内容
-        ScrollView sc = new ScrollView(this);
+        final ScrollView sc = new ScrollView(this);
         sc.setClipToPadding(false);
         sc.setVerticalScrollBarEnabled(false);
-        LinearLayout body = new LinearLayout(this);
+        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(16), dp(12), dp(16), dp(14));
+        body.setPadding(0, dp(4), 0, dp(4));
         body.setTag(TAG_SHEET_BODY);
         sc.addView(body);
-        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(sc, tall
+                ? new LinearLayout.LayoutParams(-1, 0, 1f)
+                : new LinearLayout.LayoutParams(-1, -2));
 
-        // 页脚：两颗按钮
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.HORIZONTAL);
-        foot.setPadding(dp(16), dp(10), dp(16), dp(16));
-        foot.setBackgroundColor(dark ? 0xFF1A1726 : 0xFFFFFFFF);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.topMargin = dp(10);
         foot.setTag(TAG_SHEET_FOOT);
-        root.addView(foot, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(foot, flp);
 
-        d.setContentView(root, new LinearLayout.LayoutParams(-1, -2));
-        if (d.getWindow() != null) {
-            final Window w = d.getWindow();
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.setGravity(Gravity.BOTTOM);
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.62f;
-            lp.width = getResources().getDisplayMetrics().widthPixels - dp(16);
-            lp.height = tall
-                    ? (int) (getResources().getDisplayMetrics().heightPixels * 0.86f)
-                    : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-            w.setAttributes(lp);
-            w.setWindowAnimations(R.style.SheetAnim);
+        root.setLayoutParams(new ViewGroup.LayoutParams(-1, tall ? -1 : -2));
+        d.setContentView(root, new ViewGroup.LayoutParams(-1, tall ? -1 : -2));
+        CenterSheet.prepare(this, d, root, tall ? (int) (Ui.usableHeight(this) * 0.82f) : 0);
+
+        if (!tall) {
+            final int maxH = Math.min(dp(360), (int) (Ui.usableHeight(this) * 0.56f));
+            body.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int l, int t, int r, int b,
+                                           int ol, int ot, int or, int ob) {
+                    int want = Math.min(Math.max(1, b - t), maxH);
+                    ViewGroup.LayoutParams slp = sc.getLayoutParams();
+                    if (slp.height != want) {
+                        slp.height = want;
+                        sc.setLayoutParams(slp);
+                        CenterSheet.reapply(MainActivity.this, d);
+                    }
+                }
+            });
         }
         return d;
     }
@@ -2681,35 +2614,36 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         return v instanceof LinearLayout ? (LinearLayout) v : new LinearLayout(this);
     }
 
-    /** 页脚按钮：sec = 1、pri = 1.4；pri 走主色渐变。 */
+    /** 页脚按钮（2.30.444 对齐居中白卡体系）：40dp 圆角 13，主按钮主题渐变白字，次按钮 #F1F5F9/#475569。 */
     private TextView sheetBtn(LinearLayout foot, String text, boolean primary, final Runnable click) {
         final boolean dark = Ui.isDark(this);
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(primary ? 14f : 13.5f);
+        t.setTextSize(13.5f);
         t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
         t.setIncludeFontPadding(false);
         t.getPaint().setFakeBoldText(true);
-        float radius = dp(14);
+        float radius = dp(13);
         if (primary) {
             android.graphics.drawable.GradientDrawable gg =
                     new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                            new int[]{Theme.accentFrom(this), Theme.accentTo(this)});
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                            new int[]{0xFF3B82F6, 0xFF2563EB});
             gg.setCornerRadius(radius);
             t.setBackground(gg);
             t.setTextColor(0xFFFFFFFF);
+            Ui.elev(t, 4);
         } else {
             android.graphics.drawable.GradientDrawable gg =
                     new android.graphics.drawable.GradientDrawable();
             gg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
             gg.setCornerRadius(radius);
-            gg.setColor(dark ? 0xFF2B2638 : 0xFFF5F3FC);
-            gg.setStroke(Math.max(1, dp(1)), dark ? 0xFF3A3352 : 0xFFE5DFF7);
+            gg.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
             t.setBackground(gg);
-            t.setTextColor(dark ? 0xFFB9B2CC : 0xFF5F577C);
+            t.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
         }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(43), primary ? 1.4f : 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), primary ? 1.4f : 1f);
         if (foot.getChildCount() > 0) lp.leftMargin = dp(9);
         foot.addView(t, lp);
         Anim.press(t, 0.98f);
@@ -3297,50 +3231,58 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Ui.showSafe(d);
     }
 
+    /** 2.30.444：设置页里的单选弹窗统一成居中大圆角白卡（选项=15dp 卡片行，当前项蓝底打勾）。 */
     private void pick(String title, String[] options, String current, final Pick cb) {
         final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(this, SheetKit.R));
-        int p = dp(16);
-        wrap.setPadding(p, dp(14), p, dp(10));
+        LinearLayout card = CenterSheet.card(this, d, title, null);
 
-        TextView h = new TextView(this);
-        h.setText(title);
-        h.setTextSize(14f);
-        h.setTextColor(Ui.textPrimary(this));
-        h.getPaint().setFakeBoldText(true);
-        h.setPadding(0, 0, 0, dp(8));
-        wrap.addView(h);
-
-        ScrollView sc = new ScrollView(this);
-        LinearLayout col = new LinearLayout(this);
+        final ScrollView sc = new ScrollView(this);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         for (final String o : options) {
-            TextView t = new TextView(this);
-            t.setText(o.equals(current) ? "✓  " + o : "    " + o);
-            t.setTextSize(12.5f);
-            t.setTextColor(o.equals(current) ? Ui.col(this, R.color.accent) : Ui.textPrimary(this));
-            t.setPadding(dp(10), dp(10), dp(10), dp(10));
-            t.setOnClickListener(new View.OnClickListener() {
+            LinearLayout row = CenterSheet.optionRow(this, o, null, o.equals(current));
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     d.dismiss();
-                    cb.on(o);
+                    if (cb != null) cb.on(o);
                 }
             });
-            col.addView(t);
+            col.addView(row);
         }
-        sc.addView(col);
-        wrap.addView(sc, new LinearLayout.LayoutParams(-1, dp(280)));
+        sc.addView(col, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(sc, new LinearLayout.LayoutParams(-1, -2));
 
-        d.setContentView(wrap);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(dp(300),
-                    getResources().getDisplayMetrics().widthPixels - dp(56)), -2);
-        }
+        TextView cancel = CenterSheet.ghostBtn(this, "取消");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, dp(40));
+        clp.topMargin = dp(2);
+        card.addView(cancel, clp);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+
+        d.setContentView(card);
+        CenterSheet.prepare(this, d, card, 0);
+        final int maxH = Math.min(dp(360), (int) (Ui.usableHeight(this) * 0.56f));
+        col.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                int want = Math.min(Math.max(1, b - t), maxH);
+                ViewGroup.LayoutParams slp = sc.getLayoutParams();
+                if (slp.height != want) {
+                    slp.height = want;
+                    sc.setLayoutParams(slp);
+                    CenterSheet.reapply(MainActivity.this, d);
+                }
+            }
+        });
         Ui.showSafe(d);
     }
 
@@ -4212,13 +4154,15 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         android.graphics.drawable.GradientDrawable sbg =
-                new android.graphics.drawable.GradientDrawable();
-        sbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        sbg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
-        sbg.setColor(dark ? 0xFF1A1726 : 0xFFFFFFFF);
-        sbg.setStroke(Math.max(1, dp(1)), dark ? 0xFF322A4C : 0xFFECE6FF);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+        sbg.setCornerRadius(dp(24));
+        sbg.setStroke(Math.max(1, dp(1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
         sheet.setBackground(sbg);
-        sheet.setPadding(dp(16), dp(10), dp(16), dp(18));
+        sheet.setClipToOutline(true);
+        Ui.elev(sheet, 10);
+        sheet.setPadding(dp(16), dp(12), dp(16), dp(14));
         out.addView(sheet, new LinearLayout.LayoutParams(-1, -2));
 
         // 拖柄
@@ -4227,11 +4171,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new android.graphics.drawable.GradientDrawable();
         hg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hg.setCornerRadius(dp(99));
-        hg.setColor(dark ? 0xFF3A3352 : 0xFFDDD5F5);
+        hg.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
         handle.setBackground(hg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(36), dp(4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.bottomMargin = dp(10);
+        hlp.bottomMargin = dp(12);
         sheet.addView(handle, hlp);
 
         // 标题行：主题配色 / 副行 + ✕
@@ -4248,28 +4192,28 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         TextView title = new TextView(this);
         title.setText("主题配色");
-        title.setTextSize(18f);
+        title.setTextSize(16f);
         title.setIncludeFontPadding(false);
-        title.setTextColor(inkMain);
+        title.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
         title.getPaint().setFakeBoldText(true);
         hcol.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("整套换：背景极光、玻璃卡片、按钮渐变、强调色一起变");
-        sub.setTextSize(12f);
+        sub.setTextSize(11f);
         sub.setIncludeFontPadding(false);
-        sub.setTextColor(inkSub);
-        sub.setPadding(0, dp(3), 0, 0);
+        sub.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        sub.setPadding(0, dp(4), 0, 0);
         hcol.addView(sub);
 
         TextView x = new TextView(this);
         x.setText("✕");
-        x.setTextSize(13f);
+        x.setTextSize(12f);
         x.setGravity(Gravity.CENTER);
         x.setIncludeFontPadding(false);
-        x.setTextColor(dark ? 0xFFC9C2DC : 0xFF6E6590);
-        x.setBackground(Ui.solid(this, 99f, dark ? 0xFF2B2540 : 0xFFF4F1FF));
-        head.addView(x, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        x.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        x.setBackground(Ui.solid(this, 99f, dark ? 0xFF262D38 : 0xFFF1F5F9));
+        head.addView(x, new LinearLayout.LayoutParams(dp(26), dp(26)));
         x.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -4327,19 +4271,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
 
+        out.removeAllViews();
+        out.addView(sheet, new LinearLayout.LayoutParams(-1, -2));
+        out.setLayoutParams(new ViewGroup.LayoutParams(-1, -2));
         d.setContentView(out, new LinearLayout.LayoutParams(-1, -2));
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            Window ww = d.getWindow();
-            ww.setGravity(Gravity.BOTTOM);
-            ww.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = ww.getAttributes();
-            lp.dimAmount = 0.62f;
-            lp.width = getResources().getDisplayMetrics().widthPixels - dp(20);
-            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-            ww.setAttributes(lp);
-            ww.setWindowAnimations(R.style.SheetAnim);
-        }
+        CenterSheet.prepare(this, d, sheet, 0);
         Ui.showSafe(d);
     }
 
@@ -8916,27 +8852,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         MenuSheet.confirm(this, title, msg, okText, yes, "取消", null);
     }
 
-    /** 子页：和主设置页同一套骨架（底部浮起玻璃卡 + 内部滚动），只是内容自己拼。 */
+    /** 子页（2.30.444）：居中大圆角白卡 + 内部滚动，固定 82% 可用高度；内容自己拼在 R.id.card 里。 */
     private Dialog pageDialog(String title) {
-        Dialog d = new SheetDialog(this);
+        final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        LinearLayout root = CenterSheet.card(this, d, title, null);
+        ScrollView sv = new ScrollView(this);
         sv.setId(R.id.settingsScroll);
         sv.setFillViewport(true);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout card = new LinearLayout(this);
         card.setId(R.id.card);
         card.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(18);
-        card.setPadding(p, dp(18), p, dp(20));
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(18f);
-        t.setTextColor(Ui.textPrimary(this));
-        t.getPaint().setFakeBoldText(true);
-        card.addView(t);
-        sv.addView(card);
-        d.setContentView(sv);
-        Sheet.style(d, this, R.id.card);
+        card.setPadding(0, dp(4), 0, dp(4));
+        sv.addView(card, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+        d.setContentView(root, new ViewGroup.LayoutParams(-1, -1));
+        CenterSheet.prepare(this, d, root, (int) (Ui.usableHeight(this) * 0.82f));
         return d;
     }
 

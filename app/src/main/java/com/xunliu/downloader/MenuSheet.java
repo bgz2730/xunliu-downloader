@@ -2,8 +2,6 @@ package com.xunliu.downloader;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.Color;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -12,11 +10,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * 统一风格的「列表选择」弹窗：玻璃卡 + 圆角 + 把手 + 底部浮起。
- * <p>
- * 以前这类菜单用的是系统 AlertDialog（白底黑字、直角、和软件主题完全不搭），
- * 现在全部走这里：标题一行、每项一行（主文案 + 可选副文案 + 右侧箭头），
- * 项多时内部滚动，高度不超过屏幕 80%。
+ * 统一风格的「列表选择 / 确认 / 输入 / 长文本」弹窗。
+ * 2.30.444：全部换成标准居中大圆角白卡（{@link CenterSheet}）—— 居中 324dp、24dp 圆角、
+ * 白→#F9FBFF 渐变、1dp 白描边、把手 + 16sp 粗体标题 + 26dp 圆形 ✕、压暗 0.42、
+ * locked=true 自管窗口、160ms 轻弹；底部按钮统一 40dp 圆角 13（主渐变 / 次 #F1F5F9）。
+ * 行为与回调与原版完全一致：点项 dismiss 后回调；输入/确认/文本都只改外观。
  */
 final class MenuSheet {
 
@@ -24,10 +22,15 @@ final class MenuSheet {
         void onPick(int index);
     }
 
+    /** 输入框回调（2.30.369）：全应用统一的一行输入弹窗走这个。 */
+    interface TextCb {
+        void onText(String v);
+    }
+
     private MenuSheet() {
     }
 
-    /** 统一的「确认」弹窗：标题 + 说明 + 取消/确定，玻璃卡风格。 */
+    /** 统一的「确认」弹窗：标题 + 说明 + 取消/确定。 */
     static void confirm(final Activity act, String title, String message,
                         String okText, final Runnable ok) {
         confirm(act, title, message, okText, ok, null, null);
@@ -38,45 +41,29 @@ final class MenuSheet {
         if (act == null || act.isFinishing()) return;
         final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 18);
-        card.setPadding(p, Ui.dp(act, 20), p, Ui.dp(act, 14));
-        card.setBackground(Ui.sheetBg(act, SheetKit.R));
+        boolean dark = Ui.isDark(act);
 
-        TextView head = new TextView(act);
-        head.setText(title == null ? "" : title);
-        head.setTextSize(16f);
-        head.setTextColor(Ui.textPrimary(act));
-        head.getPaint().setFakeBoldText(true);
-        card.addView(head);
+        LinearLayout card = CenterSheet.card(act, d, title, null);
 
         if (message != null && !message.isEmpty()) {
             TextView body = new TextView(act);
             body.setText(message);
             body.setTextSize(12f);
-            body.setTextColor(Ui.textSecondary(act));
-            body.setLineSpacing(Ui.dp(act, 4), 1.05f);
-            body.setPadding(0, Ui.dp(act, 10), 0, 0);
+            body.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+            body.setLineSpacing(Ui.dp(act, 4), 1.08f);
             card.addView(body);
         }
 
         LinearLayout btns = new LinearLayout(act);
         btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setPadding(0, Ui.dp(act, 18), 0, 0);
-        card.addView(btns);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = Ui.dp(act, 16);
+        card.addView(btns, blp);
 
         if (altText != null) {
-            TextView altView = new TextView(act);
-            altView.setText(altText);
-            altView.setTextSize(12.5f);
-            altView.setGravity(Gravity.CENTER);
-            altView.setTextColor(Ui.textSecondary(act));
-            altView.setBackground(Ui.subtle(act, Ui.R_BTN));
-            altView.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            alp.rightMargin = Ui.dp(act, 10);
+            TextView altView = CenterSheet.ghostBtn(act, altText);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f);
+            alp.rightMargin = Ui.dp(act, 9);
             btns.addView(altView, alp);
             altView.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -87,16 +74,8 @@ final class MenuSheet {
             });
         }
 
-        TextView okView = new TextView(act);
-        okView.setText(okText == null ? "确定" : okText);
-        okView.setTextSize(12.5f);
-        okView.setGravity(Gravity.CENTER);
-        okView.setTextColor(0xFFFFFFFF);
-        okView.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-        okView.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        okView.getPaint().setFakeBoldText(true);
-        btns.addView(okView, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView okView = CenterSheet.primaryBtn(act, okText == null ? "确定" : okText);
+        btns.addView(okView, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
         okView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -105,71 +84,31 @@ final class MenuSheet {
             }
         });
 
-        // 2.30.369：窗口参数（宽/贴底/遮罩/动画/圆角/把手）全交给 SheetDialog → Sheet.shell，
-        // 这里原来手抄一遍再被壳盖掉，是重复劳动，已删。
         d.setContentView(card);
-        d.setCanceledOnTouchOutside(true);
-        Ui.showSafe(d);
+        CenterSheet.show(act, d, card);
     }
 
-    /** 输入框回调（2.30.369）：全应用统一的一行输入弹窗走这个。 */
-    interface TextCb {
-        void onText(String v);
-    }
-
-    /**
-     * 2.30.369：统一的一行输入弹窗 —— 跟 {@link #confirm} 同一张玻璃卡、同一个居中壳。
-     *
-     * <p>之前设置里的「改天气城市」「改接口地址 / Key」都是系统 AlertDialog +
-     * 一只光秃秃的 EditText（白底方框、直角、深色主题下刺眼），现在换成这一套。
-     */
+    /** 统一的一行输入弹窗。 */
     static void input(final Activity act, String title, String hint, String initial,
                       String okText, final TextCb cb) {
         if (act == null || act.isFinishing()) return;
         final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 18);
-        card.setPadding(p, Ui.dp(act, 20), p, Ui.dp(act, 14));
-        card.setBackground(Ui.sheetBg(act, SheetKit.R));
 
-        TextView head = new TextView(act);
-        head.setText(title == null ? "" : title);
-        head.setTextSize(16f);
-        head.setTextColor(Ui.textPrimary(act));
-        head.getPaint().setFakeBoldText(true);
-        card.addView(head);
-
-        final android.widget.EditText et = new android.widget.EditText(act);
-        et.setText(initial == null ? "" : initial);
-        et.setHint(hint == null ? "" : hint);
-        et.setTextSize(13.5f);
-        et.setSingleLine(true);
-        et.setTextColor(Ui.textPrimary(act));
-        et.setHintTextColor(Ui.textHint(act));
-        et.setBackground(Ui.subtle(act, Ui.R_BTN));
-        int ep = Ui.dp(act, 12);
-        et.setPadding(ep, Ui.dp(act, 11), ep, Ui.dp(act, 11));
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
-        elp.topMargin = Ui.dp(act, 12);
-        card.addView(et, elp);
+        LinearLayout card = CenterSheet.card(act, d, title, hint);
+        final android.widget.EditText et = CenterSheet.input(act, hint == null ? "" : hint,
+                initial == null ? "" : initial, false);
+        card.addView(et, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout btns = new LinearLayout(act);
         btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setPadding(0, Ui.dp(act, 16), 0, 0);
-        card.addView(btns);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = Ui.dp(act, 14);
+        card.addView(btns, blp);
 
-        TextView cancel = new TextView(act);
-        cancel.setText("取消");
-        cancel.setTextSize(12.5f);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setTextColor(Ui.textSecondary(act));
-        cancel.setBackground(Ui.subtle(act, Ui.R_BTN));
-        cancel.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = Ui.dp(act, 10);
+        TextView cancel = CenterSheet.ghostBtn(act, "取消");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f);
+        clp.rightMargin = Ui.dp(act, 9);
         btns.addView(cancel, clp);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -178,16 +117,8 @@ final class MenuSheet {
             }
         });
 
-        TextView ok = new TextView(act);
-        ok.setText(okText == null ? "保存" : okText);
-        ok.setTextSize(12.5f);
-        ok.setGravity(Gravity.CENTER);
-        ok.setTextColor(0xFFFFFFFF);
-        ok.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-        ok.setPadding(0, Ui.dp(act, 11), 0, Ui.dp(act, 11));
-        ok.getPaint().setFakeBoldText(true);
-        btns.addView(ok, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ok = CenterSheet.primaryBtn(act, okText == null ? "保存" : okText);
+        btns.addView(ok, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
         ok.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -198,17 +129,13 @@ final class MenuSheet {
         });
 
         d.setContentView(card);
-        Ui.showSafe(d);
+        CenterSheet.show(act, d, card);
     }
 
     static void show(final Activity act, String title, String[] items, Pick pick) {
         show(act, title, items, null, pick);
     }
 
-    /**
-     * 2.30.369：列表选择 + 标题下说明（原来带说明的只有系统 AlertDialog.setMessage）。
-     * 说明为空等于原来的 show。
-     */
     static void show(final Activity act, String title, String note, String[] items, Pick pick) {
         show(act, title, note, items, null, pick);
     }
@@ -224,95 +151,24 @@ final class MenuSheet {
         final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        LinearLayout card = new LinearLayout(act);
+        LinearLayout card = CenterSheet.card(act, d, title, note);
         card.setId(R.id.card);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 16);
-        card.setPadding(p, Ui.dp(act, 18), p, Ui.dp(act, 12));
-        card.setBackground(Ui.sheetBg(act, SheetKit.R));
 
-        if (title != null && !title.isEmpty()) {
-            TextView head = new TextView(act);
-            head.setText(title);
-            head.setTextSize(15f);
-            head.setTextColor(Ui.textPrimary(act));
-            head.getPaint().setFakeBoldText(true);
-            head.setPadding(Ui.dp(act, 4), 0, Ui.dp(act, 4), Ui.dp(act, 12));
-            card.addView(head);
-        }
-
-        if (note != null && !note.isEmpty()) {
-            TextView nt = new TextView(act);
-            nt.setText(note);
-            nt.setTextSize(11.5f);
-            nt.setTextColor(Ui.textSecondary(act));
-            nt.setLineSpacing(Ui.dp(act, 3), 1.05f);
-            nt.setPadding(Ui.dp(act, 4), 0, Ui.dp(act, 4), Ui.dp(act, 12));
-            card.addView(nt);
-        }
-
-        ScrollView scroll = new ScrollView(act);
+        final ScrollView scroll = new ScrollView(act);
         scroll.setId(R.id.settingsScroll);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        card.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.setClipToPadding(false);
+        card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout list = new LinearLayout(act);
+        final LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.addView(list, new LinearLayout.LayoutParams(-1, -2));
 
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(Ui.subtle(act, Ui.R_BTN));
-            int rp = Ui.dp(act, 12);
-            row.setPadding(rp, Ui.dp(act, 11), Ui.dp(act, 10), Ui.dp(act, 11));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = Ui.dp(act, 8);
-            row.setLayoutParams(rlp);
-
-            TextView num = new TextView(act);
-            num.setText(String.valueOf(i + 1));
-            num.setTextSize(10f);
-            num.setGravity(Gravity.CENTER);
-            num.setTextColor(Ui.col(act, R.color.accent));
-            num.setBackground(Ui.subtle(act, Ui.R_BTN));
-            int ns = Ui.dp(act, 22);
-            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ns, ns);
-            nlp.rightMargin = Ui.dp(act, 10);
-            row.addView(num, nlp);
-
-            LinearLayout texts = new LinearLayout(act);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(texts);
-
-            TextView label = new TextView(act);
-            label.setText(items[i]);
-            label.setTextSize(12.5f);
-            label.setTextColor(Ui.textPrimary(act));
-            texts.addView(label);
-
-            if (descs != null && i < descs.length && descs[i] != null && !descs[i].isEmpty()) {
-                TextView sub = new TextView(act);
-                sub.setText(descs[i]);
-                sub.setTextSize(10f);
-                sub.setTextColor(Ui.textTertiary(act));
-                sub.setPadding(0, Ui.dp(act, 2), 0, 0);
-                texts.addView(sub);
-            }
-
-            TextView arrow = new TextView(act);
-            arrow.setText("›");
-            arrow.setTextSize(15f);
-            arrow.setTextColor(Ui.textHint(act));
-            row.addView(arrow);
-
+            String ds = (descs != null && i < descs.length) ? descs[i] : null;
+            LinearLayout row = CenterSheet.optionRow(act, items[i], ds, false);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -320,51 +176,34 @@ final class MenuSheet {
                     if (pick != null) pick.onPick(idx);
                 }
             });
-            Anim.press(row, 0.98f);
             list.addView(row);
         }
 
-        TextView cancel = new TextView(act);
-        cancel.setText("关闭");
-        cancel.setTextSize(12f);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setTextColor(Ui.textTertiary(act));
-        cancel.setPadding(0, Ui.dp(act, 10), 0, Ui.dp(act, 4));
+        TextView cancel = CenterSheet.ghostBtn(act, "关闭");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
+        clp.topMargin = Ui.dp(act, 2);
+        card.addView(cancel, clp);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        card.addView(cancel);
 
-        // 2.30.369：窗口参数交给 SheetDialog → Sheet.shell，别在这手抄一遍
         d.setContentView(card);
-        d.setCanceledOnTouchOutside(true);
+        CenterSheet.prepare(act, d, card, 0);
 
-        int maxH = (int) (Ui.usableHeight(act) * 0.8f);
-        android.view.ViewGroup.LayoutParams slp = scroll.getLayoutParams();
-        slp.height = Math.min(maxH, Ui.usableHeight(act));
-        scroll.setLayoutParams(slp);
-        // 内容不高的时候让卡片自己收起来，只剩几项却占大半屏会显得很空
-        final ScrollView sc = scroll;
-        final LinearLayout lst = list;
-        final LinearLayout cd = card;
-        sc.post(new Runnable() {
+        final int maxH = Math.min(Ui.dp(act, 360), (int) (Ui.usableHeight(act) * 0.6f));
+        list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
-            public void run() {
-                int listH = lst.getHeight();
-                if (listH <= 0) return;
-                int extra = cd.getPaddingTop() + cd.getPaddingBottom();
-                for (int i = 0; i < cd.getChildCount(); i++) {
-                    View c = cd.getChildAt(i);
-                    if (c != sc) extra += c.getHeight();
-                }
-                int avail = maxH - extra;
-                if (listH < avail) {
-                    ViewGroup.LayoutParams lp = sc.getLayoutParams();
-                    lp.height = listH;
-                    sc.setLayoutParams(lp);
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                int want = Math.min(Math.max(1, b - t), maxH);
+                ViewGroup.LayoutParams slp = scroll.getLayoutParams();
+                if (slp.height != want) {
+                    slp.height = want;
+                    scroll.setLayoutParams(slp);
+                    CenterSheet.reapply(act, d);
                 }
             }
         });
@@ -372,10 +211,7 @@ final class MenuSheet {
         Ui.showSafe(d);
     }
 
-    /**
-     * 长文本小窗（更新日志、协议说明这类）：和列表弹窗同一套玻璃卡 + 底部浮起，
-     * 内容可上下滑动，标题固定在顶部，底部一个「知道了」。
-     */
+    /** 长文本小窗（更新日志、协议说明这类），内部滚动，底部一个「知道了」。 */
     static void text(final Activity act, String title, CharSequence body) {
         text(act, title, body, null, null);
     }
@@ -384,63 +220,38 @@ final class MenuSheet {
     static void text(final Activity act, String title, CharSequence body,
                      String altText, final Runnable alt) {
         if (act == null || act.isFinishing()) return;
-
+        boolean dark = Ui.isDark(act);
         final Dialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        LinearLayout card = new LinearLayout(act);
+        LinearLayout card = CenterSheet.card(act, d, title, null);
         card.setId(R.id.card);
-        card.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 16);
-        card.setPadding(p, Ui.dp(act, 18), p, Ui.dp(act, 12));
-        card.setBackground(Ui.sheetBg(act, SheetKit.R));
 
-        // 把手
-        View grip = new View(act);
-        grip.setBackground(Ui.subtle(act, Ui.R_BTN));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 4));
-        glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.bottomMargin = Ui.dp(act, 10);
-        card.addView(grip, glp);
-
-        if (title != null && !title.isEmpty()) {
-            TextView head = new TextView(act);
-            head.setText(title);
-            head.setTextSize(15f);
-            head.setTextColor(Ui.textPrimary(act));
-            head.getPaint().setFakeBoldText(true);
-            head.setPadding(Ui.dp(act, 4), 0, Ui.dp(act, 4), Ui.dp(act, 10));
-            card.addView(head);
-        }
-
-        ScrollView scroll = new ScrollView(act);
+        final ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setBackground(Ui.subtle(act, Ui.R_BTN));
+        android.graphics.drawable.GradientDrawable sbg = new android.graphics.drawable.GradientDrawable();
+        sbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        sbg.setCornerRadius(Ui.dp(act, 15));
+        sbg.setColor(dark ? 0xFF20252E : 0xFFF8FAFC);
+        sbg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0xFF2E3846 : 0xFFEAF0F8);
+        scroll.setBackground(sbg);
         int sp = Ui.dp(act, 12);
         scroll.setPadding(sp, sp, sp, sp);
-        card.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.setClipToPadding(true);
+        card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView tv = new TextView(act);
+        final TextView tv = new TextView(act);
         tv.setText(body == null ? "" : body);
         tv.setTextSize(12f);
-        tv.setLineSpacing(Ui.dp(act, 5), 1.06f);
-        tv.setTextColor(Ui.textSecondary(act));
+        tv.setLineSpacing(Ui.dp(act, 5), 1.08f);
+        tv.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
         tv.setTextIsSelectable(true);
-        scroll.addView(tv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.addView(tv, new LinearLayout.LayoutParams(-1, -2));
 
         if (altText != null) {
-            TextView altView = new TextView(act);
-            altView.setText(altText);
-            altView.setTextSize(12f);
-            altView.setGravity(Gravity.CENTER);
-            altView.setTextColor(Ui.textSecondary(act));
-            altView.setBackground(Ui.subtle(act, Ui.R_BTN));
-            altView.setPadding(0, Ui.dp(act, 9), 0, Ui.dp(act, 9));
-            LinearLayout.LayoutParams alp2 = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            TextView altView = CenterSheet.ghostBtn(act, altText);
+            LinearLayout.LayoutParams alp2 = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
             alp2.topMargin = Ui.dp(act, 10);
             card.addView(altView, alp2);
             altView.setOnClickListener(new View.OnClickListener() {
@@ -452,15 +263,8 @@ final class MenuSheet {
             });
         }
 
-        TextView ok = new TextView(act);
-        ok.setText("知道了");
-        ok.setTextSize(12.5f);
-        ok.setGravity(Gravity.CENTER);
-        ok.setTextColor(0xFFFFFFFF);
-        ok.setBackground(Ui.gradient(act, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
-        ok.getPaint().setFakeBoldText(true);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        TextView ok = CenterSheet.primaryBtn(act, "知道了");
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
         olp.topMargin = Ui.dp(act, 12);
         card.addView(ok, olp);
         ok.setOnClickListener(new View.OnClickListener() {
@@ -470,23 +274,25 @@ final class MenuSheet {
             }
         });
 
-        // 2.30.369：窗口参数（宽/贴底/遮罩/动画/圆角/把手）全交给 SheetDialog → Sheet.shell，
-        // 这里原来手抄一遍再被壳盖掉，是重复劳动，已删。
         d.setContentView(card);
-        d.setCanceledOnTouchOutside(true);
-        Ui.showSafe(d);
+        CenterSheet.prepare(act, d, card, 0);
 
-        // 最多占屏幕 76%，日志再长也只在里面滚，不会顶出屏幕
-        scroll.post(new Runnable() {
+        final int maxH = (int) (Ui.usableHeight(act) * 0.6f);
+        tv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
-            public void run() {
-                int maxH = (int) (Ui.usableHeight(act) * 0.76f);
-                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
-                if (scroll.getHeight() > maxH) {
-                    lp.height = maxH;
-                    scroll.setLayoutParams(lp);
+            public void onLayoutChange(View v, int l, int t, int r, int b,
+                                       int ol, int ot, int or, int ob) {
+                int want = Math.min(Math.max(1, b - t) + scroll.getPaddingTop()
+                        + scroll.getPaddingBottom(), maxH);
+                ViewGroup.LayoutParams slp = scroll.getLayoutParams();
+                if (slp.height != want) {
+                    slp.height = want;
+                    scroll.setLayoutParams(slp);
+                    CenterSheet.reapply(act, d);
                 }
             }
         });
+
+        Ui.showSafe(d);
     }
 }

@@ -8,7 +8,13 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.443（本版）\n\n"
+                "v2.30.444（本版）\n\n"
+                        + "设置页里所有点选项弹出来的窗统一成标准居中大圆角白卡 —\n"
+                        + "① 新增 CenterSheet.java 统一外壳：居中 324dp、24dp 圆角、白→#F9FBFF 渐变底、1dp 白描边、elev 10、padding 12/16/14、36×4 #DBE3EF 把手 + 16sp 粗体标题 + 11sp 副行 + 26dp 圆形 ✕、locked=true 钉 Gravity.CENTER、压暗 0.42、160ms 0.94→1 轻弹；标准主按钮 40dp 圆角 13 #3B82F6→#2563EB、次按钮 #F1F5F9/#475569、输入框圆角 12 #F8FAFC/#DBE4F0 聚焦蓝边、选项行 15dp 圆角卡片（选中 #EAF3FF + ✓）；\n"
+                        + "② MainActivity.sheetPage()/pageDialog() 改成居中白卡（替换原来的底部上滑 28dp 上圆角贴底壳）：下载线程、颜色模式、内存与存储详情、存储与缓存、下载任务 · 进度与历史、高级模式 · 排障；tall 页固定 82% 可用高度、普通页按内容封顶 56%；\n"
+                        + "③ pick()（宠物大小 / 最多同时下载任务数 / 恢复默认开关）、showThemePicker()（主题配色）、MenuSheet 的 confirm / input / show / text 全部换成同一套居中白卡（设置里的改镜像前缀、账号池地址输入、清空下载目录确认、内存页里的各项清理确认、更新日志长文本等一并覆盖）；\n"
+                        + "④ 内容异步变高变矮时用 CenterSheet.reapply() 重设窗口 WRAP_CONTENT，避免底部被裁。功能、回调、文案一条没改。\n\n"
+                        +                 "v2.30.443\n\n"
                         + "「令牌管理」和它旁边的「⋯」更多操作弹窗统一成标准居中大圆角白卡 —\n"
                         + "① GithubPane.sheetBox() 重做成居中 324dp、24dp 圆角白→#F9FBFF 渐变白卡、1dp 白描边、elev 10、padding 12/16/14，顶部 36×4 #DBE3EF 把手 + 16sp 粗体标题 + 11sp #64748B 副行 + 26dp 圆形 ✕，locked=true 自己管窗口；\n"
                         + "② sheetShow() 居中 Gravity.CENTER、宽 min(324dp, 屏宽-24dp)、高 WRAP_CONTENT、透明底、压暗 0.42、160ms 0.94→1 轻弹（不再走 SheetKit 贴底）；\n"

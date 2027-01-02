@@ -7301,6 +7301,143 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 });
     }
 
+    /** 2.30.447：小G 手办模型入口 + 居中大圆角白卡选择器（6 套素材，点一下立刻换装）。 */
+    private SetRow modelEntryRow;
+    private static final java.util.HashMap<String, android.graphics.Bitmap> MODEL_THUMB =
+            new java.util.HashMap<String, android.graphics.Bitmap>();
+
+    private void buildModelEntry(LinearLayout card) {
+        modelEntryRow = settingsValueRow(card, "小G 手办模型",
+                "右下角那只 AI 助手手办，可换 5 款新造型",
+                AiModel.modelName(AiModel.modelKey(this)), "›", new Runnable() {
+                    @Override
+                    public void run() {
+                        showModelPicker();
+                    }
+                });
+    }
+
+    private android.graphics.Bitmap modelThumb(String key) {
+        android.graphics.Bitmap b = MODEL_THUMB.get(key);
+        if (b != null) return b;
+        java.io.InputStream in = null;
+        try {
+            in = getAssets().open("models/" + key + "/front.png");
+            b = android.graphics.BitmapFactory.decodeStream(in);
+            if (b != null) MODEL_THUMB.put(key, b);
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        return b;
+    }
+
+    private void showModelPicker() {
+        final Dialog d = new SheetDialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        final LinearLayout card = CenterSheet.card(this, d, "小G 手办模型",
+                "右下角那只 AI 助手手办的立绘，点一下立刻换装");
+
+        final android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(3);
+        fillModelGrid(grid, d);
+        card.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView close = CenterSheet.ghostBtn(this, "关闭");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, dp(40));
+        clp.topMargin = dp(4);
+        card.addView(close, clp);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+
+        d.setContentView(card);
+        CenterSheet.prepare(this, d, card, 0);
+        Ui.showSafe(d);
+    }
+
+    /** 3 列网格：6 套小G 手办缩略图，点一格换装并重画选中态。 */
+    private void fillModelGrid(final android.widget.GridLayout grid, final Dialog d) {
+        grid.removeAllViews();
+        final String cur = AiModel.modelKey(this);
+        final int accent = Theme.accent(this);
+        final int cellW = dp(91);
+        for (int i = 0; i < AiModel.MODEL_KEYS.length; i++) {
+            final String key = AiModel.MODEL_KEYS[i];
+            boolean sel = key.equals(cur);
+
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(4), dp(7), dp(4), dp(6));
+            android.graphics.drawable.GradientDrawable gd =
+                    new android.graphics.drawable.GradientDrawable();
+            gd.setCornerRadius(dp(16));
+            gd.setColor(sel ? Ui.alphaOver(Theme.cardTop(this), accent, 0.16f)
+                    : Ui.alphaOver(Theme.cardTop(this), accent, 0.04f));
+            if (sel) gd.setStroke(dp(2), accent);
+            cell.setBackground(gd);
+
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            android.graphics.Bitmap th = modelThumb(key);
+            if (th != null) iv.setImageBitmap(th);
+            cell.addView(iv, new LinearLayout.LayoutParams(-1, dp(104)));
+
+            TextView t = new TextView(this);
+            t.setText(AiModel.MODEL_NAMES[i]);
+            t.setTextSize(11.5f);
+            t.setIncludeFontPadding(false);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setTextColor(sel ? Ui.col(this, R.color.accent) : Ui.textSecondary(this));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+            tlp.topMargin = dp(3);
+            cell.addView(t, tlp);
+
+            if (sel) {
+                TextView badge = new TextView(this);
+                badge.setText("当前");
+                badge.setTextSize(9.5f);
+                badge.setIncludeFontPadding(false);
+                badge.setGravity(Gravity.CENTER);
+                badge.setTextColor(accent);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+                blp.topMargin = dp(1);
+                cell.addView(badge, blp);
+            }
+
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    AiModel.setModelKey(MainActivity.this, key);
+                    AiModel.reloadIn(MainActivity.this);
+                    if (modelEntryRow != null && modelEntryRow.value != null) {
+                        modelEntryRow.value.setText(AiModel.modelName(key) + " ›");
+                    }
+                    fillModelGrid(grid, d);
+                    d.dismiss();
+                    toast("小G 已换装：" + AiModel.modelName(key));
+                }
+            });
+            Anim.press(cell, 0.97f);
+
+            android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
+            glp.width = cellW;
+            glp.height = -2;
+            glp.columnSpec = android.widget.GridLayout.spec(i % 3);
+            glp.rowSpec = android.widget.GridLayout.spec(i / 3);
+            glp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(cell, glp);
+        }
+    }
+
     private static final String[] PET_KEYS = {
             "cat", "dog", "bunny", "fox", "panda", "bear", "hamster", "penguin", "frog", "dino",
             "sakura", "aoi", "yuki", "hina", "ren", "none"
@@ -7756,6 +7893,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // ---------------------------------------------------------- 公告栏宠物（2.30.122）
         final LinearLayout gPet = settingsGroup(body, "公告栏宠物");
         buildPetEntry(gPet);
+        buildModelEntry(gPet);
         settingsValueRow(gPet, "大小", "公告栏上那只小人的高度，跟着屏幕自适应",
                 petSizeName(), "⇅", new Runnable() {
                     @Override

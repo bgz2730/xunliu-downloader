@@ -147,10 +147,68 @@ public final class AiModel extends View {
         load();
     }
 
+    /** 2.30.447：小G 手办皮肤库 —— 默认 maid，其余 5 套素材在 assets/models/<key>/。 */
+    public static final String[] MODEL_KEYS = {"maid", "shiro", "momo", "kuro", "kin", "sora"};
+    public static final String[] MODEL_NAMES = {"原版小G", "白羽", "桃桃", "黑猫", "金穗", "苍蓝"};
+    public static final String[] MODEL_DESCS = {
+            "经典银发蓝瞳，蓝白女仆装",
+            "白发蓝眼，浅蓝女仆装",
+            "粉色双马尾，粉白女仆装",
+            "黑短发猫耳，黑白女仆装",
+            "金色长发绿眼，奶黄女仆装",
+            "蓝色短发，深蓝女仆装"
+    };
+    private static final String MODEL_KEY = "ai_model";
+    private static final String DEFAULT_MODEL = "maid";
+
+    /** 当前选的小G 手办模型 key，缺省/未知回退原版 maid。 */
+    public static String modelKey(Context c) {
+        try {
+            String k = sp(c).getString(MODEL_KEY, DEFAULT_MODEL);
+            for (String m : MODEL_KEYS) if (m.equals(k)) return k;
+        } catch (Throwable ignored) {
+        }
+        return DEFAULT_MODEL;
+    }
+
+    public static String modelName(String key) {
+        for (int i = 0; i < MODEL_KEYS.length; i++) {
+            if (MODEL_KEYS[i].equals(key)) return MODEL_NAMES[i];
+        }
+        return MODEL_NAMES[0];
+    }
+
+    public static void setModelKey(Context c, String key) {
+        String use = DEFAULT_MODEL;
+        for (String m : MODEL_KEYS) if (m.equals(key)) use = m;
+        sp(c).edit().putString(MODEL_KEY, use).apply();
+    }
+
+    /** 切换皮肤后让窗口里挂着的小G 立即重载素材，不用杀进程。 */
+    public static void reloadIn(Activity a) {
+        try {
+            if (a == null || !(a.getWindow().getDecorView() instanceof ViewGroup)) return;
+            View v = ((ViewGroup) a.getWindow().getDecorView()).findViewWithTag("floatAi");
+            if (v instanceof AiModel) {
+                AiModel m = (AiModel) v;
+                m.load();
+                m.say = null;
+                m.nextSay = null;
+                m.sayUntil = 0L;
+                m.invalidate();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void load() {
         frames.clear();
+        String key = modelKey(act);
         for (String n : NEED) {
-            Bitmap b = asset("models/maid/" + n + ".png");
+            Bitmap b = asset("models/" + key + "/" + n + ".png");
+            if (b == null && !DEFAULT_MODEL.equals(key)) {
+                b = asset("models/" + DEFAULT_MODEL + "/" + n + ".png");
+            }
             if (b != null) frames.put(n, b);
         }
     }

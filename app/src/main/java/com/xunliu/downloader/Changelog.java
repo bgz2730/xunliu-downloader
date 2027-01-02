@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.446（本版）\n\n"
+                "v2.30.447（本版）\n\n"
+                        + "小G 手办模型可更换（右下角悬浮 AI 手办）—\n"
+                        + "① 设置页「公告栏宠物」组新增「小G 手办模型」入口，点开是居中大圆角白卡选择器（CenterSheet 同款壳，3 列网格缩略图 + 名称 + 当前蓝边/角标），6 套可选：原版小G、白羽、桃桃、黑猫、金穗、苍蓝，点一下立刻换装并写入 float_hub/ai_model；\n"
+                        + "② AiModel 素材按 models/<key>/<frame>.png 加载，缺帧回退原版 maid；新增 AiModel.modelKey/setModelKey/modelName/reloadIn，换装后当场重载当前窗口里的小G，不用重启；\n"
+                        + "③ 新增 5 套同风格 chibi 二次元女仆全身立绘素材（220×360 透明底，脚底对齐，各 10 帧命名齐全，front/挥手帧独立绘制）。\n\n"
+                        + "v2.30.446\n\n"
                         + "移除首页多余的「软件介绍 · 已更新 N 个资源」固定条（renderNotice 不再往 noticeBox 里塞 introBar）—— 首页公告区只留轮播卡一张，去掉重复的「查看」条；公告正文 / IntroSheet 逻辑不变，标题以「软件介绍」开头的 info 公告仍按原逻辑过滤不重复展示。\n\n"
                         +                 "v2.30.445\n\n"
                         + "① 关于软件补齐：关于页三张卡换成标准白卡（24dp 圆角、白→#F9FBFF、1dp 白边、elev 8），页内「设备信息 · 全量」弹窗和长按更新卡的「在线更新地址」弹窗都改成居中大圆角白卡（CenterSheet 同款壳，设备信息 82% 高内滚）；\n"

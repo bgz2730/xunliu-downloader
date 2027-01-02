@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.455（本版）\n\n"
+                "v2.30.456（本版）\n\n"
+                        + "① 分类页 93 条查询实测后修词：5 个零结果子类（Root 工具 / 备份迁移 / 脱壳签名 / 动态壁纸开机动画 / Emoji 音效）换成能出结果的查询；\n"
+                        + "② 8 条少结果查询同步放宽（下载与网络「全部」、ROM/GSI/Recovery、系统监控、自动化快捷方式、IDA/Ghidra、剪辑转码、录屏直播、论文白皮书）；\n"
+                        + "③ 修筛选框同一个关键词在空结果时点第二次不重试的问题。\n\n"
+                        + "v2.30.455\n\n"
                         + "① 发布前弹窗巡检：CenterSheet 新增 adoptWhite(activity, dialog, card, height) 统一改皮（24dp 大圆角白渐变卡 + 白描边 + elev 10，窗口宽 324dp、Gravity.CENTER、压暗 0.42、160ms 轻弹）；\n"
                         + "② 转成居中大圆角白卡的弹窗：机器人后端地址、下载方式选择、筛选、排序方式、选择本机应用、外链/资源链接、软件介绍、发起话题、无安装包说明、编辑 GitHub 资料、首页删除确认/添加下载、翻译引擎、公告兜底文案；\n"
                         + "③ 公告列表弹窗圆角 20→24dp、宽 400→324dp 对齐标准白卡；两处 AlertDialog 兜底文案也换成居中白卡；\n"

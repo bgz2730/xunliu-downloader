@@ -59,8 +59,8 @@ final class CategoryPane {
                             "android apk open source stars:>50",
                             "lsposed module xposed android stars:>30",
                             "magisk module kernelsu zygisk stars:>30",
-                            "android root manager superuser apk stars:>30",
-                            "android rom recovery gsi twrp stars:>30",
+                            "android root magisk superuser stars:>30",
+                            "android recovery twrp stars:>30",
                             "android kernel aosp source stars:>100"},
                     new String[]{"android apk open source stars:>80", "android root magisk lsposed stars:>50", "android mod tool apk stars:>100"}, new String[]{"android", "apk", "root"}),
             new Cat("手机系统与玩机", "📱", "终端、文件管理、系统监控、启动器、输入法、自动化快捷键、备份迁移",
@@ -68,11 +68,11 @@ final class CategoryPane {
                     new String[]{
                             "android terminal emulator termux stars:>50",
                             "android file manager open source stars:>50",
-                            "android system monitor battery stats stars:>30",
+                            "android system monitor battery stars:>30",
                             "android launcher open source stars:>50",
                             "android keyboard ime open source stars:>50",
-                            "android automation tasker shortcut stars:>30",
-                            "android backup migrate app data stars:>30"},
+                            "android automation tasker stars:>30",
+                            "android backup restore app stars:>30"},
                     new String[]{"android system tool open source stars:>80", "android utility app open source stars:>50"}, new String[]{"android", "android-app", "foss"}),
             new Cat("开发框架与库", "🧩", "Kotlin/Java、Compose/UI、Flutter/RN、前端组件、后端框架、SDK、数据库",
                     new String[]{"Kotlin/Java", "Compose/UI", "Flutter/RN", "前端组件", "后端框架", "SDK/依赖", "数据库"},
@@ -107,14 +107,14 @@ final class CategoryPane {
                             "dns speed test network tool stars:>50",
                             "packet capture http proxy stars:>50",
                             "github proxy mirror acceleration stars:>30"},
-                    new String[]{"downloader network tool open source stars:>100", "android network tool stars:>50"}, new String[]{"downloader", "proxy", "networking"}),
+                    new String[]{"android downloader stars:>50", "android network tool stars:>50"}, new String[]{"downloader", "proxy", "networking"}),
             new Cat("逆向与安全", "🔐", "反编译、Frida/Hook、IDA/Ghidra、脱壳签名、抓包分析、漏洞 PoC、渗透加密",
                     new String[]{"反编译", "Frida/Hook", "IDA/Ghidra", "脱壳/签名", "抓包分析", "漏洞 PoC", "渗透/加密"},
                     new String[]{
                             "android decompiler apk reverse stars:>50",
                             "frida hook android script stars:>50",
-                            "ghidra ida plugin reverse engineering stars:>50",
-                            "apk unpack packer signature stars:>30",
+                            "ghidra plugin ida stars:>50",
+                            "android apk unpack sign stars:>30",
                             "http capture proxy analysis stars:>50",
                             "cve poc exploit stars:>100",
                             "pentest security tool stars:>100"},
@@ -123,11 +123,11 @@ final class CategoryPane {
                     new String[]{"播放器", "剪辑/转码", "图像处理", "阅读/漫画", "音乐/音频", "录屏/直播", "字幕"},
                     new String[]{
                             "android video player open source stars:>50",
-                            "video editor ffmpeg transcoder stars:>50",
+                            "android video editor ffmpeg stars:>50",
                             "image editor processing open source stars:>50",
                             "manga reader ebook reader stars:>50",
                             "music player audio open source stars:>50",
-                            "screen recorder live streaming tool stars:>50",
+                            "screen recorder android stars:>50",
                             "subtitle editor srt tool stars:>30"},
                     new String[]{"media player open source stars:>100", "android media app stars:>50"}, new String[]{"media-player", "video", "image"}),
             new Cat("游戏与模拟器", "🎮", "模拟器、游戏引擎、独立游戏、Mod/金手指、资源解包、联机服务端",
@@ -159,7 +159,7 @@ final class CategoryPane {
                             "course video lecture programming stars:>50",
                             "awesome list curated stars:>500",
                             "interview algorithm leetcode stars:>200",
-                            "paper survey whitepaper stars:>50"},
+                            "paper reading list stars:>50"},
                     new String[]{"awesome list stars:>500", "tutorial learning resource stars:>100"}, new String[]{"awesome-list", "tutorial", "learning"}),
             new Cat("自建服务与隐私", "🏠", "Docker Compose、NAS/存储、HomeAssistant、博客/CMS、论坛图床、监控告警",
                     new String[]{"Docker Compose", "NAS/存储", "HomeAssistant", "博客/CMS", "论坛/图床", "监控告警"},
@@ -177,8 +177,8 @@ final class CategoryPane {
                             "icon pack android open source stars:>30",
                             "wallpaper android open source stars:>30",
                             "font open source chinese font stars:>50",
-                            "live wallpaper boot animation android stars:>30",
-                            "emoji sound effects assets stars:>30",
+                            "android live wallpaper stars:>30",
+                            "emoji sound effects stars:>20",
                             "3d model asset free stars:>50",
                             "adblock filter rule list stars:>100"},
                     new String[]{"android icon pack wallpaper stars:>30", "free assets fonts icons stars:>50"}, new String[]{"icon-pack", "wallpaper", "fonts"})
@@ -510,7 +510,7 @@ final class CategoryPane {
     private void applyKeyword() {
         if (catIdx < 0 || searchEt == null) return;
         String kw = searchEt.getText() == null ? "" : searchEt.getText().toString().trim();
-        if (kw.equals(extraKw)) return;
+        if (kw.equals(extraKw) && !items.isEmpty()) return;
         extraKw = kw;
         page = 0;
         exhausted = false;

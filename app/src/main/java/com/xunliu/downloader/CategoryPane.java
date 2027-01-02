@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -18,7 +19,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 2.30.451：底栏「分类」页 —— 按 12 个一级类 + 二级子类 + 通用查询词，专门聚合 GitHub 资源。
@@ -186,6 +189,8 @@ final class CategoryPane {
     private TextView dTitle;
     private TextView dState;
     private LinearLayout chipRow;
+    private EditText searchEt;
+    private String extraKw = "";
     private RecyclerView list;
     private StoreAdapter adapter;
     private final List<Repo> items = new ArrayList<>();
@@ -370,7 +375,10 @@ final class CategoryPane {
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Cat c = CATS[catIdx];
                 page++;
+                if (subIdx > 0 && page >= 10) page = 0;   // 子类最多翻 10 批（500 条），再绕回第 1 批
+                if (subIdx == 0 && page >= c.base.length * 10) page = 0;
                 load();
             }
         });
@@ -386,6 +394,59 @@ final class CategoryPane {
         chipRow = new LinearLayout(act);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         hsv.addView(chipRow, new HorizontalScrollView.LayoutParams(-2, -2));
+
+        LinearLayout searchRow = new LinearLayout(act);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setPadding(dp(14), 0, dp(14), dp(6));
+        detail.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
+
+        searchEt = new EditText(act);
+        searchEt.setHint("在当前分类里加关键词筛（英文更准，如 offline / kotlin）");
+        searchEt.setHintTextColor(Ui.textTertiary(act));
+        searchEt.setTextColor(Ui.textPrimary(act));
+        searchEt.setTextSize(12f);
+        searchEt.setSingleLine(true);
+        searchEt.setImeOptions(3);
+        searchEt.setBackground(null);
+        searchEt.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable ebg = new GradientDrawable();
+        ebg.setCornerRadius(dp(14));
+        ebg.setColor(dark2());
+        ebg.setStroke(dp(1), Ui.isDark(act) ? 0xFF2B3140 : 0xFFECE6FB);
+        searchEt.setBackground(ebg);
+        searchRow.addView(searchEt, new LinearLayout.LayoutParams(0, -2, 1f));
+        searchEt.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                applyKeyword();
+                return true;
+            }
+        });
+
+        TextView doSearch = new TextView(act);
+        doSearch.setText("筛选");
+        doSearch.setTextSize(12f);
+        doSearch.setIncludeFontPadding(false);
+        doSearch.getPaint().setFakeBoldText(true);
+        doSearch.setTextColor(Color.WHITE);
+        doSearch.setGravity(Gravity.CENTER);
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setCornerRadius(dp(14));
+        sbg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        sbg.setColors(new int[]{Theme.accentFrom(act), Theme.accentTo(act)});
+        doSearch.setBackground(sbg);
+        doSearch.setPadding(dp(14), dp(8), dp(14), dp(8));
+        doSearch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyKeyword();
+            }
+        });
+        Anim.press(doSearch, 0.96f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+        slp.leftMargin = dp(7);
+        searchRow.addView(doSearch, slp);
 
         dState = new TextView(act);
         dState.setTextSize(11.5f);
@@ -427,6 +488,19 @@ final class CategoryPane {
         detail.addView(list, new LinearLayout.LayoutParams(-1, -1));
     }
 
+    private int dark2() {
+        return Ui.isDark(act) ? 0xFF1C212A : 0xFFFFFFFF;
+    }
+
+    private void applyKeyword() {
+        if (catIdx < 0 || searchEt == null) return;
+        String kw = searchEt.getText() == null ? "" : searchEt.getText().toString().trim();
+        if (kw.equals(extraKw)) return;
+        extraKw = kw;
+        page = 0;
+        load();
+    }
+
     private void showOverview() {
         reqSeq++;
         loading = false;
@@ -438,6 +512,8 @@ final class CategoryPane {
         catIdx = idx;
         subIdx = 0;
         page = 0;
+        extraKw = "";
+        if (searchEt != null) searchEt.setText("");
         Cat c = CATS[idx];
         dTitle.setText(c.name);
         buildChips();
@@ -492,16 +568,34 @@ final class CategoryPane {
         }
     }
 
+    private static String stripStars(String q) {
+        return q.replaceAll("\\s*stars:>\\d+", "").trim();
+    }
+
     private String currentQuery() {
         Cat c = CATS[catIdx];
-        if (subIdx == 0) return c.base[Math.floorMod(page, c.base.length)];
-        int qi = Math.min(subIdx - 1, c.queries.length - 1);
-        String q = c.queries[qi];
-        // 换一批：换不到新词时给结果加一个宽松/严格轮换，避免只能看同一批
-        int p = Math.floorMod(page, 3);
-        if (p == 1) return q.replace("stars:>", "stars:>10 ").trim();
-        if (p == 2) return q;
+        String q;
+        if (subIdx == 0) {
+            q = c.base[Math.floorMod(page, c.base.length)];
+        } else {
+            q = c.queries[Math.min(subIdx - 1, c.queries.length - 1)];
+        }
+        q = stripStars(q);
+        if (!extraKw.isEmpty()) q = q + " " + extraKw;
         return q;
+    }
+
+    private int apiPage() {
+        Cat c = CATS[catIdx];
+        if (subIdx == 0) return page / Math.max(1, c.base.length) + 1;
+        return page + 1;
+    }
+
+    private String fallbackQuery() {
+        Cat c = CATS[catIdx];
+        if (subIdx == 0 && c.base.length < 2) return null;
+        String q = stripStars(c.base[(page + 1) % c.base.length]);
+        return extraKw.isEmpty() ? q : q + " " + extraKw;
     }
 
     private void load() {
@@ -512,24 +606,60 @@ final class CategoryPane {
         adapter.notifyDataSetChanged();
         Cat c = CATS[catIdx];
         String subName = subIdx == 0 ? "全部" : c.subs[Math.min(subIdx - 1, c.subs.length - 1)];
-        dState.setText("正在找「" + subName + "」相关的 GitHub 仓库…");
+        dState.setText("正在第 " + (page + 1) + " 批找「" + subName + "」相关的 GitHub 仓库…");
         final String q = currentQuery();
-        GithubClient.search(q, "cat-" + catIdx + "-" + subIdx, new GithubClient.Callback<List<Repo>>() {
+        final int pg = apiPage();
+        GithubClient.searchPage(q, pg, "cat-" + catIdx + "-" + subIdx + "-" + page, new GithubClient.Callback<List<Repo>>() {
             @Override
             public void onResult(List<Repo> data, String error) {
                 if (seq != reqSeq) return;
-                loading = false;
-                items.clear();
-                if (data != null) items.addAll(data);
-                adapter.notifyDataSetChanged();
-                if (items.isEmpty()) {
-                    dState.setText(error == null || error.trim().isEmpty()
-                            ? "没搜到这个子类的仓库，点右上角「换一批」换个关键词试试"
-                            : "没拉到数据：" + error + "（点右上角「换一批」重试）");
-                } else {
-                    dState.setText("找到 " + items.size() + " 个仓库 · 关键词：" + q + " · 点卡片看详情和下载");
+                final Map<String, Repo> merged = new LinkedHashMap<>();
+                if (data != null) {
+                    for (Repo r : data) if (r != null && r.fullName != null) merged.put(r.fullName, r);
                 }
+                if (merged.size() >= 12) {
+                    finish(seq, merged, q, page, false, null);
+                    return;
+                }
+                // 主关键词命中太少：再拉一条同类的宽查询合并，避免「有些找不到」
+                final String fq = fallbackQuery();
+                if (fq == null || fq.equals(q)) {
+                    finish(seq, merged, q, page, false, error);
+                    return;
+                }
+                dState.setText("「" + q + "」只找到 " + merged.size() + " 个，正在补一条同类关键词…");
+                GithubClient.searchPage(fq, 1, "cat-fb-" + catIdx + "-" + subIdx + "-" + page,
+                        new GithubClient.Callback<List<Repo>>() {
+                            @Override
+                            public void onResult(List<Repo> more, String err2) {
+                                if (seq != reqSeq) return;
+                                if (more != null) {
+                                    for (Repo r : more) {
+                                        if (r != null && r.fullName != null && !merged.containsKey(r.fullName)) {
+                                            merged.put(r.fullName, r);
+                                        }
+                                    }
+                                }
+                                finish(seq, merged, q, page, true, error != null ? error : err2);
+                            }
+                        });
             }
         });
+    }
+
+    private void finish(int seq, Map<String, Repo> merged, String q, int pg, boolean expanded, String error) {
+        if (seq != reqSeq) return;
+        loading = false;
+        items.clear();
+        items.addAll(merged.values());
+        adapter.notifyDataSetChanged();
+        if (items.isEmpty()) {
+            dState.setText(error == null || error.trim().isEmpty()
+                    ? "没搜到这个子类的仓库，点右上角「换一批」换个关键词试试"
+                    : "没拉到数据：" + error + "（点右上角「换一批」重试）");
+        } else {
+            dState.setText("找到 " + items.size() + " 个仓库 · 第 " + (pg + 1) + " 批 · 关键词：" + q
+                    + (expanded ? "（已合并同类关键词）" : "") + " · 点卡片看详情和下载");
+        }
     }
 }

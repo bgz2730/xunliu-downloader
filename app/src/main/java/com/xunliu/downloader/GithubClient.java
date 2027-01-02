@@ -53,6 +53,12 @@ public final class GithubClient {
      */
     public static void search(final String keyword, final String flowId,
                               final Callback<List<Repo>> cb) {
+        searchPage(keyword, 1, flowId, cb);
+    }
+
+    /** 2.30.452：带页码的仓库搜索，分类页「换一批」翻到下一页，不再反复看同一批 50 条。 */
+    public static void searchPage(final String keyword, final int page, final String flowId,
+                                  final Callback<List<Repo>> cb) {
         // 提交时刻：用来算「在线程池里排队等了多久」。2007ms 那次要能分清是排队还是网络慢
         final long submitAt = android.os.SystemClock.uptimeMillis();
         final int queuedAtSubmit = queueSize();
@@ -68,7 +74,7 @@ public final class GithubClient {
                 } catch (Exception ignored) {
                 }
                 final String url = "https://api.github.com/search/repositories?q="
-                        + encKw + "&per_page=50";
+                        + encKw + "&per_page=50" + (page > 1 ? "&page=" + page : "");
                 try {
                     // 2.26.0：照参考软件（GitApps）的做法——直接交给 GitHub 的 best match（不带 sort、
                     // 也不追加 in: 限定）。加了 in: 限定以后它的相关度模型被削掉一半，长尾好仓库会直接不返回；

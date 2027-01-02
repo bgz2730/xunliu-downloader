@@ -58,6 +58,9 @@ public final class SearchSheet {
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(android.content.DialogInterface dlg) {
+                // 2.30.460：关窗就让还在飞的搜索/铺行作废 —— 否则旧回调会写进下一次打开的搜索窗或已关的窗
+                SEARCH_GEN++;
+                FEED_GEN++;
                 if (act instanceof SearchActivity && !act.isFinishing()) {
                     act.finish();
                     act.overridePendingTransition(0, 0);
@@ -98,11 +101,17 @@ public final class SearchSheet {
         go.setBackground(goBtn(act));
 
         final boolean openGe = Repo.GE.equals(platLoad(act));
-        title.setText("搜索 · " + query);
-        subText(act, sub, "正在 " + (openGe ? "Gitee" : "GitHub") + " 里找…");
-        loading.setVisibility(View.VISIBLE);
+        final String qInit = clean(query);
+        title.setText(qInit.isEmpty() ? "搜索" : "搜索 · " + qInit);
+        subText(act, sub, qInit.isEmpty()
+                ? "输入关键词，搜 " + (openGe ? "Gitee" : "GitHub") + " 仓库"
+                : "正在 " + (openGe ? "Gitee" : "GitHub") + " 里找…");
+        loading.setVisibility(qInit.isEmpty() ? View.GONE : View.VISIBLE);
         input.setText(query);
         input.setSelection(input.getText().length());
+        // 2.30.460：带词进来时文本在挂 TextWatcher 之前就 set 了，✕ 清空钮收不到回调会一直藏着
+        if (clearBtn != null) clearBtn.setVisibility(
+                query != null && !query.isEmpty() ? View.VISIBLE : View.GONE);
 
 
         // ---------- 2.30.290：筛选区照 HTML 稿重排 ----------
@@ -330,6 +339,7 @@ public final class SearchSheet {
         // 钉住就撑不满卡片，卡底永远留一截空。现在交回 XML 的 weight 自己铺满，
         // 面板底下也不挂任何东西（你要求的「像主页那样没有底栏」）。
         final Runnable[] run = new Runnable[1];
+        final String[] lastKey = {""};
         final View.OnClickListener goClick = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -399,6 +409,12 @@ public final class SearchSheet {
                 final int gen = ++SEARCH_GEN;
                 final String p = plat[0];
                 final boolean ge = "ge".equals(p);
+                // 2.30.460：换了关键词或切平台，排序回「默认」；同一关键词下改语言/星标筛选保留排序
+                final String runKey = p + "|" + q;
+                if (!runKey.equals(lastKey[0])) {
+                    lastKey[0] = runKey;
+                    sort[0] = "rel";
+                }
                 title.setText("搜索 · " + q);
                 subText(act, sub, "正在 " + (ge ? "Gitee" : "GitHub") + " 里找…");
                 loading.setVisibility(View.VISIBLE);
@@ -451,6 +467,12 @@ public final class SearchSheet {
                                     || error.contains("限流") || error.contains("rate limit")
                                     || error.contains("403");
                             subText(act, sub, limited ? ApiCache.hint() : "搜索失败：" + error);
+                            // 2.30.460：失败不能把上一次关键词的结果留在新词标题下面（串台）
+                            items.clear();
+                            FULL.clear();
+                            adapter.setFlagsQuiet(new java.util.HashSet<String>());
+                            adapter.notifyDataSetChanged();
+                            authorBox.setVisibility(View.GONE);
                             return;
                         }
                         // ↓↓↓ 主线程处理这一段：分类、打标、排序、喂列表，全在这里，单独计时
@@ -466,7 +488,20 @@ public final class SearchSheet {
                         }
                         // 标签先算好，再排一次序 → 只刷新一遍列表，不会闪也不会卡
                         markLikely(act, q, items, adapter, false);
+                        // 2.30.460：排序还停在「下载最多」但新结果没统计过下载量 → 先按星标兜底出屏，补齐后再重排一次
+                        final boolean dlPending = !ge && "dl".equals(sort[0])
+                                && FULL.size() > 1 && !Dl.ready(FULL);
                         applySort(act, items, kw, sort, list, adapter, sortBar, sub);
+                        if (dlPending) {
+                            final int dlGen = SEARCH_GEN;
+                            Dl.fill(act, FULL, 12, new Dl.Done() {
+                                @Override
+                                public void onDone() {
+                                    if (dlGen != SEARCH_GEN) return;
+                                    applySort(act, items, kw, sort, list, adapter, sortBar, sub);
+                                }
+                            });
+                        }
                         subText(act, sub, FULL.isEmpty()
                                 ? ((ge ? "Gitee" : "GitHub") + " 上没搜到 “" + q
                                 + "”，换个关键词或换平台试试")
@@ -519,7 +554,11 @@ public final class SearchSheet {
                 }
             }
         };
-        run[0].run();
+        if (!qInit.isEmpty()) {
+            run[0].run();
+        } else {
+            loading.setVisibility(View.GONE);
+        }
     }
 
     /**
@@ -1031,12 +1070,14 @@ public final class SearchSheet {
                         if (m[0].equals(sort[0])) return;
                         if ("dl".equals(m[0]) && !Dl.ready(FULL)) {
                             Tip.show(act, "正在统计下载量…");
-                            final List<Repo> snap = FULL;
+                            // 2.30.460：FULL 是同一个 static final 对象，原来的 snap != FULL 永远为假，
+                            // 旧统计回来照样拿新列表重排 + 弹「已排好」。改成认请求代次 + 期间没被换排序。
+                            final int dlGen = SEARCH_GEN;
+                            final String modeBefore = sort[0];
                             Dl.fill(act, FULL, 12, new Dl.Done() {
                                 @Override
                                 public void onDone() {
-                                    // 2.30.370：统计回来时列表已经被新一次搜索换掉的话，别把旧结论盖到新结果上
-                                    if (snap != FULL) return;
+                                    if (dlGen != SEARCH_GEN || !modeBefore.equals(sort[0])) return;
                                     sort[0] = m[0];
                                     applySort(act, items, kw, sort, list, adapter, sortBar, sub);
                                     Tip.show(act, "已按下载量从多到少排好");

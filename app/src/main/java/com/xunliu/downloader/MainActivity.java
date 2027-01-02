@@ -6466,6 +6466,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         syncStoreLayers(true);
         // 回到前台先把时间校一遍，别让旧时间留在屏上
         updateClock();
+        // 2.30.460：在搜索页搜完回来要立刻看到新的历史词（原来只有下次加载推荐才重建历史行）
+        try { buildHistoryRow(); } catch (Throwable ignored) {}
         // 2.30.56：顶栏时钟每秒走，回前台要把 tick 重新挂上（后台里被系统掐掉过）
         refreshSky();
         // 2.30.130：商店不再自动刷新，回前台也不排静默刷新

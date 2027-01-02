@@ -7,6 +7,7 @@
 #   tools/release.sh [--notice "公告正文" [--notice-title "标题"] [--keep-notice]]
 #   tools/release.sh --no-build      # 直接用已有 app/build/outputs/apk/release/app-release.apk 上传
 #   tools/release.sh --dry           # 只构建/校验，不上传、不发公告
+#   tools/release.sh --note "这版改了什么" [--force]   # 顺手写进 dl/info.json，App 2.30.429+ 更新弹窗直接读
 #
 # 环境变量：RELEASE_KEY（默认内置 27c10997…）、HOST（默认 https://gitapp.dada.im）
 set -euo pipefail
@@ -22,9 +23,11 @@ SDK="${SDK:-$PROJ/build_env/sdk}"
 GRADLE="${GRADLE:-$PROJ/build_env/gradle-7.6/bin/gradle}"
 BUILD_TOOLS="${BUILD_TOOLS:-$SDK/build-tools/33.0.2}"
 
-NOTICE=""; NOTICE_TITLE=""; KEEP_NOTICE=""; NO_BUILD=""; DRY=""
+NOTICE=""; NOTICE_TITLE=""; KEEP_NOTICE=""; NO_BUILD=""; DRY=""; NOTE=""; FORCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --note)         NOTE="${2:-}"; shift 2 ;;
+    --force)        FORCE="1"; shift ;;
     --notice)       NOTICE="${2:-}"; shift 2 ;;
     --notice-title) NOTICE_TITLE="${2:-}"; shift 2 ;;
     --keep-notice)  KEEP_NOTICE="--keep"; shift ;;
@@ -70,8 +73,11 @@ if [ -n "$DRY" ]; then echo "[4/5] --dry：不上传。产物 $OUT"; exit 0; fi
 
 # ---------- 4) 上传到主机 ----------
 echo "[4/5] 上传到 $HOST/dl_upload.php …"
+EXTRA=()
+[ -n "$NOTE" ] && EXTRA+=(-F "note=${NOTE}")
+[ -n "$FORCE" ] && EXTRA+=(-F "force=1")
 RESP=$(curl -sS -m 180 -H "X-Admin: $KEY" -F "apk=@$APK" \
-  -F "versionName=${G_VN}" -F "versionCode=${G_VC}" \
+  -F "versionName=${G_VN}" -F "versionCode=${G_VC}" "${EXTRA[@]}" \
   "$HOST/dl_upload.php")
 echo "      $RESP"
 echo "$RESP" | grep -q '"ok":true' || { echo "上传失败" >&2; exit 5; }

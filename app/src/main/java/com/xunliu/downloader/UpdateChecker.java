@@ -124,6 +124,41 @@ public final class UpdateChecker {
             }
         };
         MAIN.postDelayed(timeout[0], TIMEOUT_MS);
+        // 2.30.429：先走自己主机（gitapp.dada.im/dl/info.json），拿不到再回落 GitHub 官方通道 / update.json
+        if (AppConfig.SELF_UPDATE_URL != null && !AppConfig.SELF_UPDATE_URL.trim().isEmpty()) {
+            POOL.execute(new Runnable() {
+                @Override
+                public void run() {
+                    Info info = null;
+                    String err = null;
+                    try {
+                        info = fetchSelf();
+                    } catch (Exception e) {
+                        err = msg(e);
+                    }
+                    final Info fi = info;
+                    final String fe = err;
+                    MAIN.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (fi != null) {
+                                MAIN.removeCallbacks(timeout[0]);
+                                once.onResult(fi, null);
+                            } else {
+                                githubOrFallback(app, addr, repo, "官网通道：" + (fe == null ? "无数据" : fe), once, timeout[0]);
+                            }
+                        }
+                    });
+                }
+            });
+            return;
+        }
+        githubOrFallback(app, addr, repo, null, once, timeout[0]);
+    }
+
+    /** 原有的 GitHub 官方通道 + update.json 兜底，整段搬到这里供回落调用。 */
+    private static void githubOrFallback(final Context app, final String addr, final String repo,
+                                        final String whyPrefix, final Callback once, final Runnable timeout) {
         if (!repo.isEmpty()) {
             GithubClient.api("/repos/" + repo + "/releases/latest",
                     new GithubClient.Callback<String>() {
@@ -135,7 +170,7 @@ public final class UpdateChecker {
                                     MAIN.post(new Runnable() {
                                         @Override
                                         public void run() {
-                                            MAIN.removeCallbacks(timeout[0]);
+                                            MAIN.removeCallbacks(timeout);
                                             once.onResult(info, null);
                                         }
                                     });
@@ -144,12 +179,68 @@ public final class UpdateChecker {
                                     error = "官方通道：" + msg(e);
                                 }
                             }
-                            fallback(app, addr, error, once);
+                            fallback(app, addr, (whyPrefix != null ? whyPrefix + "；" : "") + error, once);
                         }
                     });
             return;
         }
-        fallback(app, addr, "还没配置更新通道", once);
+        fallback(app, addr, (whyPrefix != null ? whyPrefix + "；" : "") + "还没配置更新通道", once);
+    }
+
+    /** 自托管通道：GET gitapp.dada.im/dl/info.json，格式来自 dl_upload.php。 */
+    private static Info fetchSelf() throws Exception {
+        String body = fetchText(AppConfig.SELF_UPDATE_URL);
+        JSONObject o = new JSONObject(body);
+        if (o.has("err")) throw new Exception("info.json 报错：" + o.optString("err"));
+        Info info = new Info();
+        info.versionCode = o.optInt("versionCode", 0);
+        if (info.versionCode <= 0) throw new Exception("info.json 缺少 versionCode");
+        info.versionName = o.optString("versionName", "");
+        info.size = o.optLong("size", 0);
+        String u = o.optString("url", "");
+        if (u == null || u.trim().isEmpty()) u = AppConfig.SELF_APK_URL;
+        info.url = u.trim();
+        info.apkName = "xunliu-latest.apk";
+        info.note = o.optString("note", "");
+        info.force = o.optBoolean("force", false);
+        String sha = o.optString("sha256", "");
+        if (sha != null && !sha.isEmpty() && !info.note.toLowerCase(java.util.Locale.US).contains("sha256")) {
+            info.note = (info.note.trim().isEmpty() ? "" : info.note.trim() + "\n") + "sha256: " + sha;
+        }
+        info.htmlUrl = "https://gitapp.dada.im/";
+        info.codeFromBody = true;            // 官网 info.json 的 versionCode 是构建时写进去的真值
+        info.channel = "官网直连 · gitapp.dada.im";
+        return info;
+    }
+
+    /** 官网通道用的极简 GET：不认 GitHub 的 404/403 文案，超时更短。 */
+    private static String fetchText(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(10000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "XunLiu-Android");
+        c.setRequestProperty("Connection", "close");
+        c.setRequestProperty("Cache-Control", "no-cache");
+        try {
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[4096];
+                int r;
+                try {
+                    while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
+                } finally {
+                    in.close();
+                }
+            }
+            if (code == 404) throw new Exception("info.json 还没上线（404）");
+            if (code >= 400) throw new Exception("HTTP " + code);
+            return new String(bos.toByteArray(), "UTF-8");
+        } finally {
+            c.disconnect();
+        }
     }
 
     /** 官方接口没起来（限流 / 断网 / 仓库没 Release）时的兜底：自建 update.json。 */

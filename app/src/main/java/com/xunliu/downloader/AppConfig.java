@@ -7,6 +7,13 @@ public final class AppConfig {
      * update.json 的地址，例如 https://你的域名/xunliu/update.json
      * 留空 = 关闭在线更新（界面上会提示未配置）。
      */
+    /**
+     * 软件自身更新的自托管通道（2.30.429 起）：先读这里，拿不到再回落 GitHub Releases。
+     * info.json 由主机 dl_upload.php 上传 APK 时生成：versionName / versionCode / size / sha256 / url。
+     */
+    public static final String SELF_UPDATE_URL = "https://gitapp.dada.im/dl/info.json";
+    public static final String SELF_APK_URL = "https://gitapp.dada.im/dl/xunliu-latest.apk";
+
     public static final String UPDATE_URL = "";
 
     /**
@@ -20,8 +27,8 @@ public final class AppConfig {
     public static final String BUILD_DATE = "2027-01-02";
 
     /** 版本信息写在这里，不依赖 AGP 生成的 BuildConfig（CodeAssist 等非 Gradle 环境也能编）。 */
-    public static final String VERSION_NAME = "2.30.428";
-    public static final int VERSION_CODE = 628;
+    public static final String VERSION_NAME = "2.30.429";
+    public static final int VERSION_CODE = 629;
 
     private AppConfig() {
     }

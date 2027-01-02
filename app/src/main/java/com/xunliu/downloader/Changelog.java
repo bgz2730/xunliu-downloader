@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.428（本版）\n\n"
+                "v2.30.429（本版）\n\n"
+                        + "软件自更新改走自己主机，不再依赖 GitHub 下载 —\n"
+                        + "① UpdateChecker 先查 https://gitapp.dada.im/dl/info.json（AppConfig.SELF_UPDATE_URL），拿到就按里面的 versionCode 比版本、按 url 直接下 https://gitapp.dada.im/dl/xunliu-latest.apk；\n"
+                        + "② info.json 是发版时 dl_upload.php 顺手写的，带 size 与 sha256，下载完照旧五项校验（大小 / sha256 / 包名 / versionCode / 签名）；\n"
+                        + "③ 官网不通才回落原来的 GitHub Releases 官方通道 / update.json，断网或主机挂了仍有兜底。\n\n"
+                        +                 "v2.30.428\n\n"
                         + "公告改走自己主机，不再经过 GitHub —\n"
                         + "① Notice 拉取顺序：https://gitapp.dada.im/notice.json?t=…（本站直连）→ raw.githubusercontent.com → api.github.com → 本地缓存；\n"
                         + "② 失败照旧退 raw / api / 本地缓存，断网时公告照常显示。\n\n"

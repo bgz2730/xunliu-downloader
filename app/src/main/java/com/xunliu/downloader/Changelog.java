@@ -8,7 +8,14 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.433（本版）\n\n"
+                "v2.30.434（本版）\n\n"
+                        + "加载弹窗（取版本列表等待卡）照「更新进度弹窗」稿重做 —\n"
+                        + "① 330dp 白卡、26dp 圆角、顶白→#F8FBFF 渐变，入场 0.92 缩放回弹；\n"
+                        + "② 顶行 52dp 浅蓝图标框里 30dp 镂空环（浅蓝底环 + 90° 亮蓝弧 850ms 转一圈）；仓库名 17sp 粗体 + 浅蓝「检查中」徽章；副行「正在获取版本列表」带 350ms 动画省略号；\n"
+                        + "③ 7dp 进度槽 #E9EFF8，38% 宽蓝渐变亮块横扫 + 块内白流光，下面左「连接 GitHub/Gitee 仓库」右百分比渐近到 92%；\n"
+                        + "④ 两枚 42dp/14dp 圆角按钮：后台等待（浅蓝渐变 1.15，按下缩 0.97）/ 取消（#F1F5F9 0.85）；\n"
+                        + "⑤ 自己钉窗口：locked=true 不走底部壳，居中、压暗 0.46（深色 0.60），API 31+ 开背景模糊。\n\n"
+                        +                 "v2.30.433\n\n"
                         + "GitHub 登录授权页不再被甩到 githubfast 镜像死页 —\n"
                         + "① GhLogin.start：授权地址一律钉死官方 https://github.com/login/device?user_code=…，忽略取码通道（githubfast 等整站镜像会把 verification_uri 改写成自己的域，浏览器打开就是「To prevent abuse, only git and CLI access are allowed」）；\n"
                         + "② openable()：任何非 github.com 的 verification_uri 都换回官方域；\n"

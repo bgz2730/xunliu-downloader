@@ -2060,114 +2060,166 @@ public final class RepoSheet {
     }
 
     /**
-     * 取版本列表期间的等待卡（2.30.218 照稿重做）：
-     * 居中 310dp 白卡、22dp 圆角、42dp 图标框 + 仓库名 + 「正在获取版本列表…」、
-     * 6dp 圆头滑动进度条，右下两枚 30dp 胶囊 ——「后台等待」关掉卡去别处逛，「取消」同样是关。
+     * 取版本列表期间的等待卡（2.30.434 照「更新进度弹窗」稿重做）：
+     * 330dp 白卡 26dp 圆角（顶白→底 #F8FBFF 渐变），52dp 图标框里 30dp 镂空环；
+     * 仓库名 17sp 粗体 + 浅蓝「检查中」圆徽章；副行「正在获取版本列表」带动画省略号；
+     * 7dp 进度槽（#E9EFF8）+ 38% 亮块蓝渐变流光 + 右下百分比；
+     * 底部两枚 42dp 圆角按钮：后台等待（浅蓝渐变 1.15）/ 取消（浅灰 0.85），点哪个都收卡。
+     * 窗口 self-managed：locked=true，居中，压暗 0.46（深色 0.60），API31+ 加背景模糊。
      */
     private static Dialog loadingCard(final Activity act, final Repo repo) {
-        final Dialog d = new SheetDialog(act);
+        final SheetDialog d = new SheetDialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.locked = true;                       // 壳不接管：自己定位置/背景/圆角
+        d.setCanceledOnTouchOutside(true);
         boolean dark = Ui.isDark(act);
 
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(act, 18);
-        wrap.setPadding(p, p, p, Ui.dp(act, 14));
+        int px = Ui.dp(act, 20);
+        wrap.setPadding(px, px, px, Ui.dp(act, 18));
 
         android.graphics.drawable.GradientDrawable cardBg =
-                new android.graphics.drawable.GradientDrawable();
-        cardBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        cardBg.setCornerRadius(Ui.dp(act, 14));
-        cardBg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
-        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x1FFFFFFF : 0xFFEDE5F8);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1E242D, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF8FBFF});
+        cardBg.setCornerRadius(Ui.dp(act, 26));
+        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xE6FFFFFF);
         wrap.setBackground(cardBg);
+        wrap.setClipToOutline(true);
+        Ui.elev(wrap, 10);
 
-        // 顶行：图标框 +（仓库名 / 正在获取版本列表…）
+        // ---- 顶行：52dp 图标框（内嵌 30dp 旋转环）+ 标题行 / 副行 ----
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
 
         android.widget.FrameLayout icoBox = new android.widget.FrameLayout(act);
         android.graphics.drawable.GradientDrawable ibg =
-                new android.graphics.drawable.GradientDrawable();
-        ibg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        ibg.setCornerRadius(Ui.dp(act, 12));
-        ibg.setColor(dark ? 0xFF262B3A : 0xFFF3EEFC);
-        ibg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x1FFFFFFF : 0xFFE1D7F5);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        dark ? new int[]{0xFF233046, 0xFF1B2638} : new int[]{0xFFEEF5FF, 0xFFDBEAFE});
+        ibg.setCornerRadius(Ui.dp(act, 16));
+        ibg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x33FFFFFF : 0xFFD4E4FF);
         icoBox.setBackground(ibg);
-        head.addView(icoBox, new LinearLayout.LayoutParams(Ui.dp(act, 42), Ui.dp(act, 42)));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(act, 52), Ui.dp(act, 52));
+        head.addView(icoBox, ilp);
 
-        SpinView spin = new SpinView(act);
-        spin.setColor(Theme.accent(act));
-        android.widget.FrameLayout.LayoutParams slp = new android.widget.FrameLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16));
-        slp.gravity = android.view.Gravity.CENTER;
-        icoBox.addView(spin, slp);
+        RingSpin ring = new RingSpin(act, dark ? 0xFF2E3B52 : 0xFFCBDFFC, dark ? 0xFF60A5FA : 0xFF2563EB);
+        android.widget.FrameLayout.LayoutParams rlp = new android.widget.FrameLayout.LayoutParams(
+                Ui.dp(act, 30), Ui.dp(act, 30));
+        rlp.gravity = Gravity.CENTER;
+        icoBox.addView(ring, rlp);
 
-        LinearLayout texts = new LinearLayout(act);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tlp.leftMargin = Ui.dp(act, 11);
-        head.addView(texts, tlp);
+        LinearLayout info = new LinearLayout(act);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        infLp.leftMargin = Ui.dp(act, 14);
+        head.addView(info, infLp);
 
-        TextView t = new TextView(act);
-        t.setText(repo.name);
-        t.setTextSize(15f);
-        t.setTextColor(Ui.textPrimary(act));
-        t.getPaint().setFakeBoldText(true);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(t);
+        LinearLayout titleRow = new LinearLayout(act);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView sub = new TextView(act);
-        sub.setText("正在获取版本列表…");
-        sub.setTextSize(11.5f);
-        sub.setTextColor(Ui.textTertiary(act));
-        sub.setPadding(0, Ui.dp(act, 2), 0, 0);
-        texts.addView(sub);
-        wrap.addView(head);
+        TextView title = new TextView(act);
+        title.setText(repo.name == null ? "" : repo.name);
+        title.setTextSize(17f);
+        title.setTextColor(Ui.textPrimary(act));
+        title.getPaint().setFakeBoldText(true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        // 不确定进度条：来回扫一段亮色，说明「在跑，还没完」
-        SpinBar bar = new SpinBar(act);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 6));
-        blp.topMargin = Ui.dp(act, 14);
-        wrap.addView(bar, blp);
+        TextView tag = new TextView(act);
+        tag.setText("检查中");
+        tag.setTextSize(10f);
+        tag.setIncludeFontPadding(false);
+        tag.getPaint().setFakeBoldText(true);
+        tag.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        tag.setBackground(Ui.solid(act, 99f, dark ? 0xFF1E3A5F : 0xFFE8F1FF));
+        tag.setPadding(Ui.dp(act, 7), Ui.dp(act, 3), Ui.dp(act, 7), Ui.dp(act, 3));
+        LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(-2, -2);
+        tgLp.leftMargin = Ui.dp(act, 8);
+        titleRow.addView(tag, tgLp);
+        info.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
 
-        // 右下两枚胶囊：后台等待（浅紫实底）+ 取消（白底描边）
+        final TextView sub = new TextView(act);
+        sub.setText("正在获取版本列表");
+        sub.setTextSize(13f);
+        sub.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        sub.setPadding(0, Ui.dp(act, 4), 0, 0);
+        info.addView(sub);
+        wrap.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        // ---- 进度条：7dp 槽 + 38% 蓝渐变亮块 + 流光 ----
+        LinearLayout prog = new LinearLayout(act);
+        prog.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+        plp.topMargin = Ui.dp(act, 18);
+        wrap.addView(prog, plp);
+
+        ShimmerBar bar = new ShimmerBar(act, dark ? 0xFF232B36 : 0xFFE9EFF8);
+        prog.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(act, 7)));
+
+        LinearLayout meta = new LinearLayout(act);
+        meta.setOrientation(LinearLayout.HORIZONTAL);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = Ui.dp(act, 8);
+        prog.addView(meta, mlp);
+
+        TextView metaLeft = new TextView(act);
+        metaLeft.setText("连接 " + (repo.isGitee() ? "Gitee" : "GitHub") + " 仓库");
+        metaLeft.setTextSize(11f);
+        metaLeft.setTextColor(Ui.textTertiary(act));
+        meta.addView(metaLeft, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final TextView pct = new TextView(act);
+        pct.setText("8%");
+        pct.setTextSize(11f);
+        pct.setTextColor(Ui.textTertiary(act));
+        meta.addView(pct, new LinearLayout.LayoutParams(-2, -2));
+
+        // ---- 底部两枚按钮：后台等待 / 取消 ----
         LinearLayout acts = new LinearLayout(act);
         acts.setOrientation(LinearLayout.HORIZONTAL);
-        acts.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.topMargin = Ui.dp(act, 12);
+        alp.topMargin = Ui.dp(act, 18);
         wrap.addView(acts, alp);
 
         TextView bgWait = new TextView(act);
         bgWait.setText("后台等待");
-        bgWait.setTextSize(12f);
-        bgWait.setGravity(android.view.Gravity.CENTER);
+        bgWait.setTextSize(14f);
+        bgWait.setGravity(Gravity.CENTER);
         bgWait.setIncludeFontPadding(false);
         bgWait.getPaint().setFakeBoldText(true);
-        bgWait.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5744CF);
-        bgWait.setBackground(Ui.solid(act, 99f, dark ? 0xFF2A2740 : 0xFFECE6FB));
-        bgWait.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
-        acts.addView(bgWait, new LinearLayout.LayoutParams(-2, Ui.dp(act, 30)));
+        bgWait.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        android.graphics.drawable.GradientDrawable bgb =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        dark ? new int[]{0xFF1F2E44, 0xFF1B2A40} : new int[]{0xFFEFF6FF, 0xFFDBEAFE});
+        bgb.setCornerRadius(Ui.dp(act, 14));
+        bgb.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0xFF2C4363 : 0xFFC7DDFF);
+        bgWait.setBackground(bgb);
+        pressFx(bgWait);
+        acts.addView(bgWait, new LinearLayout.LayoutParams(0, Ui.dp(act, 42), 1.15f));
 
         TextView cancel = new TextView(act);
         cancel.setText("取消");
-        cancel.setTextSize(12f);
-        cancel.setGravity(android.view.Gravity.CENTER);
+        cancel.setTextSize(14f);
+        cancel.setGravity(Gravity.CENTER);
         cancel.setIncludeFontPadding(false);
         cancel.getPaint().setFakeBoldText(true);
-        cancel.setTextColor(Ui.textSecondary(act));
+        cancel.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
         android.graphics.drawable.GradientDrawable cbg =
                 new android.graphics.drawable.GradientDrawable();
         cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        cbg.setCornerRadius(Ui.dp(act, 99));
-        cbg.setColor(dark ? 0xFF23272F : 0xFFF5F1FB);
-        cbg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x24FFFFFF : 0xFFE1D8F3);
+        cbg.setCornerRadius(Ui.dp(act, 14));
+        cbg.setColor(dark ? 0xFF232933 : 0xFFF1F5F9);
         cancel.setBackground(cbg);
-        cancel.setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, Ui.dp(act, 30));
-        clp.leftMargin = Ui.dp(act, 8);
+        pressFx(cancel);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, Ui.dp(act, 42), 0.85f);
+        clp.leftMargin = Ui.dp(act, 10);
         acts.addView(cancel, clp);
 
         View.OnClickListener dismiss = new View.OnClickListener() {
@@ -2179,16 +2231,260 @@ public final class RepoSheet {
         bgWait.setOnClickListener(dismiss);
         cancel.setOnClickListener(dismiss);
 
+        // ---- 动效：省略号 / 流光 / 镂空环 / 渐近百分比 ----
+        final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        final String[] dots = {"", ".", "..", "..."};
+        final int[] di = {0};
+        final Runnable dotTask = new Runnable() {
+            @Override
+            public void run() {
+                di[0] = (di[0] + 1) % 4;
+                sub.setText("正在获取版本列表" + dots[di[0]]);
+                ui.postDelayed(this, 350);
+            }
+        };
+        ui.postDelayed(dotTask, 350);
+
+        final android.animation.ValueAnimator pctAnim =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        pctAnim.setDuration(22000);
+        pctAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+        pctAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(android.animation.ValueAnimator an) {
+                Object v = an.getAnimatedValue();
+                float f = v == null ? 0f : (Float) v;
+                int pv = 8 + (int) Math.round(84 * (1 - Math.pow(1 - f, 2.2)));
+                if (pv > 92) pv = 92;
+                pct.setText(pv + "%");
+            }
+        });
+        pctAnim.start();
+        ring.go();
+        bar.go();
+
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface di2) {
+                ui.removeCallbacks(dotTask);
+                try {
+                    pctAnim.cancel();
+                } catch (Throwable ignored) {
+                }
+                ring.halt();
+                bar.halt();
+            }
+        });
+
+        // 入场：0.92 缩放 + 透明 → 1，260ms 回弹（稿里的 popIn）
+        wrap.setAlpha(0f);
+        wrap.setScaleX(0.92f);
+        wrap.setScaleY(0.92f);
+        wrap.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
+                .start();
+
         d.setContentView(wrap);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(Ui.dp(act, 310),
-                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 56)), -2);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = dark ? 0.60f : 0.46f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(act, 330),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 48));
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try {
+                    w.addFlags(0x00000004);   // FLAG_BLUR_BEHIND
+                    lp.setBlurBehindRadius(Ui.dp(act, 12));
+                } catch (Throwable ignored) {
+                }
+            }
+            w.setAttributes(lp);
         }
-        // 转圈要转起来：Dialog 内容的 visibility 变化不一定回调到 SpinView，这里手动点一下
-        spin.start();
         Ui.showSafe(d);
         return d;
+    }
+
+    /** 按下缩 0.97（稿里 .btn:active），不吞点击。 */
+    private static void pressFx(final View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110).start();
+                } else if (a == android.view.MotionEvent.ACTION_UP
+                        || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+                }
+                return false;
+            }
+        });
+    }
+
+    /** 30dp 镂空旋转环：底环浅蓝、90° 弧段亮蓝，850ms 一圈（稿里 .spinner-ring）。 */
+    private static final class RingSpin extends View {
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF box = new android.graphics.RectF();
+        private final float stroke;
+        private final int base;
+        private final int hi;
+        private float deg;
+        private android.animation.ValueAnimator anim;
+
+        RingSpin(Activity a, int baseColor, int hiColor) {
+            super(a);
+            base = baseColor;
+            hi = hiColor;
+            stroke = Ui.dp(a, 3);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(stroke);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            float r = stroke / 2f;
+            box.set(r, r, w - r, h - r);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            if (box.width() <= 0 || box.height() <= 0) return;
+            p.setColor(base);
+            cv.drawArc(box, 0f, 360f, false, p);
+            p.setColor(hi);
+            cv.drawArc(box, deg - 90f, 90f, false, p);
+        }
+
+        void go() {
+            if (anim != null && anim.isRunning()) return;
+            anim = android.animation.ValueAnimator.ofFloat(0f, 360f);
+            anim.setDuration(850);
+            anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            anim.setInterpolator(new android.view.animation.LinearInterpolator());
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(android.animation.ValueAnimator an) {
+                    Object v = an.getAnimatedValue();
+                    deg = v == null ? 0f : (Float) v;
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        void halt() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+        }
+    }
+
+    /** 7dp 进度槽 + 38% 宽蓝渐变亮块横扫 + 块内白流光（稿里 .progress-track / .progress-fill::after）。 */
+    private static final class ShimmerBar extends View {
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path clip = new android.graphics.Path();
+        private final android.graphics.RectF rf = new android.graphics.RectF();
+        private final int track;
+        private float t;      // 0..1 亮块位置
+        private float sh;     // 0..1 流光在亮块内的位置
+        private android.animation.ValueAnimator sweep;
+        private android.animation.ValueAnimator glint;
+
+        ShimmerBar(Activity a, int trackColor) {
+            super(a);
+            track = trackColor;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h / 2f;
+            p.setShader(null);
+            p.setColor(track);
+            cv.drawRoundRect(0, 0, w, h, r, r, p);
+
+            float seg = w * 0.38f;
+            float x = -seg + (w + seg) * t;
+            float l = Math.max(0f, x), rt = Math.min(w, x + seg);
+            if (rt - l <= 1f) return;
+
+            android.graphics.LinearGradient lg = new android.graphics.LinearGradient(
+                    l, 0, rt, 0, 0xFF3B82F6, 0xFF60A5FA,
+                    android.graphics.Shader.TileMode.CLAMP);
+            p.setShader(lg);
+            cv.drawRoundRect(l, 0, rt, h, r, r, p);
+
+            clip.reset();
+            rf.set(l, 0, rt, h);
+            clip.addRoundRect(rf, r, r, android.graphics.Path.Direction.CW);
+            cv.save();
+            cv.clipPath(clip);
+            float bw = (rt - l) * 0.5f;
+            float bx = l + (rt - l + bw) * sh - bw;
+            android.graphics.LinearGradient wg = new android.graphics.LinearGradient(
+                    bx, 0, bx + bw, 0,
+                    new int[]{0x00FFFFFF, 0xA6FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.5f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP);
+            p.setShader(wg);
+            cv.drawRect(bx, 0, bx + bw, h, p);
+            cv.restore();
+            p.setShader(null);
+        }
+
+        void go() {
+            if (sweep == null) {
+                sweep = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                sweep.setDuration(1500);
+                sweep.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                sweep.setInterpolator(new android.view.animation.LinearInterpolator());
+                sweep.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator an) {
+                        Object v = an.getAnimatedValue();
+                        t = v == null ? 0f : (Float) v;
+                        invalidate();
+                    }
+                });
+                sweep.start();
+            }
+            if (glint == null) {
+                glint = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                glint.setDuration(1300);
+                glint.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                glint.setInterpolator(new android.view.animation.LinearInterpolator());
+                glint.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator an) {
+                        Object v = an.getAnimatedValue();
+                        sh = v == null ? 0f : (Float) v;
+                        invalidate();
+                    }
+                });
+                glint.start();
+            }
+        }
+
+        void halt() {
+            if (sweep != null) {
+                sweep.cancel();
+                sweep = null;
+            }
+            if (glint != null) {
+                glint.cancel();
+                glint = null;
+            }
+        }
     }
 
     private static void dismissQuiet(Dialog d) {

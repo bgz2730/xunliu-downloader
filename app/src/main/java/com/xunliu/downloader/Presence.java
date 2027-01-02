@@ -33,7 +33,7 @@ public final class Presence {
     /** 在线数缓存时长。 */
     private static final long CACHE_MS = 5 * 60_000L;
     /** 网络超时。 */
-    private static final int TIMEOUT_MS = 3000;
+    private static final int TIMEOUT_MS = 5000;
 
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static volatile int online = -1;
@@ -68,7 +68,16 @@ public final class Presence {
                 }
                 H.postDelayed(this, PING_MS);
             }
-        }, 3000L);   // 启动 3 秒后再打第一拍，别跟开屏抢网络
+        }, 1500L);   // 启动 1.5 秒后打第一拍
+    }
+
+    /** 立刻补一拍（页面 onResume 调），失败静默，不影响已有值。 */
+    public static void kick(final Context c) {
+        try {
+            if (c == null) return;
+            ping(c.getApplicationContext());
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void ping(final Context app) {
@@ -86,7 +95,10 @@ public final class Presence {
                     conn.setRequestProperty("X-App", KEY);
                     conn.setRequestProperty("Accept", "application/json");
                     int code = conn.getResponseCode();
-                    if (code != 200) return;
+                    if (code != 200) {
+                        try { com.xunliu.downloader.log.Logx.i("presence", "ping_http", "code=" + code); } catch (Throwable ignored) {}
+                        return;
+                    }
                     InputStream in = conn.getInputStream();
                     ByteArrayOutputStream bos = new ByteArrayOutputStream();
                     byte[] buf = new byte[512];
@@ -106,7 +118,9 @@ public final class Presence {
                     }
                     int t = jo.optInt("total", -1);
                     if (t >= 0) total = t;
-                } catch (Throwable ignored) {
+                    try { com.xunliu.downloader.log.Logx.i("presence", "ping_ok", "online=" + online + " total=" + total); } catch (Throwable ignored) {}
+                } catch (Throwable e) {
+                    try { com.xunliu.downloader.log.Logx.i("presence", "ping_err", String.valueOf(e)); } catch (Throwable ignored) {}
                 } finally {
                     try {
                         if (conn != null) conn.disconnect();

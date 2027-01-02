@@ -1402,12 +1402,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (v == null) return;
         int o = Presence.online();
         int t = Presence.total();
-        if (o < 0 && t < 0) {
-            v.setVisibility(View.GONE);
-            return;
-        }
+        // 还没拿到值也显示占位，能看到这行在跑，心跳回来自然换成数字
         String s = (o >= 0 ? "当前在线 " + o + " 人" : "当前在线 …")
-                + "  ·  " + (t >= 0 ? "累计使用 " + t + " 人" : "累计 …");
+                + "  ·  " + (t >= 0 ? "累计使用 " + t + " 人" : "累计使用 …");
         if (!s.equals(v.getText().toString())) {
             v.setText(s);
             if (v.getBackground() == null) v.setBackground(Ui.chip(MainActivity.this, Ui.R_BTN));
@@ -6230,6 +6227,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     @Override
     protected void onResume() {
+        try { Presence.kick(this); } catch (Throwable ignored) {}
+
         // 切回前台计时起点（2.5.0）：第一行就开始算，后面三个阶段各打一个点，
         // 首帧画出来时自动落一条 page.resume —— 以后再出现「切回来白一下」，日志能指到具体哪一段
         ResumeTrace.begin("MainActivity");

@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.430（本版）\n\n"
+                "v2.30.431（本版）\n\n"
+                        + "没公告时不再挂着「软件介绍」条 —\n"
+                        + "① renderNotice：公告列表为空就直接不画 introBar，首页公告区整块留白，不再留一条点开只吐「暂无公告」的死条；\n"
+                        + "② 判断「内容没变」改成看 noticeBox 里有没有残留轮播 / introBar，空公告时也会把旧的清掉；有公告时软件介绍条照旧排最上面、公告轮播接下面。\n\n"
+                        +                 "v2.30.430\n\n"
                         + "公告同步提速：发完/删完 20 秒内就换 —\n"
                         + "① 首页前台轮询：MainActivity.onResume 起每 20 秒调一次 Notice.refresh（onPause 停、onDestroy 摘），停在首页不动也能收到新公告/删除；\n"
                         + "② Notice 本站通道单独 20 秒冷却（OWN_GAP，存 fetch_own_at），GitHub raw 5 分钟 / api 25 分钟那套只在本站失败时兜底；\n"

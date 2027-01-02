@@ -720,8 +720,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final java.util.List<Notice.Item> list = dropIntroDup(Notice.pickAll(this));
         String sig = sigOf(list);
 
-        // 内容没变：什么都不做。以前每次 onResume 都 remove+add，横幅会重新跑入场动画
-        if (sig.equals(noticeSig) && noticeBar != null && noticeBar.getParent() == hero) return;
+        // 2.30.431：空公告时也要看 noticeBox 里有没有残留的轮播 / 软件介绍条，有就清掉。
+        boolean stale = false;
+        for (int i = 0; i < hero.getChildCount(); i++) {
+            View ch = hero.getChildAt(i);
+            if (ch instanceof NoticeCarousel || INTRO_TAG.equals(ch.getTag())) { stale = true; break; }
+        }
+        // 内容没变且没有残留：什么都不做（以前每次 onResume 都 remove+add，横幅会重新跑入场动画）
+        if (sig.equals(noticeSig) && !stale) return;
 
         // 2.30.68：不信单实例引用。重画前把 heroCol 里所有旧轮播卡逐个子 View 摘掉，
         // 之前只 remove 一个引用，出错时就会并排挂两条一模一样的公告卡。
@@ -732,13 +738,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         noticeBar = null;
         noticeSig = sig;
 
-        // 2.30.224：软件介绍条固定排最上面（稿的 .notice-bar），公告轮播接在它下面；
-        // 公告一条都没有时也留这条，首页不会秃一块。
+        // 2.30.431：没公告就整块不显示 —— 「软件介绍」条以前是固定挂着、点开只会吐「暂无公告」，
+        // 没有公告时它在首页杵着还点不动（用户报「没有公告，一直存在软件介绍点不动」），现在跟着公告一起出现/消失。
+        if (list.isEmpty()) return;
+
+        // 2.30.224：软件介绍条排最上面（稿的 .notice-bar），公告轮播接在它下面。
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
         ilp.topMargin = dp(8);
         hero.addView(introBar(), 0, ilp);
-
-        if (list.isEmpty()) return;
 
         final NoticeCarousel car = new NoticeCarousel(this);
         car.setItems(list);

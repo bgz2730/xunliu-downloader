@@ -43,6 +43,9 @@ public final class WeatherFx extends View {
     private long last;
     private float phase;
     private float flash;          // 雷雨闪光剩余强度
+    // 2.30.476：晴天光晕以前每帧 new 两个 RadialGradient；改为按基础半径缓存 + canvas 缩放呼吸。
+    private RadialGradient sunGlow, sunCore;
+    private float sunBaseR = -1f;
 
     public WeatherFx(Context c) {
         super(c);
@@ -146,7 +149,8 @@ public final class WeatherFx extends View {
                 break;
         }
 
-        if (isShown()) postInvalidateOnAnimation();
+        // 2.30.476：这些天气粒子是慢速环境动画，软件层 60fps 没意义还持续占 CPU；压到约 30fps。
+        if (isShown()) postInvalidateDelayed(32);
     }
 
     // ---------------------------------------------------------------- 晴
@@ -154,16 +158,26 @@ public final class WeatherFx extends View {
     private void drawSun(Canvas cv, int w, int h) {
         float cx = w * 0.56f, cy = h * 0.40f, r = Math.min(w, h) * 0.30f;
         float breathe = 0.5f + 0.5f * (float) Math.sin(phase * 0.7f);   // 0..1，慢呼吸
-        float rr = r * (1f + 0.04f * breathe);
-        soft.setShader(new RadialGradient(cx, cy, rr * 2.1f,
-                new int[]{0x66FFD98A, 0x33FFC96B, 0x00FFC96B},
-                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy, rr * 2.1f, soft);
-        soft.setShader(new RadialGradient(cx, cy, rr,
-                new int[]{0x99FFE9B8, 0x66FFD98A},
-                new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy, rr, soft);
+        float k = 1f + 0.04f * breathe;
+        float rr = r * k;
+        if (sunGlow == null || sunBaseR != r) {
+            sunGlow = new RadialGradient(0, 0, r * 2.1f,
+                    new int[]{0x66FFD98A, 0x33FFC96B, 0x00FFC96B},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+            sunCore = new RadialGradient(0, 0, r,
+                    new int[]{0x99FFE9B8, 0x66FFD98A},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+            sunBaseR = r;
+        }
+        int save = cv.save();
+        cv.translate(cx, cy);
+        cv.scale(k, k);
+        soft.setShader(sunGlow);
+        cv.drawCircle(0, 0, r * 2.1f, soft);
+        soft.setShader(sunCore);
+        cv.drawCircle(0, 0, r, soft);
         soft.setShader(null);
+        cv.restoreToCount(save);
 
         // 一圈柔光条：慢慢转，不闪
         ink.setColor(0x38FFD98A);

@@ -20,6 +20,10 @@ public class ChunkBar extends View {
     private Shader bandShader;
     private float bandW = -1f;
     private int bandFrom = 0, bandTo = 0;
+    // 2.30.476：正常进度分支以前每帧 new LinearGradient；按 宽度+起止色 缓存，进度动画期间不再分配。
+    private Shader fillShader;
+    private float fillW = -1f;
+    private int fillFrom = 0, fillTo = 0;
     private float progress = 0f;
     private int colorFrom = 0xFFA8F7C6;
     private int colorTo = 0xFF35CE6E;
@@ -157,7 +161,13 @@ public class ChunkBar extends View {
         float fw = Math.max(hh, ww * progress);
         int from = failed ? 0xFFFFA79A : colorFrom;
         int to = failed ? 0xFFE5483F : colorTo;
-        fillPaint.setShader(new LinearGradient(0, 0, fw, 0, from, to, Shader.TileMode.CLAMP));
+        if (fillShader == null || fillW != fw || fillFrom != from || fillTo != to) {
+            fillShader = new LinearGradient(0, 0, fw, 0, from, to, Shader.TileMode.CLAMP);
+            fillW = fw;
+            fillFrom = from;
+            fillTo = to;
+        }
+        fillPaint.setShader(fillShader);
         rect.set(0, 0, fw, hh);
         canvas.drawRoundRect(rect, r, r, fillPaint);
         fillPaint.setShader(null);

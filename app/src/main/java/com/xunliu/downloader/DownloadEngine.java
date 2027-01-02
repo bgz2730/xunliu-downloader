@@ -910,7 +910,9 @@ public class DownloadEngine {
     private void reclaimOrphans() {
         boolean freed = false;
         try {
-            for (Task t : new ArrayList<>(tasks)) {
+            // 2.30.476：tasks 是 CopyOnWriteArrayList、jobs 是 ConcurrentHashMap，直接迭代就是弱一致快照，
+            // 以前每 500ms tick 都各复制一份 ArrayList（reclaimOrphans 白分配两次）。
+            for (Task t : tasks) {
                 if (t == null || t.status != Task.RUNNING) continue;
                 if (jobs.containsKey(t.id)) continue;       // 线程还在，不是孤儿
                 t.status = Task.PAUSED;
@@ -924,7 +926,7 @@ public class DownloadEngine {
             // ② 反向僵尸：任务状态已经停了（暂停/失败/完成），下载线程却还在跑。
             //    它不会占 runningId，但会一直握着连接、往文件里写 —— 用户再点「继续」就是两条线程写同一个文件。
             //    以前这里只报不处理，现在直接掐：置 abort + disconnect，然后把 job 摘掉。
-            for (String id : new ArrayList<>(jobs.keySet())) {
+            for (String id : jobs.keySet()) {
                 Job j = jobs.get(id);
                 Task t = null;
                 for (Task x : tasks) {

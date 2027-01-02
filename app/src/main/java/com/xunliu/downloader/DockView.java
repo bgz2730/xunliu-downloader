@@ -78,6 +78,9 @@ public class DockView extends View {
     // 底栏还是 SOFTWARE 层 —— 切 tab 那 300ms 的动画期间等于每帧让 CPU 分配一批对象再画一遍。
     // 除「选中玻璃片」那两枚（跟着透镜位置走，没法缓存）以外全部按 宽/高/深浅 缓存复用。
     private Shader shShellDark, shShellLight, shGlassDark, shGlassLight, shRadialDark, shRadialLight, shDiag, shTopLine;
+    // 2.30.476：风格 1~4 的壳底渐变以前每帧 new LinearGradient（切 tab/动画期间每帧都建），按 style+深浅+尺寸缓存。
+    private Shader shStyleShell;
+    private int shStyle = -1, shStyleDark = -1;
     private int shW = -1, shH = -1;
     private boolean shDark = false, shReady = false;
     private final RectF tmpA = new RectF(), tmpB = new RectF(), tmpC = new RectF(), tmpD = new RectF();
@@ -273,6 +276,8 @@ public class DockView extends View {
         shW = (int) w;
         shH = (int) h;
         shDark = dark;
+        shStyle = -1;
+        shStyleShell = null;
         shShellDark = new LinearGradient(0, 0, w * 0.9f, h, new int[]{
                 0x66171026, 0x4D120C1E, 0x4D1A1030, 0x661A1428
         }, new float[]{0f, 0.46f, 0.72f, 1f}, Shader.TileMode.CLAMP);
@@ -319,27 +324,32 @@ public class DockView extends View {
             cv.drawRoundRect(shell, r, r, p);
             p.setShader(null);
         } else {
-            final int[] cols;
-            if (soft) {
-                // 柔光毛玻璃：近乎不透明的白磨砂壳
-                cols = dark ? new int[]{0xF220252D, 0xE6191D24}
-                        : new int[]{0xFAFFFFFF, 0xF2F7FAFF, 0xE8FFFFFF};
-            } else if (style == 2) {
-                // 液态玻璃气泡：半透白带主题色折射
-                cols = dark ? new int[]{0xAD20252D, 0x75171C24}
-                        : new int[]{0xB8FFFFFF, 0x7DF2F7FF};
-            } else if (ultra) {
-                // 透明液态玻璃：低不透明度，能明显透出底页
-                cols = dark ? new int[]{0x4D20252D, 0x24161A21}
-                        : new int[]{0x45FFFFFF, 0x14FFFFFF};
-            } else {
-                // 六项液态玻璃：中等透明 + 主题色
-                cols = dark ? new int[]{0x8520252D, 0x59171C24}
-                        : new int[]{0x8AFFFFFF, 0x4DF6FAFF};
+            if (shStyleShell == null || shStyle != style || shStyleDark != (dark ? 1 : 0)) {
+                final int[] cols;
+                if (soft) {
+                    // 柔光毛玻璃：近乎不透明的白磨砂壳
+                    cols = dark ? new int[]{0xF220252D, 0xE6191D24}
+                            : new int[]{0xFAFFFFFF, 0xF2F7FAFF, 0xE8FFFFFF};
+                } else if (style == 2) {
+                    // 液态玻璃气泡：半透白带主题色折射
+                    cols = dark ? new int[]{0xAD20252D, 0x75171C24}
+                            : new int[]{0xB8FFFFFF, 0x7DF2F7FF};
+                } else if (ultra) {
+                    // 透明液态玻璃：低不透明度，能明显透出底页
+                    cols = dark ? new int[]{0x4D20252D, 0x24161A21}
+                            : new int[]{0x45FFFFFF, 0x14FFFFFF};
+                } else {
+                    // 六项液态玻璃：中等透明 + 主题色
+                    cols = dark ? new int[]{0x8520252D, 0x59171C24}
+                            : new int[]{0x8AFFFFFF, 0x4DF6FAFF};
+                }
+                shStyleShell = new LinearGradient(0, 0, w * 0.9f, h, cols,
+                        cols.length == 3 ? new float[]{0f, 0.5f, 1f} : new float[]{0f, 1f},
+                        Shader.TileMode.CLAMP);
+                shStyle = style;
+                shStyleDark = dark ? 1 : 0;
             }
-            p.setShader(new LinearGradient(0, 0, w * 0.9f, h, cols,
-                    cols.length == 3 ? new float[]{0f, 0.5f, 1f} : new float[]{0f, 1f},
-                    Shader.TileMode.CLAMP));
+            p.setShader(shStyleShell);
             cv.drawRoundRect(shell, r, r, p);
             // 液态系在壳里混一层当前主题色，玻璃才不是死白
             p.setShader(null);

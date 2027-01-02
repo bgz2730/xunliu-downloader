@@ -61,6 +61,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private DownloadEngine engine;
     private TaskAdapter adapter;
+    /** 2.30.476：首页「已固定」卡缓存引用与上一次文案，ticker 500ms 一次不再反复 findViewById/setText。 */
+    private TextView pinnedTitleView, pinnedSubView;
+    private View pinnedCardView;
+    private String pinnedTitleLast = "", pinnedSubLast = "";
 
     private LinearLayout navBar;
     /** 2.30.228 液态玻璃 Dock 底壳（自绘：壳 / 透镜 / 拖尾 / 涟漪） */
@@ -6807,6 +6811,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     @Override
     protected void onPause() {
         super.onPause();
+        // 2.30.476：退到后台/被别的页盖住时摘掉引擎监听，否则 ticker 每 500ms 还会把回调投给不可见的首页。
+        if (engine != null) engine.setListener(null);
         autoHandler.removeCallbacks(autoSwap);
         try { noticeHandler.removeCallbacks(noticePoll); } catch (Throwable ignored) {}
         // 2.30.464：后台不再每 3 秒醒一次刷在线人数、每 15 秒刷一次时钟（onResume 会重新挂）
@@ -6849,14 +6855,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void refresh() {
         if (engine == null) return;
-        // 2.30.420：ticker 每 500ms 触发一次，adapter 正在布局/回收时 notify 会抛
-        // IllegalStateException（Cannot call this method while RecyclerView is computing a layout）。
-        if (adapter != null) {
-            try {
-                adapter.notifyDataSetChanged();
-            } catch (Throwable ignored) {
-            }
-        }
+        // 2.30.476：引擎 ticker 每 500ms 回调一次。商店列表（StoreAdapter/手动行）根本不显示下载进度，
+        // 这里原来无条件 adapter.notifyDataSetChanged() + 整表重排，只要有任务在跑首页就每 500ms 抖一次。
+        // 现在只刷新真正依赖任务状态的「已固定」卡；列表数据变化由各自的加载/刷新链路负责。
         try {
             refreshPinned();
         } catch (Throwable ignored) {
@@ -6868,9 +6869,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * 有任务在跑 → 显示个数与总速度；没有 → 提示去搜软件。点整卡进下载页。
      */
     private void refreshPinned() {
-        final TextView t = findViewById(R.id.pinnedTitle);
-        final TextView s = findViewById(R.id.pinnedSub);
-        View card = findViewById(R.id.pinnedCard);
+        if (pinnedTitleView == null || pinnedSubView == null) {
+            pinnedTitleView = findViewById(R.id.pinnedTitle);
+            pinnedSubView = findViewById(R.id.pinnedSub);
+            pinnedCardView = findViewById(R.id.pinnedCard);
+        }
+        final TextView t = pinnedTitleView;
+        final TextView s = pinnedSubView;
+        View card = pinnedCardView;
         if (t == null || s == null) return;
         if (card != null && card.getTag() == null) {
             card.setTag("bound");
@@ -6896,18 +6902,28 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         } catch (Throwable ignored) {
         }
+        String title;
+        String sub;
         if (run > 0) {
-            t.setText(run + " 个任务正在下载");
-            s.setText("总速度 " + Fmt.speed(speed) + " · 点开看进度、换线路");
+            title = run + " 个任务正在下载";
+            sub = "总速度 " + Fmt.speed(speed) + " · 点开看进度、换线路";
         } else if (paused > 0) {
-            t.setText(paused + " 个任务已暂停");
-            s.setText("点开可以继续，断了也能续传");
+            title = paused + " 个任务已暂停";
+            sub = "点开可以继续，断了也能续传";
         } else if (err > 0) {
-            t.setText(err + " 个任务失败了");
-            s.setText("点开看错误原因、换条线路重试");
+            title = err + " 个任务失败了";
+            sub = "点开看错误原因、换条线路重试";
         } else {
-            t.setText("继续上次的下载");
-            s.setText("这里显示正在下载的任务，搜到软件就能下");
+            title = "继续上次的下载";
+            sub = "这里显示正在下载的任务，搜到软件就能下";
+        }
+        if (!title.equals(pinnedTitleLast)) {
+            t.setText(title);
+            pinnedTitleLast = title;
+        }
+        if (!sub.equals(pinnedSubLast)) {
+            s.setText(sub);
+            pinnedSubLast = sub;
         }
     }
 

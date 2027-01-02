@@ -139,13 +139,27 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
      * 只有分片下载且在跑的时候才画；单连接 / 已完成 / 已暂停一律收起（不占版面）。
      * 线程表本身每秒被改成 setText / setProgress，不重建 View：16 行每秒 inflate 一遍会掉帧。
      */
+    private static void setTextIfChanged(TextView tv, CharSequence cs) {
+        if (tv == null || cs == null) return;
+        CharSequence old = tv.getText();
+        if (old != null && old.toString().contentEquals(cs.toString())) return;
+        tv.setText(cs);
+    }
+
     private static void renderThreads(Context ctx, View root, Task t) {
         if (root == null) return;
         View panel = root.findViewById(R.id.threadPanel);
         View head = root.findViewById(R.id.threadHead);
         android.widget.LinearLayout box = root.findViewById(R.id.threadBox);
         if (head == null || box == null) return;
-        if (panel != null) panel.setBackground(panelBg(root.getContext()));
+        if (panel != null) {
+            // 2.30.476：线程面板底 500ms 重建一次 GradientDrawable，按 深浅 缓存到 view tag 上。
+            String pk = "panel:" + Ui.isDark(root.getContext());
+            if (!pk.equals(panel.getTag(R.id.threadPanel))) {
+                panel.setBackground(panelBg(root.getContext()));
+                panel.setTag(R.id.threadPanel, pk);
+            }
+        }
         java.util.List<DownloadEngine.ThreadView> vs = t.views;
         boolean running = t.status == Task.RUNNING;
         // 2.30.20：单连接（服务器不支持 Range / 排障开关）也要显示明细，否则用户看到的就是「没有」。
@@ -204,6 +218,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 summary.setText("单连接 · 分块 " + (block > 0 ? Fmt.size(block) : "—"));
             }
         }
+        // 用户手动收起后整块线程明细都 GONE，继续重建/刷隐藏行纯属白花；展开后的下一 tick 自动对齐。
+        if (userClosed) return;
         // 行数变了（换了文件/线程数变了）才重建
         if (box.getChildCount() != vs.size()) {
             box.removeAllViews();
@@ -241,7 +257,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 sb.append(" · 本块 ").append(pctText(vw.blockDone, vw.blockSize));
             }
             if (vw.total > 0) sb.append(" · 累计 ").append(Fmt.size(vw.total));
-            tv.setText(sb.toString());
+            setTextIfChanged(tv, sb.toString());
             b.setProgress(vw.blockSize > 0 ? (float) vw.blockDone / vw.blockSize : 0f);
             b.setFailed(false);
             b.setFlow(false);
@@ -411,7 +427,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                              RingPct pct, Task t) {
         renderThreads(ctx, root, t);
         TextView eta = root.findViewById(R.id.eta);
-        name.setText(t.name == null ? "" : t.name);
+        setTextIfChanged(name, t.name == null ? "" : t.name);
         String sizeText = t.size > 0 ? Fmt.size(t.size) : "未知大小";
         String m = Fmt.host(t.url != null ? t.url : t.sourceUrl) + " · " + sizeText;
         if (t.ranged && t.chunkDone != null && t.chunkDone.length > 1) {
@@ -423,21 +439,27 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             m += " · 单连接";
             if (t.rangeWhy != null && !t.rangeWhy.trim().isEmpty()) m += "（" + t.rangeWhy + "）";
         }
-        meta.setText(m);
+        setTextIfChanged(meta, m);
         String ext = t.ext();
-        badge.setText(ext);
-        int from, to;
-        if ("APK".equals(ext)) {
-            from = 0xFF37C978;
-            to = 0xFF22AE63;
-        } else if ("ZIP".equals(ext)) {
-            from = 0xFF8FD6FF;
-            to = 0xFF3D9BEF;
-        } else {
-            from = 0xFFC3B0FF;
-            to = 0xFF8365E6;
+        setTextIfChanged(badge, ext);
+        // 2.30.476：图标底渐变/操作钮/删除钮在 500ms 刷新里原来每次都重建 GradientDrawable；
+        // 按 文件类型/深浅 记在 keyed tag 上，没变就不重设背景。
+        String icKey = "ic:" + ext;
+        if (!icKey.equals(iconBox.getTag(R.id.iconBox))) {
+            int from, to;
+            if ("APK".equals(ext)) {
+                from = 0xFF37C978;
+                to = 0xFF22AE63;
+            } else if ("ZIP".equals(ext)) {
+                from = 0xFF8FD6FF;
+                to = 0xFF3D9BEF;
+            } else {
+                from = 0xFFC3B0FF;
+                to = 0xFF8365E6;
+            }
+            iconBox.setBackground(Ui.gradient(ctx, 13f, from, to));
+            iconBox.setTag(R.id.iconBox, icKey);
         }
-        iconBox.setBackground(Ui.gradient(ctx, 13f, from, to));
         boolean unk = t.sizeUnknown();
         bar.setFlow(unk && t.status == Task.RUNNING);
         float pr = t.size > 0 ? (float) t.done / t.size : 0f;
@@ -485,7 +507,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             status.setText(st);
         }
         status.setTextColor(color);
-        if (eta != null) eta.setText(etaText(t));
+        if (eta != null) setTextIfChanged(eta, etaText(t));
 
         if (pct != null) {
             String pt;
@@ -519,8 +541,13 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
             pct.setRing(shown, pt, ring);
         }
 
-        action.setBackground(actBg(ctx));
-        action.setTextColor(Ui.isDark(ctx) ? 0xFFC5BAF3 : 0xFF5744CF);
+        boolean darkTheme = Ui.isDark(ctx);
+        String actKey = "act:" + darkTheme;
+        if (!actKey.equals(action.getTag(R.id.action))) {
+            action.setBackground(actBg(ctx));
+            action.setTag(R.id.action, actKey);
+        }
+        action.setTextColor(darkTheme ? 0xFFC5BAF3 : 0xFF5744CF);
         String act;
         switch (t.status) {
             case Task.RUNNING:
@@ -536,9 +563,13 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.VH> {
                 act = "继续下载";
                 break;
         }
-        action.setText(act);
-        delete.setBackground(delBg(ctx));
-        delete.setText("删除");
+        setTextIfChanged(action, act);
+        String delKey = "del:" + darkTheme;
+        if (!delKey.equals(delete.getTag(R.id.delete))) {
+            delete.setBackground(delBg(ctx));
+            delete.setTag(R.id.delete, delKey);
+        }
+        setTextIfChanged(delete, "删除");
     }
 
     @Override

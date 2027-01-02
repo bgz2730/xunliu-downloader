@@ -684,7 +684,8 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
     private void syncInner() {
         if (isFinishing() || list == null) return;
         if (building) return;
-        List<Task> all = new ArrayList<>(engine.getTasks());
+        // 2.30.476：engine.getTasks() 本身就是 CopyOnWriteArrayList 快照，这里不再每 500ms 复制一份。
+        List<Task> all = engine.getTasks();
         StringBuilder sig = new StringBuilder();
         for (Task t : all) {
             if (t == null) continue;
@@ -750,8 +751,9 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
     @Override
     protected void onResume() {
         super.onResume();
+        // 2.30.476：引擎 ticker 每 500ms 已经回调 onChanged()，这里原来又自己挂了一条 500ms tick，
+        // 两条叠在一起等于每 500ms 整页 sync 两遍（列表/字符串/绘制对象双份分配）。保留引擎回调这一条就够。
         ui.removeCallbacks(tick);
-        ui.postDelayed(tick, 500);
         if (engine != null) {
             engine.setListener(this);
             rebuild();

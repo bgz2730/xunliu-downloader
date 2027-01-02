@@ -12,7 +12,15 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.475（本版）\n\n"
+                "v2.30.476（本版）\n\n"
+                        + "引擎与页面流畅度专项巡检修复（只动流畅度）：\n"
+                        + "① 首页引擎回调摘掉每 500ms 整表 notifyDataSetChanged：商店列表不显示下载进度，只要有任务在跑首页不再半秒抖一次；\n"
+                        + "② 退到后台/切页面时 MainActivity 摘掉引擎监听，不再对不可见首页空刷；「已固定」卡缓存 View 与上次文案，速度没变就不 setText；\n"
+                        + "③ 下载页去掉自挂的 500ms tick，只留引擎 ticker 一条回调，整页 sync 从每 500ms 两遍降到一遍；列表直接迭代引擎快照不再复制 ArrayList；\n"
+                        + "④ 任务行 500ms 刷新时的图标渐变/操作钮/删除钮/线程面板底、以及单连接明细文字，按类型与深浅缓存，不再每 tick 重建 GradientDrawable；\n"
+                        + "⑤ ChunkBar 正常进度渐变、DockView 液态系壳底渐变按尺寸/颜色缓存，进度动画与切 tab 不再每帧 new LinearGradient；\n"
+                        + "⑥ 天气动画晴天光晕改缓存 shader + canvas 缩放呼吸，并压到约 30fps；ticker 的孤儿回收直接迭代并发集合，去掉每 500ms 两次 ArrayList 复制。\n\n"
+                        + "v2.30.475\n\n"
                         + "底栏专项巡检修复：\n"
                         + "① 转屏/分屏后不再给 navBar 挂回旧胶囊底，避免盖住自绘玻璃；底边距统一 16dp+系统导航栏，不再出现转屏后底栏高度/位置漂移；\n"
                         + "② 底栏 6 格圆心对齐（PAD 从 10dp 改 9dp 与 navBar padding 一致），窄屏 320dp 按可用宽度收格宽不再顶出屏幕；\n"

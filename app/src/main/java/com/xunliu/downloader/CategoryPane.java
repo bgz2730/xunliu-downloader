@@ -530,6 +530,17 @@ final class CategoryPane {
             pendingLoad = null;
         }
         loading = false;
+        // 2.30.465：筛选框有焦点时点返回，键盘会留在桌面上盖住总览页，这里顺手收掉
+        try {
+            if (searchEt != null) {
+                searchEt.clearFocus();
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) act.getSystemService(
+                                android.content.Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(searchEt.getWindowToken(), 0);
+            }
+        } catch (Throwable ignored) {
+        }
         overview.setVisibility(View.VISIBLE);
         detail.setVisibility(View.GONE);
     }
@@ -691,6 +702,9 @@ final class CategoryPane {
             items.clear();
             adapter.notifyDataSetChanged();
             dState.setOnClickListener(null);
+            // 2.30.465：换一批 / 切子类 / 改筛选都是整批换结果，原来不滚回顶部——
+            // 上一轮如果滑到第 30 条，新结果只有 10 条时会停在半空/中段。这里统一回顶。
+            if (list != null) list.scrollToPosition(0);
         }
         final int targetPage = append ? page + 1 : page;
         if (subIdx == 0) {
@@ -726,23 +740,37 @@ final class CategoryPane {
                             }
                             loading = false;
                             if (add.isEmpty()) {
-                                exhausted = true;
                                 if (error != null && !error.trim().isEmpty()) {
+                                    // 2.30.465：原来这里先 exhausted=true 再挂「点这里重试」，
+                                    // 但 loadMore() 开头就查 exhausted，点上去直接 return —— 重试是死的。
+                                    // 失败不置 exhausted，点提示重试同一批。
+                                    exhausted = false;
                                     dState.setText("加载失败：" + error + " · 点这里重试");
                                     dState.setOnClickListener(new View.OnClickListener() {
                                         @Override
                                         public void onClick(View v) {
+                                            exhausted = false;
                                             loadMore();
                                         }
                                     });
-                                } else {
+                                } else if (data == null || data.isEmpty()) {
+                                    exhausted = true;
+                                    dState.setOnClickListener(null);
                                     dState.setText("已到底 · 共 " + before + " 个仓库 · 关键词：" + q);
+                                } else {
+                                    // 2.30.465：这一页全是前面出现过的仓库（新仓库插入导致页偏移），
+                                    // 不算到底，推进页码让下一批继续可拉。
+                                    page = targetPage;
+                                    dState.setOnClickListener(null);
+                                    dState.setText("本批 " + data.size() + " 条与已加载重复 · 已加载 "
+                                            + items.size() + " 个仓库 · 继续下滑加载更多");
                                 }
                                 return;
                             }
                             items.addAll(add);
                             adapter.notifyDataSetChanged();
                             page = targetPage;
+                            dState.setOnClickListener(null);
                             dState.setText("已加载 " + items.size() + " 个仓库 · 第 " + (targetPage + 1)
                                     + " 批 · 关键词：" + q + " · 继续下滑加载更多");
                             return;
@@ -872,7 +900,9 @@ final class CategoryPane {
                         ? (extraKw + " · " + tasks.size() + " 条子类词筛选")
                         : (tasks.get(0) + (tasks.size() > 1 ? " 等 " + tasks.size() + " 条子类词聚合" : ""));
                 if (merged.isEmpty() && firstErr[0] == null) {
-                    final String tq = topicQuery(0);
+                    // 2.30.465：原来固定 topicQuery(0)，第 2 批以后提示写的是 targetPage 的 topic、
+                    // 实际查的却是第 0 个 topic，提示与请求不一致。改成同一页的 topic。
+                    final String tq = topicQuery(targetPage);
                     if (tq != null) {
                         dState.setText("子类词没命中，再用话题标签 topic:" + CATS[catIdx]
                                 .topics[Math.floorMod(targetPage, CATS[catIdx].topics.length)] + " 补一层…");
@@ -967,11 +997,33 @@ final class CategoryPane {
             if (!dup) add.add(r);
         }
         loading = false;
+        final boolean failed = err != null && !err.trim().isEmpty();
         if (add.isEmpty()) {
-            exhausted = true;
-            dState.setOnClickListener(null);
-            dState.setText("已到底 · 共 " + before + " 个仓库 · 已覆盖本类全部 "
-                    + poolSize + " 条子类关键词");
+            if (failed) {
+                // 2.30.465：原来 append 失败也当「已到底」收工且把点击监听清掉，限流一抖就永远
+                // 停在「已覆盖全部关键词」。失败不置 exhausted，可点提示重试同一批。
+                exhausted = false;
+                dState.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        // 重试走 doLoad(true)：loadMore 的 canLoadMore 在 page 未推进时成立
+                        exhausted = false;
+                        if (catIdx >= 0 && !loading && canLoadMore()) doLoad(true);
+                    }
+                });
+                dState.setText("加载失败：" + err + " · 点这里重试");
+            } else if (merged.isEmpty()) {
+                exhausted = true;
+                dState.setOnClickListener(null);
+                dState.setText("已到底 · 共 " + before + " 个仓库 · 已覆盖本类全部 "
+                        + poolSize + " 条子类关键词");
+            } else {
+                // 这一批结果全与已加载重复：不算到底，页号推进，下一批还能拉
+                page = targetPage;
+                dState.setOnClickListener(null);
+                dState.setText("本批结果与已加载重复 · 已加载 " + items.size()
+                        + " 个仓库 · 继续下滑加载更多");
+            }
             return;
         }
         items.addAll(add);
@@ -979,7 +1031,8 @@ final class CategoryPane {
         page = targetPage;
         dState.setOnClickListener(null);
         dState.setText("已加载 " + items.size() + " 个仓库 · 第 " + (targetPage + 1)
-                + " 批 · 子类词聚合 · 继续下滑加载更多");
+                + " 批 · 子类词聚合" + (failed ? " · " + err : "")
+                + " · 继续下滑加载更多");
     }
 
     private void finish(int seq, Map<String, Repo> merged, final String q, int pg, boolean expanded, String error) {
@@ -1002,9 +1055,24 @@ final class CategoryPane {
             page = pg;
             dState.setOnClickListener(null);
             boolean noMore = subIdx == 0 && !extraKw.isEmpty();
-            dState.setText("找到 " + items.size() + " 个仓库 · 第 " + (pg + 1) + " 批 · 关键词：" + q
+            String msg = "找到 " + items.size() + " 个仓库 · 第 " + (pg + 1) + " 批 · 关键词：" + q
                     + (expanded ? "（已合并同类关键词）" : "")
-                    + (noMore ? " · 点卡片看详情和下载" : " · 滑到底自动加载更多"));
+                    + (noMore ? " · 点卡片看详情和下载" : " · 滑到底自动加载更多");
+            // 2.30.465：有结果但个别关键词被限流/失败时，原来 error 被直接丢掉，看着像完整结果；
+            // 补一句提示并允许点一下重来补齐（2.30.458 承诺的「限流可点重试补齐」之前没落到 UI）。
+            String er = error == null ? "" : error.trim();
+            if (!er.isEmpty()) {
+                msg = msg + " · " + er;
+                dState.setText(msg + "（点这里重试）");
+                dState.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        load();
+                    }
+                });
+            } else {
+                dState.setText(msg);
+            }
         }
     }
 }

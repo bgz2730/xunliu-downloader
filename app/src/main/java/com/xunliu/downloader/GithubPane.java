@@ -1428,80 +1428,32 @@ final class GithubPane {
         });
     }
 
-    /** 权限自检：居中模态（40dp 图标 + 账号条 + 两行 perm-row + 提示条 + 双钮）。 */
+    /**
+     * 2.30.450：权限自检改标准居中大圆角白卡（CenterSheet 同款 324dp/24dp 圆角/把手/标题/✕）。
+     * 内容：账号条带 scope 胶囊、public_repo 与 workflow 两行权限卡、缺 workflow 时的琥珀提示、底部关闭/去补授权。
+     */
     private void scopeModal(String login, String scopes, boolean hasRepo, boolean hasWf) {
         boolean dark = Ui.isDark(act);
         final android.app.Dialog d = new SheetDialog(act);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout card = CenterSheet.card(act, d, "令牌权限自检",
+                hasWf ? "两项权限都齐了，云端打包能直接用。" : "缺 workflow 权限，云端打包会被挡。");
 
-        LinearLayout outer = new LinearLayout(act);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setPadding(Ui.dp(act, 18), 0, Ui.dp(act, 18), 0);
-
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(flatCard(24f, dark ? 0xFF1D2229 : 0xFFFFFFFF,
-                Math.max(1, Ui.dp(act, 1)), dark ? 0x22FFFFFF : 0xFFECE6FF));
-        Ui.elev(box, 4);
-        box.setPadding(Ui.dp(act, 18), Ui.dp(act, 20), Ui.dp(act, 18), Ui.dp(act, 18));
-        outer.addView(box, new LinearLayout.LayoutParams(-1, -2));
-
-        // 头部：40dp 紫图标 + 标题 + 副行
-        LinearLayout head = new LinearLayout(act);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        box.addView(head);
-
-        TextView ico = new TextView(act);
-        ico.setText("🛡");
-        ico.setTextSize(19f);
-        ico.setGravity(Gravity.CENTER);
-        ico.setIncludeFontPadding(false);
-        ico.setTextColor(dark ? 0xFFC5BAF3 : 0xFF6C4DFF);
-        ico.setBackground(flatCard(13f, dark ? 0xFF2A2740 : 0xFFEFEAFF, 0, 0));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(act, 40), Ui.dp(act, 40));
-        ilp.rightMargin = Ui.dp(act, 10);
-        head.addView(ico, ilp);
-
-        LinearLayout ht = new LinearLayout(act);
-        ht.setOrientation(LinearLayout.VERTICAL);
-        ht.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        head.addView(ht);
-
-        TextView ti = new TextView(act);
-        ti.setText("令牌权限自检");
-        ti.setTextSize(18f);
-        ti.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
-        ti.getPaint().setFakeBoldText(true);
-        ti.setLetterSpacing(-0.02f);
-        ti.setSingleLine(true);
-        ht.addView(ti);
-
-        TextView sub = new TextView(act);
-        sub.setText(hasWf ? "两项权限都齐了，云端打包能直接用。" : "缺 workflow 权限，云端打包会被挡。");
-        sub.setTextSize(12f);
-        sub.setTextColor(dark ? 0xFF9A93AC : 0xFF7D7594);
-        sub.setSingleLine(true);
-        sub.setEllipsize(TextUtils.TruncateAt.END);
-        sub.setPadding(0, Ui.dp(act, 2), 0, 0);
-        ht.addView(sub);
-
-        // 账号条
+        // 账号条：账号名 + scope 胶囊
         LinearLayout strip = new LinearLayout(act);
         strip.setOrientation(LinearLayout.HORIZONTAL);
         strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.setBackground(flatCard(13f, dark ? 0xFF23272F : 0xFFF7F5FF,
-                Math.max(1, Ui.dp(act, 1)), dark ? 0x22FFFFFF : 0xFFE8E2FA));
-        strip.setPadding(Ui.dp(act, 12), Ui.dp(act, 9), Ui.dp(act, 12), Ui.dp(act, 9));
+        strip.setBackground(flatCard(15f, dark ? 0xFF20252E : 0xFFF8FAFC,
+                Math.max(1, Ui.dp(act, 1)), dark ? 0xFF2E3846 : 0xFFEAF0F8));
+        strip.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10));
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-1, -2);
-        stlp.topMargin = Ui.dp(act, 14);
-        stlp.bottomMargin = Ui.dp(act, 12);
-        box.addView(strip, stlp);
+        stlp.bottomMargin = Ui.dp(act, 10);
+        card.addView(strip, stlp);
 
         TextView acc = new TextView(act);
         acc.setText("账号：" + (TextUtils.isEmpty(login) ? "—" : login));
         acc.setTextSize(13f);
-        acc.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
+        acc.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
         acc.getPaint().setFakeBoldText(true);
         acc.setSingleLine(true);
         acc.setEllipsize(TextUtils.TruncateAt.END);
@@ -1510,75 +1462,59 @@ final class GithubPane {
 
         TextView sc = new TextView(act);
         sc.setText(TextUtils.isEmpty(scopes) ? "空权限" : scopes);
-        sc.setTextSize(11f);
+        sc.setTextSize(10.5f);
         sc.setSingleLine(true);
         sc.setIncludeFontPadding(false);
         sc.getPaint().setFakeBoldText(true);
         sc.setGravity(Gravity.CENTER);
-        sc.setTextColor(dark ? 0xFFC5BAF3 : 0xFF6C4DFF);
-        sc.setBackground(flatCard(99f, dark ? 0xFF2A2740 : 0xFFEFEAFF, 0, 0));
-        sc.setPadding(Ui.dp(act, 8), Ui.dp(act, 2), Ui.dp(act, 8), Ui.dp(act, 2));
+        sc.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        sc.setBackground(flatCard(99f, dark ? 0xFF1E3252 : 0xFFEAF3FF, 1,
+                dark ? 0xFF2B4A7A : 0xFFBFD8FF));
+        sc.setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3));
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(-2, -2);
         sclp.leftMargin = Ui.dp(act, 8);
         strip.addView(sc, sclp);
 
-        box.addView(permRow("public_repo", "建库 / 传文件 / 删文件", hasRepo, dark));
-        box.addView(permRow("workflow", "写 .github/workflows 编译脚本", hasWf, dark));
+        card.addView(permRow("public_repo", "建库 / 传文件 / 删文件", hasRepo, dark));
+        card.addView(permRow("workflow", "写 .github/workflows 编译脚本", hasWf, dark));
 
         if (!hasWf) {
             TextView warn = new TextView(act);
             warn.setText("补授权后云端打包才能用，需要重新生成带 workflow 权限的令牌。");
-            warn.setTextSize(12f);
+            warn.setTextSize(11.5f);
             warn.setTextColor(dark ? 0xFFE8C97A : 0xFFA25B08);
-            warn.setLineSpacing(Ui.dp(act, 2), 1.4f);
-            warn.setBackground(flatCard(11f, dark ? 0xFF332C1C : 0xFFFFF6E5,
+            warn.setLineSpacing(Ui.dp(act, 2), 1.35f);
+            warn.setBackground(flatCard(13f, dark ? 0xFF332C1C : 0xFFFFF6E5,
                     Math.max(1, Ui.dp(act, 1)), dark ? 0x33E8C97A : 0xFFFFE4B8));
-            warn.setPadding(Ui.dp(act, 10), Ui.dp(act, 8), Ui.dp(act, 10), Ui.dp(act, 8));
+            warn.setPadding(Ui.dp(act, 11), Ui.dp(act, 9), Ui.dp(act, 11), Ui.dp(act, 9));
             LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
             wlp.topMargin = Ui.dp(act, 10);
-            wlp.bottomMargin = Ui.dp(act, 14);
-            box.addView(warn, wlp);
+            card.addView(warn, wlp);
         }
 
-        // 双钮
+        // 双钮：关闭（次级）+ 去补授权 / 知道了（主钮）
         LinearLayout acts = new LinearLayout(act);
         acts.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.topMargin = hasWf ? Ui.dp(act, 14) : 0;
-        box.addView(acts, alp);
+        alp.topMargin = Ui.dp(act, 14);
+        card.addView(acts, alp);
 
-        TextView sec = new TextView(act);
-        sec.setText("关闭");
+        TextView sec = CenterSheet.ghostBtn(act, "关闭");
         sec.setTextSize(13.5f);
-        sec.setGravity(Gravity.CENTER);
-        sec.setSingleLine(true);
-        sec.setIncludeFontPadding(false);
-        sec.getPaint().setFakeBoldText(true);
-        sec.setTextColor(dark ? 0xFFB4ABBF : 0xFF5F577C);
-        sec.setBackground(flatCard(13f, dark ? 0xFF23272F : 0xFFF5F3FC,
-                Math.max(1, Ui.dp(act, 1)), dark ? 0x22FFFFFF : 0xFFE5DFF7));
         sec.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        acts.addView(sec, new LinearLayout.LayoutParams(0, Ui.dp(act, 42), 1f));
+        acts.addView(sec, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
 
         View gap = new View(act);
         gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 9), 1));
         acts.addView(gap);
 
-        TextView pri = new TextView(act);
-        pri.setText(hasWf ? "知道了" : "去补授权");
+        TextView pri = CenterSheet.primaryBtn(act, hasWf ? "知道了" : "去补授权");
         pri.setTextSize(13.5f);
-        pri.setGravity(Gravity.CENTER);
-        pri.setSingleLine(true);
-        pri.setIncludeFontPadding(false);
-        pri.getPaint().setFakeBoldText(true);
-        pri.setTextColor(Color.WHITE);
-        pri.setBackground(Ui.gradient(act, 13f, Theme.accent(act), Theme.accentDeep(act)));
-        Ui.elev(pri, 2);
         pri.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1587,14 +1523,10 @@ final class GithubPane {
                 openDeviceLogin("repo,workflow");
             }
         });
-        acts.addView(pri, new LinearLayout.LayoutParams(0, Ui.dp(act, 42), 1.3f));
+        acts.addView(pri, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1.3f));
 
-        d.setContentView(outer);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(-1, -2);
-            d.getWindow().setGravity(Gravity.CENTER);
-        }
+        d.setContentView(card);
+        CenterSheet.prepare(act, d, card, 0);
         Ui.showSafe(d);
     }
 
@@ -2239,54 +2171,52 @@ final class GithubPane {
         return t;
     }
 
-    /** 粘贴令牌：一个玻璃小窗，存进去就立刻验证。 */
+    /**
+     * 2.30.450：粘贴令牌改标准居中大圆角白卡（CenterSheet 同款壳）：把手 + 标题 + 副行 + ✕，
+     * 圆角输入框（聚焦蓝边），底部 取消 / 保存并验证 两枚 40dp 圆角按钮，存进去立刻验证。
+     */
     private void paste() {
-        final LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.sheetBg(act, SheetKit.R));
-        int p = Ui.dp(act, 18);
-        box.setPadding(p, p, p, p);
-
-        TextView title = new TextView(act);
-        title.setText("粘贴 GitHub 令牌");
-        title.setTextSize(15f);
-        title.setTextColor(Ui.textPrimary(act));
-        title.getPaint().setFakeBoldText(true);
-        box.addView(title);
-
-        TextView sub = new TextView(act);
-        sub.setText("到「获取令牌」页面生成后复制，粘到这里；只要勾了 repo 就能下载和发版。");
-        sub.setTextSize(10f);
-        sub.setTextColor(Ui.textTertiary(act));
-        sub.setPadding(0, Ui.dp(act, 5), 0, Ui.dp(act, 12));
-        sub.setLineSpacing(Ui.dp(act, 2), 1f);
-        box.addView(sub);
-
-        final EditText in = new EditText(act);
-        in.setHint("ghp_…");
-        in.setTextSize(12f);
-        in.setTextColor(Ui.textPrimary(act));
-        in.setHintTextColor(Ui.textHint(act));
-        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        in.setBackground(Ui.subtle(act, Ui.R_BTN));
-        in.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10));
-        in.setText(GithubApi.token(act));
-        box.addView(in);
-
+        final boolean dark = Ui.isDark(act);
         final android.app.Dialog d = new SheetDialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout card = CenterSheet.card(act, d, "粘贴 GitHub 令牌",
+                "到「获取令牌」页面生成后复制，粘到这里；只要勾了 repo 就能下载和发版。");
+
+        final android.widget.EditText in = CenterSheet.input(act, "ghp_…", GithubApi.token(act), false);
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        in.setTextSize(13f);
+        card.addView(in, new LinearLayout.LayoutParams(-1, Ui.dp(act, 42)));
+
+        TextView tip = new TextView(act);
+        tip.setText("令牌只存在本机，不会上传到别处。");
+        tip.setTextSize(10.5f);
+        tip.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        tip.setPadding(Ui.dp(act, 2), Ui.dp(act, 8), 0, 0);
+        card.addView(tip);
+
         LinearLayout acts = new LinearLayout(act);
         acts.setOrientation(LinearLayout.HORIZONTAL);
-        acts.setPadding(0, Ui.dp(act, 14), 0, 0);
-        acts.addView(button("取消", false, new View.OnClickListener() {
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.topMargin = Ui.dp(act, 14);
+        card.addView(acts, alp);
+
+        TextView cancel = CenterSheet.ghostBtn(act, "取消");
+        cancel.setTextSize(13.5f);
+        cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
-        }));
+        });
+        acts.addView(cancel, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1f));
+
         View gap = new View(act);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 8), 1));
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(act, 9), 1));
         acts.addView(gap);
-        acts.addView(button("保存并验证", true, new View.OnClickListener() {
+
+        TextView save = CenterSheet.primaryBtn(act, "保存并验证");
+        save.setTextSize(13.5f);
+        save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String t = in.getText().toString().trim();
@@ -2309,14 +2239,11 @@ final class GithubPane {
                     }
                 });
             }
-        }));
-        box.addView(acts);
+        });
+        acts.addView(save, new LinearLayout.LayoutParams(0, Ui.dp(act, 40), 1.3f));
 
-        d.setContentView(box);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Ui.dp(act, 320), -2);
-        }
+        d.setContentView(card);
+        CenterSheet.prepare(act, d, card, 0);
         Ui.showSafe(d);
     }
 }

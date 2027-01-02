@@ -50,57 +50,63 @@ final class GhLoginSheet {
 
     static void show(final AppCompatActivity act, final String scope, final Runnable onDone) {
         final android.app.Dialog d = new SheetDialog(act);
-        final FrameLayout root = new FrameLayout(act);
-
-        final LinearLayout card = new LinearLayout(act);
-        card.setOrientation(LinearLayout.VERTICAL);
-        // 2.30.218 照稿：顶两角 28、底角 0，白底 + 1px 边
-        float r28 = Ui.dp(act, 28);
-        android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
-        sheetBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        sheetBg.setColor(Ui.isDark(act) ? 0xFF1B1F26 : 0xFFFFFFFF);
-        sheetBg.setCornerRadii(new float[]{r28, r28, r28, r28, 0, 0, 0, 0});
-        sheetBg.setStroke(Math.max(1, Ui.dp(act, 1)), Ui.isDark(act) ? 0x1FFFFFFF : 0xFFEDE5F8);
-        card.setBackground(sheetBg);
-        int p = Ui.dp(act, 16);
-        card.setPadding(p, Ui.dp(act, 8), p + Ui.dp(act, 2), Ui.dp(act, 18));
-
-        // 2.30.179：结构重排 —— 码和二维码并排，说明压成一行，按钮同尺寸。
-        // 原来那套是「大字码居中 + 大二维码居中 + 两段说明 + 两个不等高按钮」，
-        // 跟同类工具的骨架太接近，改掉。
-
-        // ============ 2.30.218 照稿重画：底部弹层顶角 28、码和二维码并排、步骤常显、两枚胶囊按钮
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         final boolean dark = Ui.isDark(act);
-        final int line = dark ? 0x1FFFFFFF : 0xFFEDE5F8;
-        final int soft = dark ? 0xFF20242E : 0xFFFAF7FE;
-        final int chipBg = dark ? 0xFF242935 : 0xFFF4EFFB;
+        final int ink = dark ? 0xFFF1F5F9 : 0xFF0F172A;
+        final int subInk = dark ? 0xFF9BA7B8 : 0xFF64748B;
+        final int line = dark ? 0x26FFFFFF : 0xFFDBE4F0;
+        final int softBg = dark ? 0xFF20252E : 0xFFF8FAFC;
+        final int softLine = dark ? 0xFF2E3846 : 0xFFE7EEF8;
 
-        // 头顶拖柄：稿里 38 × 4 圆条
-        View grip = new View(act);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(act, 38), Ui.dp(act, 4));
-        glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.topMargin = Ui.dp(act, 2);
-        glp.bottomMargin = Ui.dp(act, 12);
-        grip.setLayoutParams(glp);
-        android.graphics.drawable.GradientDrawable gripBg = new android.graphics.drawable.GradientDrawable();
-        gripBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        gripBg.setCornerRadius(Ui.dp(act, 99));
-        gripBg.setColor(dark ? 0x33FFFFFF : 0xFFDCD3EC);
-        grip.setBackground(gripBg);
-        card.addView(grip);
+        // 2.30.450：照稿重画 GitHub 登录 —— 居中 324dp 大圆角白卡（24dp 圆角、白→#F9FBFF、
+        // 1dp 白边、elev 10、顶把手 + GitHub 图标标题 + 剩余时间胶囊 + 换码 + ✕；
+        // 码区 96dp 二维码 + 设备码卡；三枚小标签；两步说明；渐变主钮 + 次钮 + 同步链接）。
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(act, 15), Ui.dp(act, 12), Ui.dp(act, 15), Ui.dp(act, 13));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+        bg.setCornerRadius(Ui.dp(act, 24));
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        Ui.elev(card, 10);
 
-        // 标题行：GitHub 登录 + 剩余时间 + 换一个码 + 关
+        View handle = new View(act);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        hb.setCornerRadius(Ui.dp(act, 99));
+        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        handle.setBackground(hb);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = Ui.dp(act, 9);
+        card.addView(handle, hlp);
+
+        // ===== 标题栏：GitHub 图标 + 标题 + 剩余时间 + 换码 + 关 =====
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(head);
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(-1, -2);
+        headLp.bottomMargin = Ui.dp(act, 11);
+        card.addView(head, headLp);
+
+        android.widget.ImageView ghIcon = new android.widget.ImageView(act);
+        ghIcon.setImageResource(R.drawable.ic_git);
+        ghIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int gpad = Ui.dp(act, 6);
+        ghIcon.setPadding(gpad, gpad, gpad, gpad);
+        ghIcon.setBackground(round(Ui.dp(act, 9), dark ? 0xFF0B1220 : 0xFF0F172A, 1, dark ? 0x33FFFFFF : 0xFF0F172A));
+        LinearLayout.LayoutParams gilp = new LinearLayout.LayoutParams(Ui.dp(act, 28), Ui.dp(act, 28));
+        gilp.rightMargin = Ui.dp(act, 7);
+        head.addView(ghIcon, gilp);
 
         TextView title = new TextView(act);
         title.setText("GitHub 登录");
-        title.setTextSize(17f);
-        title.setTextColor(Ui.textPrimary(act));
+        title.setTextSize(15.5f);
+        title.setTextColor(ink);
         title.getPaint().setFakeBoldText(true);
-        title.setLetterSpacing(-0.02f);
         title.setSingleLine(true);
         title.setIncludeFontPadding(false);
         head.addView(title);
@@ -112,8 +118,8 @@ final class GhLoginSheet {
         timer.setIncludeFontPadding(false);
         timer.getPaint().setFakeBoldText(true);
         timer.setGravity(Gravity.CENTER);
-        timer.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5745CF);
-        timer.setBackground(round(99f, dark ? 0xFF2A2740 : 0xFFEEE8FB, 1, dark ? 0x33FFFFFF : 0xFFE4DAF5));
+        timer.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        timer.setBackground(round(Ui.dp(act, 99), dark ? 0xFF1E3252 : 0xFFEEF5FF, 1, dark ? 0xFF2B4A7A : 0xFFD4E4FF));
         timer.setPadding(Ui.dp(act, 7), Ui.dp(act, 2), Ui.dp(act, 7), Ui.dp(act, 2));
         LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(-2, -2);
         tmlp.leftMargin = Ui.dp(act, 7);
@@ -124,15 +130,15 @@ final class GhLoginSheet {
         head.addView(spacerH);
 
         TextView again = new TextView(act);
-        again.setText("换一个码");
-        again.setTextSize(11.5f);
+        again.setText("换码");
+        again.setTextSize(11f);
         again.setSingleLine(true);
         again.setIncludeFontPadding(false);
         again.getPaint().setFakeBoldText(true);
         again.setGravity(Gravity.CENTER);
-        again.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5745CF);
-        again.setBackground(round(99f, dark ? 0xFF2A2740 : 0xFFF6F2FD, 1, dark ? 0x24FFFFFF : 0xFFE6DDF5));
-        again.setPadding(Ui.dp(act, 9), Ui.dp(act, 4), Ui.dp(act, 9), Ui.dp(act, 4));
+        again.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+        again.setBackground(round(Ui.dp(act, 99), softBg, 1, line));
+        again.setPadding(Ui.dp(act, 8), Ui.dp(act, 4), Ui.dp(act, 8), Ui.dp(act, 4));
         again.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -140,17 +146,23 @@ final class GhLoginSheet {
                 show(act, scope, onDone);
             }
         });
-        head.addView(again);
+        LinearLayout.LayoutParams aglp = new LinearLayout.LayoutParams(-2, -2);
+        aglp.leftMargin = Ui.dp(act, 5);
+        head.addView(again, aglp);
 
         TextView closeX = new TextView(act);
         closeX.setText("✕");
         closeX.setTextSize(12f);
+        closeX.getPaint().setFakeBoldText(true);
         closeX.setGravity(Gravity.CENTER);
         closeX.setIncludeFontPadding(false);
-        closeX.setTextColor(Ui.textSecondary(act));
-        closeX.setBackground(round(99f, dark ? 0xFF262B36 : 0xFFF3EEFB, 1, dark ? 0x1FFFFFFF : 0xFFE8E0F3));
+        closeX.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        cbg.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        closeX.setBackground(cbg);
         LinearLayout.LayoutParams cxlp = new LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26));
-        cxlp.leftMargin = Ui.dp(act, 6);
+        cxlp.leftMargin = Ui.dp(act, 5);
         head.addView(closeX, cxlp);
         closeX.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -159,101 +171,121 @@ final class GhLoginSheet {
             }
         });
 
-        // 码面板：18dp 圆角软底，左二维码 112dp，右设备码
+        // ===== 二维码 + 设备码区 =====
         LinearLayout panel = new LinearLayout(act);
         panel.setOrientation(LinearLayout.HORIZONTAL);
         panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setBackground(round(18f, soft, 1, line));
-        panel.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
+        panel.setBackground(round(Ui.dp(act, 17), softBg, 1, softLine));
+        int pp = Ui.dp(act, 12);
+        panel.setPadding(pp, pp, pp, pp);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
-        plp.topMargin = Ui.dp(act, 11);
-        panel.setLayoutParams(plp);
-        card.addView(panel);
+        plp.bottomMargin = Ui.dp(act, 9);
+        card.addView(panel, plp);
 
         final ImageView qr = new ImageView(act);
         qr.setScaleType(ImageView.ScaleType.FIT_XY);
-        qr.setBackground(round(14f, dark ? 0xFF15181E : 0xFFFFFFFF, 1.5f, dark ? 0x24FFFFFF : 0xFFE4DAF5));
-        int qpad = Ui.dp(act, 8);
+        qr.setBackground(round(Ui.dp(act, 12), dark ? 0xFF15181E : 0xFFFFFFFF, 1, dark ? 0x24FFFFFF : 0xFFDBE4F0));
+        int qpad = Ui.dp(act, 7);
         qr.setPadding(qpad, qpad, qpad, qpad);
-        panel.addView(qr, new LinearLayout.LayoutParams(Ui.dp(act, 112), Ui.dp(act, 112)));
+        panel.addView(qr, new LinearLayout.LayoutParams(Ui.dp(act, 96), Ui.dp(act, 96)));
 
         LinearLayout right = new LinearLayout(act);
         right.setOrientation(LinearLayout.VERTICAL);
-        right.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        panel.addView(right);
+        LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        rlp2.leftMargin = Ui.dp(act, 12);
+        panel.addView(right, rlp2);
 
-        // 设备码：白底 10dp 圆角，右下角一枚「点按复制」小紫签
-        LinearLayout codeBox = new LinearLayout(act);
+        final LinearLayout codeBox = new LinearLayout(act);
         codeBox.setOrientation(LinearLayout.VERTICAL);
-        codeBox.setBackground(round(10f, dark ? 0xFF181C23 : 0xFFFFFFFF, 1, dark ? 0x24FFFFFF : 0xFFE1D7F4));
-        codeBox.setPadding(Ui.dp(act, 9), Ui.dp(act, 7), Ui.dp(act, 9), Ui.dp(act, 7));
-        LinearLayout.LayoutParams cblp2 = new LinearLayout.LayoutParams(-1, -2);
-        cblp2.leftMargin = Ui.dp(act, 12);
-        codeBox.setLayoutParams(cblp2);
-        right.addView(codeBox);
+        codeBox.setBackground(round(Ui.dp(act, 11), dark ? 0xFF181C23 : 0xFFFFFFFF, 1, line));
+        codeBox.setPadding(Ui.dp(act, 10), Ui.dp(act, 7), Ui.dp(act, 10), Ui.dp(act, 7));
+        codeBox.setClickable(true);
+        right.addView(codeBox, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView code = new TextView(act);
         code.setText("正在取码…");
         code.setTextSize(19f);
-        code.setTextColor(Ui.textPrimary(act));
+        code.setTextColor(ink);
         code.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        code.setLetterSpacing(0.06f);
+        code.setLetterSpacing(0.05f);
         code.setSingleLine(true);
         code.setIncludeFontPadding(false);
         codeBox.addView(code);
-        // 8 位设备码窄屏会顶边：交给系统在 12~19sp 之间自己缩
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                 code, 12, 19, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
 
-        TextView copyTag = new TextView(act);
+        LinearLayout copyRow = new LinearLayout(act);
+        copyRow.setOrientation(LinearLayout.HORIZONTAL);
+        copyRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(-1, -2);
+        crlp.topMargin = Ui.dp(act, 3);
+        codeBox.addView(copyRow, crlp);
+
+        final TextView copyTag = new TextView(act);
         copyTag.setText("点按复制");
-        copyTag.setTextSize(9.5f);
+        copyTag.setTextSize(10f);
         copyTag.setSingleLine(true);
         copyTag.setIncludeFontPadding(false);
-        copyTag.setTextColor(dark ? 0xFFC5BAF3 : 0xFF6A55DC);
-        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(-2, -2);
-        ctlp.topMargin = Ui.dp(act, 3);
-        copyTag.setLayoutParams(ctlp);
-        codeBox.addView(copyTag);
+        copyTag.getPaint().setFakeBoldText(true);
+        copyTag.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        copyRow.addView(copyTag, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView codeLabel = new TextView(act);
+        codeLabel.setText("设备码");
+        codeLabel.setTextSize(10f);
+        codeLabel.setSingleLine(true);
+        codeLabel.setIncludeFontPadding(false);
+        codeLabel.getPaint().setFakeBoldText(true);
+        codeLabel.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        copyRow.addView(codeLabel);
 
         TextView hintTxt = new TextView(act);
-        hintTxt.setText("点下面按钮直达授权页，码已经带在地址里");
+        hintTxt.setText("点下方按钮直达授权页，代码已自动带入；也可直接扫左侧二维码。");
         hintTxt.setTextSize(10.5f);
-        hintTxt.setTextColor(Ui.textTertiary(act));
-        hintTxt.setLineSpacing(Ui.dp(act, 2), 1f);
-        hintTxt.setPadding(Ui.dp(act, 12), Ui.dp(act, 7), 0, 0);
+        hintTxt.setTextColor(subInk);
+        hintTxt.setLineSpacing(Ui.dp(act, 2), 1.1f);
+        hintTxt.setPadding(0, Ui.dp(act, 7), 0, 0);
         right.addView(hintTxt);
 
         final TextView state = new TextView(act);
         state.setText("等网页那边点同意…");
-        state.setTextSize(10.5f);
-        state.setTextColor(Ui.textSecondary(act));
-        state.setLineSpacing(Ui.dp(act, 2), 1f);
-        state.setPadding(Ui.dp(act, 12), Ui.dp(act, 3), 0, 0);
+        state.setTextSize(9.5f);
+        state.setTextColor(dark ? 0xFF7E8A9A : 0xFF94A3B8);
+        state.setLineSpacing(Ui.dp(act, 1), 1.05f);
+        state.setPadding(0, Ui.dp(act, 4), 0, 0);
         right.addView(state);
 
-        // 两步说明（常显，18dp 圆序号）
-        card.addView(stepItem(act, "1", "手机上点下面「自动填码登录」，页面已经把码填好，直接按绿色的同意。"));
-        card.addView(stepItem(act, "2", "页面出现打勾才算成；换台设备扫左边二维码走同一条路也行。"));
+        // ===== 安全 / 通道小标签 =====
+        LinearLayout tags = new LinearLayout(act);
+        tags.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-1, -2);
+        tagLp.bottomMargin = Ui.dp(act, 9);
+        card.addView(tags, tagLp);
+        String[] tagTexts = {"🛡 令牌只存本机", "⏱ 15 分钟内有效", "→ 直连 github.com"};
+        for (int i = 0; i < tagTexts.length; i++) {
+            TextView tg = new TextView(act);
+            tg.setText(tagTexts[i]);
+            tg.setTextSize(9.5f);
+            tg.setSingleLine(true);
+            tg.setIncludeFontPadding(false);
+            tg.getPaint().setFakeBoldText(true);
+            tg.setGravity(Gravity.CENTER);
+            tg.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+            tg.setBackground(round(Ui.dp(act, 99), dark ? 0xFF242935 : 0xFFF1F5F9, 0, 0));
+            tg.setPadding(Ui.dp(act, 7), Ui.dp(act, 4), Ui.dp(act, 7), Ui.dp(act, 4));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) tl.leftMargin = Ui.dp(act, 5);
+            tags.addView(tg, tl);
+        }
 
-        // 两枚小胶囊
-        LinearLayout chips = new LinearLayout(act);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(-1, -2);
-        clp2.topMargin = Ui.dp(act, 9);
-        chips.setLayoutParams(clp2);
-        card.addView(chips);
-        TextView c1 = secChip(act, "🛡 令牌只存本机");
-        TextView c2 = secChip(act, "⏱ 15 分钟内有效");
-        chips.addView(c1, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams c2lp = new LinearLayout.LayoutParams(-2, -2);
-        c2lp.leftMargin = Ui.dp(act, 6);
-        chips.addView(c2, c2lp);
+        // ===== 两步说明 =====
+        card.addView(stepPlain(act, "1", "点下面「自动填码登录」，页面已把码填好，直接按绿色同意即可。", ink, subInk, dark));
+        card.addView(stepPlain(act, "2", "页面出现打勾才算完成；换设备扫左侧二维码走同一流程。", ink, subInk, dark));
 
-        // 主钮：42dp 渐变 13dp
+        // ===== 主钮：42dp 渐变 =====
         final TextView inApp = new TextView(act);
         inApp.setText("✨ 自动填码登录");
-        inApp.setTextSize(13f);
+        inApp.setTextSize(14f);
         inApp.setGravity(Gravity.CENTER);
         inApp.setSingleLine(true);
         inApp.setIncludeFontPadding(false);
@@ -261,33 +293,38 @@ final class GhLoginSheet {
         inApp.getPaint().setFakeBoldText(true);
         inApp.setBackground(Ui.gradient(act, 13f, Theme.accent(act), Theme.accentDeep(act)));
         Ui.elev(inApp, 2);
+        Anim.press(inApp, 0.98f);
         LinearLayout.LayoutParams ialp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 42));
-        ialp.topMargin = Ui.dp(act, 13);
+        ialp.topMargin = Ui.dp(act, 11);
         card.addView(inApp, ialp);
 
-        // 副钮：40dp 浅紫底 + 1px 边
+        // ===== 副钮：38dp 浅底 =====
         final TextView outApp = new TextView(act);
         outApp.setText("🌐 用浏览器打开（手动）");
         outApp.setTextSize(12.5f);
         outApp.setGravity(Gravity.CENTER);
         outApp.setSingleLine(true);
         outApp.setIncludeFontPadding(false);
-        outApp.setTextColor(dark ? 0xFFC5BAF3 : 0xFF5442C8);
+        outApp.setTextColor(dark ? 0xFFA8B3C4 : 0xFF334155);
         outApp.getPaint().setFakeBoldText(true);
-        outApp.setBackground(round(13f, dark ? 0xFF262B3A : 0xFFF6F3FC, 1, dark ? 0x24FFFFFF : 0xFFDFD5F4));
-        LinearLayout.LayoutParams oalp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
-        oalp.topMargin = Ui.dp(act, 8);
+        outApp.setBackground(round(Ui.dp(act, 12), softBg, 1, line));
+        Anim.press(outApp, 0.98f);
+        LinearLayout.LayoutParams oalp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 38));
+        oalp.topMargin = Ui.dp(act, 7);
         card.addView(outApp, oalp);
 
-        // 底部一行：同步状态
+        // ===== 底部同步链接 =====
         final TextView checkNow = new TextView(act);
         checkNow.setText("已点过同意？点此立即同步状态 ›");
         checkNow.setTextSize(11.5f);
         checkNow.setGravity(Gravity.CENTER);
         checkNow.setSingleLine(true);
-        checkNow.setTextColor(dark ? 0xFFC5BAF3 : 0xFF6A55DC);
+        checkNow.setIncludeFontPadding(false);
+        checkNow.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
         checkNow.getPaint().setFakeBoldText(true);
-        checkNow.setPadding(0, Ui.dp(act, 11), 0, 0);
+        LinearLayout.LayoutParams cnlp = new LinearLayout.LayoutParams(-1, -2);
+        cnlp.topMargin = Ui.dp(act, 8);
+        card.addView(checkNow, cnlp);
         checkNow.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -295,20 +332,26 @@ final class GhLoginSheet {
                 poke();
             }
         });
-        card.addView(checkNow);
 
-        ScrollView sv = new ScrollView(act);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(card);
+        codeBox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String c = code.getText() == null ? "" : code.getText().toString().trim();
+                if (c.isEmpty() || c.equals("正在取码…") || c.equals("取码失败") || c.equals("没要到码")) return;
+                copy(act, c);
+                copyTag.setText("已复制 ✓");
+                Tip.show(act, "码已复制");
+                codeBox.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        copyTag.setText("点按复制");
+                    }
+                }, 1400L);
+            }
+        });
 
-        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        root.addView(sv, rlp);
-
-        d.setContentView(root);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        d.setContentView(card);
+        CenterSheet.prepare(act, d, card, 0);
 
         final boolean[] alive = {true};
         final android.os.Handler ticker = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -717,6 +760,40 @@ final class GhLoginSheet {
         g.setColor(fill);
         if (stroke != 0) g.setStroke(Math.max(1, (int) strokeDp), stroke);
         return g;
+    }
+
+    /** 2.30.450：稿里的紧凑步骤行 —— 17dp 浅蓝圆序号 + 11sp 说明，无整条底色。 */
+    private static View stepPlain(Context c, String num, String text, int ink, int subInk, boolean dark) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(c, 6);
+        row.setLayoutParams(lp);
+
+        TextView n = new TextView(c);
+        n.setText(num);
+        n.setTextSize(10f);
+        n.setGravity(Gravity.CENTER);
+        n.setIncludeFontPadding(false);
+        n.getPaint().setFakeBoldText(true);
+        n.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
+        android.graphics.drawable.GradientDrawable ng = new android.graphics.drawable.GradientDrawable();
+        ng.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        ng.setColor(dark ? 0xFF1E3252 : 0xFFEAF2FF);
+        n.setBackground(ng);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17));
+        nlp.rightMargin = Ui.dp(c, 8);
+        row.addView(n, nlp);
+
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(11f);
+        t.setTextColor(subInk);
+        t.setLineSpacing(Ui.dp(c, 2), 1.15f);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(t);
+        return row;
     }
 
     /** 步骤条：左 18dp 圆序号（浅紫底白字），右 11sp 说明，整条浅底 10dp 圆角。 */

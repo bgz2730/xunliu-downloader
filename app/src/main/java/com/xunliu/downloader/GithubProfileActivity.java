@@ -398,11 +398,6 @@ public class GithubProfileActivity extends AppCompatActivity {
         // 只有这一处还弹一个白底方角的系统框，跟主题、圆角、暗色全对不上。换成同一套。
         final android.app.Dialog ed = new SheetDialog(this);
         ed.setContentView(box);
-        if (ed.getWindow() != null) {
-            ed.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            ed.getWindow().setLayout(Math.min(Ui.dp(this, 380),
-                    getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 36)), -2);
-        }
         TextView edTitle = new TextView(this);
         edTitle.setText("编辑 GitHub 资料");
         edTitle.setTextSize(15f);
@@ -444,8 +439,8 @@ public class GithubProfileActivity extends AppCompatActivity {
                         });
             }
         });
+        CenterSheet.adoptWhite(this, ed, box, 0);
         Ui.showSafe(ed);
-        Anim.popIn(box);
     }
 
     private void bindAvatar(String url) {

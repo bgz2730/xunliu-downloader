@@ -291,6 +291,25 @@ final class CenterSheet {
         }
     }
 
+    /**
+     * 2.30.455：把已经搭好内容的弹窗统一改成「居中大圆角白卡」—— 外壳锁死、卡面换成标准 24dp 白渐变 + 白描边 + elev 10，
+     * 窗口宽度 324dp、Gravity.CENTER、压暗 0.42。内容视图原样保留，只换皮与定位。
+     */
+    static void adoptWhite(final Activity a, final Dialog d, final View card, int fixedHeight) {
+        if (d instanceof SheetDialog) ((SheetDialog) d).locked = true;
+        if (card != null) {
+            boolean dark = Ui.isDark(a);
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+            bg.setCornerRadius(Ui.dp(a, 24));
+            bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+            card.setBackground(bg);
+            card.setClipToOutline(true);
+            Ui.elev(card, 10);
+        }
+        prepare(a, d, card, fixedHeight);
+    }
+
     /** prepare + show（自带 showSafe）。 */
     static void show(Activity a, Dialog d, View card) {
         prepare(a, d, card, 0);

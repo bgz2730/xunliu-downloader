@@ -1059,11 +1059,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             showNotice(it);
         } catch (Throwable t) {
             try {
-                new android.app.AlertDialog.Builder(this)
-                        .setTitle(it == null || it.title == null ? "公告" : it.title)
-                        .setMessage(it == null || it.body == null ? "" : it.body)
-                        .setPositiveButton("知道了", null)
-                        .show();
+                fallbackCard(it == null || it.title == null ? "公告" : it.title,
+                        it == null || it.body == null ? "" : it.body);
             } catch (Throwable ignored) {
             }
         }
@@ -1099,6 +1096,33 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         showNoticeSafe(all.get(0));
     }
 
+    /** 2.30.455：兜底纯文本弹窗 —— 统一走居中大圆角白卡，不再退系统白方框 AlertDialog。 */
+    private void fallbackCard(String title, String msg) {
+        final Dialog d = new SheetDialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = CenterSheet.card(this, d, title, null);
+        TextView body = new TextView(this);
+        body.setText(msg == null ? "" : msg);
+        body.setTextSize(13f);
+        body.setLineSpacing(dp(2), 1.18f);
+        body.setTextColor(Ui.textPrimary(this));
+        body.setPadding(dp(2), dp(2), dp(2), dp(6));
+        card.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        TextView ok = CenterSheet.primaryBtn(this, "知道了");
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, dp(42));
+        olp.topMargin = dp(14);
+        card.addView(ok, olp);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        d.setContentView(card);
+        CenterSheet.prepare(this, d, card, 0);
+        Ui.showSafe(d);
+    }
+
     private void showNoticePanel() {
         java.util.List<Notice.Item> all = null;
         try {
@@ -1120,11 +1144,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             // 面板都挂了：退到系统对话框，把第一条正文直接怼出来
             try {
                 Notice.Item it = all.get(0);
-                new android.app.AlertDialog.Builder(this)
-                        .setTitle(it.title == null ? "公告" : it.title)
-                        .setMessage(it.body == null ? "" : it.body)
-                        .setPositiveButton("知道了", null)
-                        .show();
+                fallbackCard(it.title == null ? "公告" : it.title,
+                        it.body == null ? "" : it.body);
             } catch (Throwable ignored) {
             }
         }
@@ -1149,7 +1170,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(18), dp(18), dp(14));
         card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
-        Ui.clipRound(card, 20f);
+        Ui.clipRound(card, 24f);
 
         TextView head = new TextView(this);
         head.setText("公告 · " + all.size() + " 条");
@@ -1224,7 +1245,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            int dw = Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(400));
+            int dw = Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(324));
             int dh = Math.min(dp(340), getResources().getDisplayMetrics().heightPixels - dp(280));
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.gravity = Gravity.CENTER;
@@ -3329,11 +3350,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         wrap.addView(sc, new LinearLayout.LayoutParams(-1, dp(360)));
 
         d.setContentView(wrap);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(dp(320),
-                    getResources().getDisplayMetrics().widthPixels - dp(48)), -2);
-        }
+        CenterSheet.adoptWhite(this, d, wrap, 0);
         Ui.showSafe(d);
     }
 
@@ -6747,7 +6764,6 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void askDelete(final Task t) {
         final Dialog d = sheet(R.layout.dialog_confirm);
-        ((View) d.findViewById(R.id.card)).setBackground(Ui.glass(this, Ui.R_CARD));
         TextView ok = d.findViewById(R.id.ok);
         ok.setBackground(Ui.gradient(this, Ui.R_BTN, 0xFFFF9A90, 0xFFE0463C));
         d.findViewById(R.id.cancel).setBackground(Ui.subtle(this, Ui.R_BTN));
@@ -6807,14 +6823,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(layout);
-        Sheet.style(d, this, R.id.card);
+        CenterSheet.adoptWhite(this, d, d.findViewById(R.id.card), 0);
         return d;
     }
 
     private void showAddDialog() {
         final Dialog d = sheet(R.layout.dialog_add);
-        View card = d.findViewById(R.id.card);
-        card.setBackground(Ui.cardSolid(this, Ui.R_CARD));
 
         final EditText input = d.findViewById(R.id.urlInput);
         input.setBackground(Ui.subtle(this, Ui.R_BTN));

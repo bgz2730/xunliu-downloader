@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.454（本版）\n\n"
+                "v2.30.455（本版）\n\n"
+                        + "① 发布前弹窗巡检：CenterSheet 新增 adoptWhite(activity, dialog, card, height) 统一改皮（24dp 大圆角白渐变卡 + 白描边 + elev 10，窗口宽 324dp、Gravity.CENTER、压暗 0.42、160ms 轻弹）；\n"
+                        + "② 转成居中大圆角白卡的弹窗：机器人后端地址、下载方式选择、筛选、排序方式、选择本机应用、外链/资源链接、软件介绍、发起话题、无安装包说明、编辑 GitHub 资料、首页删除确认/添加下载、翻译引擎、公告兜底文案；\n"
+                        + "③ 公告列表弹窗圆角 20→24dp、宽 400→324dp 对齐标准白卡；两处 AlertDialog 兜底文案也换成居中白卡；\n"
+                        + "④ 搜索/AI 助手/作者主页/讨论区/日志详情属于整页大面板，保持原面板形态不动。\n\n"
+                        + "v2.30.454\n\n"
                         + "① 分类页照顾「作者没给仓库打标签/没写清楚描述」的情况：主关键词命中不足 20 个时，自动放宽到 in:name,description,readme 搜 README 再合并去重；\n"
                         + "② 12 个一级类各配 3 个 GitHub topic（android / android-library / llm / reverse-engineering / media-player / emulator / self-hosted / awesome-list / icon-pack 等），README 仍不足时再用 topic:xxx 补一层；\n"
                         + "③ 补词链遇到限流立即收手，不继续烧额度；结果提示标注「已合并同类关键词」。\n\n"

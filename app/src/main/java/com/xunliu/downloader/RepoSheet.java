@@ -2059,18 +2059,7 @@ public final class RepoSheet {
             }
         });
         d.setContentView(wrap);
-        android.view.Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.42f;
-            lp.gravity = android.view.Gravity.CENTER;
-            int screen = act.getResources().getDisplayMetrics().widthPixels;
-            lp.width = Math.min(screen - Ui.dp(act, 40), Math.max(Ui.dp(act, 260), Ui.dp(act, 320)));
-            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
-            w.setAttributes(lp);
-        }
+        CenterSheet.adoptWhite(act, d, wrap, 0);
         try {
             Ui.showSafe(d);
         } catch (Throwable ignored) {

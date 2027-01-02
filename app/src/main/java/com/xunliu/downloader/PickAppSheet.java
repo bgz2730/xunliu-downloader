@@ -341,20 +341,7 @@ final class PickAppSheet {
         });
 
         d.setContentView(sheet);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.5f;
-            lp.gravity = Gravity.BOTTOM;
-            int m = Ui.dp(a, 10);
-            lp.width = a.getResources().getDisplayMetrics().widthPixels - m * 2;
-            lp.height = (int) (Ui.usableHeight(a) * 0.82f);
-            w.setAttributes(lp);
-            w.setWindowAnimations(R.style.SheetAnim);
-        }
-        d.setCanceledOnTouchOutside(true);
+        CenterSheet.adoptWhite(a, d, sheet, (int) (Ui.usableHeight(a) * 0.82f));
         Ui.showSafe(d);
     }
 

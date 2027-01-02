@@ -436,7 +436,7 @@ public class BotActivity extends Activity {
         final Dialog d = new SheetDialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(R.layout.dialog_backend);
-        Sheet.style(d, this, R.id.card);
+        CenterSheet.adoptWhite(this, d, d.findViewById(R.id.card), 0);
 
         final EditText et = d.findViewById(R.id.backendInput);
         et.setText(backend());

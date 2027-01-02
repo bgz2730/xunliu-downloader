@@ -142,27 +142,7 @@ final class IntroSheet {
         });
 
         d.setContentView(outer);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.58f;
-            lp.gravity = Gravity.BOTTOM;
-            int m = Ui.dp(a, 12);
-            int wpx = a.getResources().getDisplayMetrics().widthPixels - m * 2;
-            lp.width = wpx;
-            // 2.30.241：先按目标宽度量一遍内容，窗口高 = min(内容高, 屏可用高 - 56dp)。
-            // 字少卡就短（不再有那一大片空白），字多就顶到上限、内部滚动，一个字都不裁。
-            // 2.30.242：窗口高度交回 WRAP_CONTENT。系统本来就会把 Dialog 限在屏幕内，
-            // 外面的 ScrollView 在超屏时自己滚。手动量高度那版量出来的数和实际排版不一致
-            // （条目被量成一行高、绘制却折成三四行），越修越偏，索性不再自己算。
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            lp.y = Ui.dp(a, 24);
-            w.setAttributes(lp);
-            w.setWindowAnimations(R.style.SheetAnim);
-        }
-        d.setCanceledOnTouchOutside(true);
+        CenterSheet.adoptWhite(a, d, outer, 0);
         Ui.showSafe(d);
     }
 

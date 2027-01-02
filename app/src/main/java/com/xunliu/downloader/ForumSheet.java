@@ -711,13 +711,8 @@ public final class ForumSheet {
         Anim.press(go, 0.97f);
 
         d.setContentView(box);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(Ui.dp(a, 380),
-                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 36)), -2);
-        }
+        CenterSheet.adoptWhite(a, d, box, 0);
         Ui.showSafe(d);
-        Anim.popIn(box);
 
         go.setOnClickListener(new View.OnClickListener() {
             @Override

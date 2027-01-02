@@ -243,21 +243,7 @@ final class FilterSheet {
         });
 
         d.setContentView(card);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.58f;
-            lp.gravity = Gravity.BOTTOM;
-            int m = Ui.dp(a, 12);
-            lp.width = a.getResources().getDisplayMetrics().widthPixels - m * 2;
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            lp.y = Ui.dp(a, 24);
-            w.setAttributes(lp);
-            w.setWindowAnimations(R.style.SheetAnim);
-        }
-        d.setCanceledOnTouchOutside(true);
+        CenterSheet.adoptWhite(a, d, card, 0);
         Ui.showSafe(d);
     }
 

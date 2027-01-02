@@ -131,13 +131,7 @@ class DownloadChoice {
         box.addView(cancel);
 
         d.setContentView(box);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.BOTTOM);
-            w.setDimAmount(0.35f);
-        }
+        CenterSheet.adoptWhite(act, d, box, 0);
         Ui.showSafe(d);
     }
 

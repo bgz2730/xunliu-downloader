@@ -274,19 +274,7 @@ public final class LinkSheet {
         });
 
         d.setContentView(card);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.55f;
-            lp.gravity = Gravity.BOTTOM;
-            int margin = Ui.dp(a, 10);
-            lp.width = a.getResources().getDisplayMetrics().widthPixels - margin * 2;
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            w.setAttributes(lp);
-        }
-        d.setCanceledOnTouchOutside(true);
+        CenterSheet.adoptWhite(a, d, card, 0);
         Ui.showSafe(d);
     }
 

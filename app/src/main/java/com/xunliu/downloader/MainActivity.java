@@ -7308,7 +7308,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void buildModelEntry(LinearLayout card) {
         modelEntryRow = settingsValueRow(card, "小G 手办模型",
-                "右下角那只 AI 助手手办，可换 10 款新造型",
+                "右下角那只 AI 助手手办，可换 15 款新造型",
                 AiModel.modelName(AiModel.modelKey(this)), "›", new Runnable() {
                     @Override
                     public void run() {

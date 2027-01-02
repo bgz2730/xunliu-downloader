@@ -221,6 +221,11 @@ final class RepoManager {
      * 窗口 locked=true 自己居中、压暗 0.42，不入实时模糊；动作回调逻辑原样保留。
      */
     static void createRepo(final Activity a) {
+        createRepo(a, null);
+    }
+
+    /** 2.30.467：补 onCreated 回调 —— 建完仓库「我的 GitHub」页要立刻强刷列表与仓库数。 */
+    static void createRepo(final Activity a, final Runnable onCreated) {
         final boolean dark = Ui.isDark(a);
         final SheetDialog d = new SheetDialog(a);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -482,6 +487,7 @@ final class RepoManager {
                         }
                         Tip.show(a, "已创建 " + n);
                         d.dismiss();
+                        if (onCreated != null) onCreated.run();
                     }
                 });
             }
@@ -650,25 +656,62 @@ final class RepoManager {
 
     // ---------------------------------------------------------------- 编辑资料
 
+    /**
+     * 2.30.467：改资料前先用 /user 拉当前昵称和简介回填。
+     * 原来是两个空输入框，点保存会把 GitHub 主页的 name / bio 直接 PATCH 成空串（清空资料）。
+     * 顺手把弹窗换成统一居中白卡 CenterSheet（走「令牌管理 / 新建仓库」同款壳）。
+     */
     static void editProfile(final Activity a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(head(a, "编辑个人资料", "改的是 GitHub 账号上的公开信息和简介。"));
-        final EditText name = input(a, "昵称", "", false);
-        box.addView(name);
-        final EditText bio = input(a, "简介", "", true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = Ui.dp(a, 8);
-        box.addView(bio, lp);
-        final Dialog[] holder = new Dialog[1];
-        LinearLayout acts = rowLine(a);
-        acts.addView(btn(a, "取消", false, new View.OnClickListener() {
+        if (a == null) return;
+        Tip.show(a, "正在读取当前资料…");
+        GithubApi.profile(a, new GithubApi.Callback<Owner>() {
+            @Override
+            public void onResult(final Owner me, String error) {
+                if (me == null) {
+                    Tip.show(a, "读不到当前资料：" + (error == null ? "网络异常" : error), true);
+                    return;
+                }
+                showEditProfile(a, me);
+            }
+        });
+    }
+
+    private static void showEditProfile(final Activity a, final Owner me) {
+        final Dialog d = new SheetDialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = CenterSheet.card(a, d, "编辑资料",
+                "改的是 GitHub 账号上的公开昵称与简介；已回填当前值，保存后立即生效。");
+        final EditText name = CenterSheet.input(a, "昵称", me.name == null ? "" : me.name, false);
+        card.addView(name, new LinearLayout.LayoutParams(-1, Ui.dp(a, 42)));
+
+        final EditText bio = CenterSheet.input(a, "简介", me.bio == null ? "" : me.bio, true);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 96));
+        blp.topMargin = Ui.dp(a, 10);
+        card.addView(bio, blp);
+
+        LinearLayout acts = new LinearLayout(a);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.topMargin = Ui.dp(a, 14);
+        card.addView(acts, alp);
+
+        TextView cancel = CenterSheet.ghostBtn(a, "取消");
+        cancel.setTextSize(13.5f);
+        cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (holder[0] != null) holder[0].dismiss();
+                d.dismiss();
             }
-        }));
-        acts.addView(btn(a, "保存", true, new View.OnClickListener() {
+        });
+        acts.addView(cancel, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1f));
+
+        View gap = new View(a);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 9), 1));
+        acts.addView(gap);
+
+        TextView save = CenterSheet.primaryBtn(a, "保存");
+        save.setTextSize(13.5f);
+        save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 GithubApi.updateProfile(a, name.getText().toString().trim(),
@@ -676,13 +719,16 @@ final class RepoManager {
                             @Override
                             public void onResult(String ok, String error) {
                                 Tip.show(a, error == null ? "资料已更新" : "更新失败：" + error, error != null);
-                                if (error == null && holder[0] != null) holder[0].dismiss();
+                                if (error == null) d.dismiss();
                             }
                         });
             }
-        }));
-        box.addView(acts);
-        holder[0] = dialog(a, box);
+        });
+        acts.addView(save, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1.3f));
+
+        d.setContentView(card);
+        CenterSheet.prepare(a, d, card, 0);
+        Ui.showSafe(d);
     }
 
     // ---------------------------------------------------------------- 删仓库（带权限自检）

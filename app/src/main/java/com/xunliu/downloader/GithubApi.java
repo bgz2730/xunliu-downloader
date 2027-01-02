@@ -92,11 +92,20 @@ public final class GithubApi {
     // ------------------------------------------------------------ 核心请求
 
     private static String request(String method, String path, JSONObject body) throws Exception {
+        return request(method, path, body, null);
+    }
+
+    /**
+     * 2.30.467：多一个 tokenOverride —— 验证新令牌时用候选令牌发请求，
+     * 不再像以前先把候选写进 SharedPreferences 再验：填错一次就把原本有效的令牌毁掉。
+     */
+    private static String request(String method, String path, JSONObject body, String tokenOverride)
+            throws Exception {
         HttpURLConnection c = null;
         OutputStream out = null;
         InputStream in = null;
         try {
-            String token = token(AppHolder.ctx());
+            String token = tokenOverride != null ? tokenOverride : token(AppHolder.ctx());
             c = (HttpURLConnection) new URL(path.startsWith("http") ? path : API + path).openConnection();
             c.setRequestMethod(method);
             // 2.16.7：25 秒读超时太长 —— 0652 日志里一个关注仓库在 api.github.com 上
@@ -128,7 +137,7 @@ public final class GithubApi {
                 String lim = c.getHeaderField("X-RateLimit-Limit");
                 String rem = c.getHeaderField("X-RateLimit-Remaining");
                 String rst = c.getHeaderField("X-RateLimit-Reset");
-                if (lim != null && rem != null) {
+                if (tokenOverride == null && lim != null && rem != null) {
                     ApiCache.quota(Integer.parseInt(lim.trim()), Integer.parseInt(rem.trim()),
                             rst == null ? 0L : Long.parseLong(rst.trim()) * 1000L);
                 }
@@ -219,17 +228,21 @@ public final class GithubApi {
 
     // ------------------------------------------------------------ 具体能力
 
-    /** 校验 Token 并拿到登录名。 */
+    /** 校验 Token 并拿到登录名。2.30.467：验证通过才 saveToken，验证失败不动原令牌。 */
     public static void verify(final Context c, final String token, final Callback<String> cb) {
         init(c);
-        if (token != null) sp(c).edit().putString(KEY_TOKEN, token.trim()).apply();
+        final String candidate = token == null ? token(c) : token.trim();
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String body = request("GET", "/user", null);
+                    String body = request("GET", "/user", null, candidate);
                     String login = new JSONObject(body).optString("login");
-                    saveToken(c, token == null ? token(c) : token.trim(), login);
+                    if (login == null || login.trim().isEmpty()) {
+                        deliver(cb, null, "响应里没有账号名");
+                        return;
+                    }
+                    saveToken(c, candidate, login);
                     deliver(cb, login, null);
                 } catch (Exception e) {
                     deliver(cb, null, msg(e));

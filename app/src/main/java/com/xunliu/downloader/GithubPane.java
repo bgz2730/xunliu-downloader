@@ -96,9 +96,9 @@ final class GithubPane {
         return col;
     }
 
-    /** 仓库列表右上「刷新」也会把账号信息一起重读。 */
+    /** 仓库列表右上「刷新」也会把账号信息一起重读。2.30.467：走强刷，不吃 5 分钟旧缓存。 */
     void reload() {
-        refresh();
+        refreshInternal(true);
     }
 
     private void build() {
@@ -241,7 +241,12 @@ final class GithubPane {
         mainRow.addView(actPill("＋ 新建仓库", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                RepoManager.createRepo(act);
+                RepoManager.createRepo(act, new Runnable() {
+                    @Override
+                    public void run() {
+                        reload();
+                    }
+                });
             }
         }), new LinearLayout.LayoutParams(0, Ui.dp(act, 38), 1.2f));
         mainRow.addView(gapCol(Ui.dp(act, 8)));
@@ -672,11 +677,24 @@ final class GithubPane {
 
     /** 「Releases」快捷格：直接开列表里第一个仓库的版本面板。 */
     private void openFirstRepo() {
-        if (firstRepo == null) {
+        // 2.30.467：切到「有描述 / 源码」筛选把列表筛空时 firstRepo 是 null，
+        // 但仓库其实是读到了的 —— 回到原始 JSON 第一条，别误报「还没有读到仓库」。
+        Repo first = firstRepo;
+        if (first == null && lastRepoBody != null) {
+            try {
+                JSONArray arr = new JSONArray(lastRepoBody);
+                if (arr.length() > 0) {
+                    JSONObject o = arr.optJSONObject(0);
+                    if (o != null) first = Repo.of(o.optString("full_name"), Js.clean(o.optString("description")));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (first == null) {
             Tip.show(act, "还没有读到仓库");
             return;
         }
-        RepoManager.openRepo(act, firstRepo);
+        RepoManager.openRepo(act, first);
     }
 
     /** 卡片内的等宽胶囊：主按钮蓝底白字，次按钮半透明白玻璃 + 深灰字，都是 999dp。 */
@@ -805,7 +823,12 @@ final class GithubPane {
         TextView b = pill("建一个", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                RepoManager.createRepo(act);
+                RepoManager.createRepo(act, new Runnable() {
+                    @Override
+                    public void run() {
+                        reload();
+                    }
+                });
             }
         });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(act, 96), Ui.dp(act, 34));
@@ -820,7 +843,8 @@ final class GithubPane {
         if (now - lastRefreshAt < 800) return;
         lastRefreshAt = now;
         quotaFetchAt = 0;      // 2.30.345：手点刷新不受 6 秒节流限制，立刻重拉一次额度
-        refresh();
+        // 2.30.467：原来走 refresh() → Gh.get 命中 5 分钟缓存，点「刷新」其实没打网络
+        refreshInternal(true);
         Tip.show(act, "已刷新");
     }
 
@@ -1419,6 +1443,13 @@ final class GithubPane {
                             scopes = login.substring(bar + 1).trim();
                             login = login.substring(0, bar);
                         }
+                        // 2.30.467：细粒度令牌（github_pat_）GitHub 不回 X-OAuth-Scopes，
+                        // 以前当成「空权限」直接判两项缺失，把好令牌说成坏的；单独给说明页。
+                        String tk = GithubApi.token(act);
+                        if (scopes.isEmpty() && tk != null && tk.trim().startsWith("github_pat_")) {
+                            fineScopeModal(login);
+                            return;
+                        }
                         boolean hasRepo = scopes.contains("repo");
                         boolean hasWf = scopes.contains("workflow");
                         scopeModal(login, scopes, hasRepo, hasWf);
@@ -1426,6 +1457,42 @@ final class GithubPane {
                 });
             }
         });
+    }
+
+    /** 2.30.467：细粒度令牌没有 scope 响应头，不硬判「缺失」，说清楚该去哪查。 */
+    private void fineScopeModal(String login) {
+        final android.app.Dialog d = new SheetDialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout card = CenterSheet.card(act, d, "权限自检",
+                "这是细粒度令牌（Fine-grained PAT），GitHub 不返回 scope 列表，本页无法自动判定。");
+        TextView body = new TextView(act);
+        body.setText("账号：" + (TextUtils.isEmpty(login) ? "—" : login)
+                + "\n\n请到 GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens 打开这枚令牌，确认："
+                + "\n· Repository access 已包含要操作的仓库"
+                + "\n· Repository permissions → Contents 给 Read and write（建/删/传文件）"
+                + "\n· Repository permissions → Workflows 给 Read and write（云端打包写 .github/workflows）");
+        body.setTextSize(11.5f);
+        body.setLineSpacing(Ui.dp(act, 2), 1.3f);
+        body.setTextColor(Ui.isDark(act) ? 0xFFC7D2DE : 0xFF334155);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = Ui.dp(act, 4);
+        card.addView(body, blp);
+
+        TextView ok = CenterSheet.primaryBtn(act, "知道了");
+        ok.setTextSize(13.5f);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
+        olp.topMargin = Ui.dp(act, 14);
+        card.addView(ok, olp);
+
+        d.setContentView(card);
+        CenterSheet.prepare(act, d, card, 0);
+        Ui.showSafe(d);
     }
 
     /**
@@ -1621,6 +1688,11 @@ final class GithubPane {
     }
 
     void refresh() {
+        refreshInternal(false);
+    }
+
+    /** force=true：/user 与 /user/repos 绕过接口缓存真打网络（手动刷新 / 增删仓库后的重载）。 */
+    private void refreshInternal(boolean force) {
         boolean has = GithubApi.hasToken(act);
         if (syncChip != null) syncChip.setText(has ? "正在同步" : "未登录");
         if (tokenRow != null) tokenRow.setVisibility(has ? View.GONE : View.VISIBLE);
@@ -1638,6 +1710,12 @@ final class GithubPane {
             statFollowers = -1;
             statLogin = "";
             repoLimit = 20;
+            // 2.30.467：退出后还留着上一账号的 lastRepoBody/firstRepo ——
+            // 点「有描述 / 源码」小标签会把旧账号仓库重新渲染出来，Releases 快捷格也还开旧仓库。
+            lastRepoBody = null;
+            firstRepo = null;
+            repoFilter = "all";
+            paintRepoTabs();
             if (repoCount != null) repoCount.setText("—");
             paintStat();
         } else {
@@ -1647,7 +1725,7 @@ final class GithubPane {
             // 2.30.341：不再每次 refresh 都 setImageDrawable(null)，头像只在没图时才铺紫底 → 不闪
             if (avatar.getDrawable() == null) avatar.setBackground(avatarBg());
         }
-        load();
+        load(force);
         loadQuota();
     }
 
@@ -1739,14 +1817,16 @@ final class GithubPane {
         }
     }
 
-    private void load() {
+    private void load(boolean force) {
         final int token = ++loadToken;
         if (!GithubApi.hasToken(act)) {
+            lastRepoBody = null;
+            firstRepo = null;
             repoBox.removeAllViews();
             repoBox.addView(hint("登录后这里会列出你的仓库，点开就能直接下载发行版。"));
             return;
         }
-        Gh.get(act, "https://api.github.com/user", new Gh.Cb() {
+        Gh.get(act, "https://api.github.com/user", force, new Gh.Cb() {
             @Override
             public void on(String body, String error) {
                 try {
@@ -1811,7 +1891,7 @@ final class GithubPane {
             }
         });
         Gh.get(act, "https://api.github.com/user/repos?per_page=100&sort=updated&affiliation=owner",
-                new Gh.Cb() {
+                force, new Gh.Cb() {
                     @Override
                     public void on(String body, String error) {
                         act.runOnUiThread(new Runnable() {

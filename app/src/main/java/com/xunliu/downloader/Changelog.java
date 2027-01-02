@@ -12,7 +12,15 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.466（本版）\n\n"
+                "v2.30.467（本版）\n\n"
+                        + "「我的 GitHub」页全面检查修复：\n"
+                        + "① 修「粘贴令牌 / 保存并验证」填错就毁掉现有登录：GithubApi.verify() 以前先把候选令牌写进 SharedPreferences 再请求校验，校验失败也不回滚；现改为请求带 tokenOverride 只验证候选，验证通过才 saveToken，原令牌纹丝不动；\n"
+                        + "② 修「刷新」不真刷新 / 新建或删除仓库后列表不动：Gh.get 命中 5 分钟接口缓存，refreshNow()、删仓 reload()、建仓后都拿到旧 JSON；Gh.get 增加 force 重载，这三处走强刷，建仓成功补 onCreated 回调立即重载；\n"
+                        + "③ 修退出登录后残留上一账号仓库：lastRepoBody / firstRepo / repoFilter 未清，点「有描述 / 源码」小标签会把旧账号仓库重新渲染，Releases 快捷格也还开旧仓库；现全部复位；\n"
+                        + "④ 修权限自检把细粒度令牌（github_pat_）误判成「两项权限缺失」：GitHub 对细粒度令牌不回 X-OAuth-Scopes；现单独出说明页，告诉去哪看 Contents / Workflows 权限；\n"
+                        + "⑤ 修「编辑资料」空表单保存把 GitHub 昵称 / 简介清空：改为先拉 /user 回填当前值再改，弹窗换成统一居中白卡；\n"
+                        + "⑥ 「Releases」快捷格在筛选筛空时误报「还没有读到仓库」：改为回原始列表取第一条仓库打开。\n\n"
+                        + "v2.30.466\n\n"
                         + "关注页检查修复：\n"
                         + "① 修空态被挤到屏幕外看不见：activity_follow 里 empty 排在 weight=1 的 ScrollView 后面，ScrollView 一直占着剩余高度，空态实际落在屏幕底部之外，看起来整页空白；现在空态时收起 ScrollView、有内容再放出来；\n"
                         + "② 修「可更新」组里的本机应用行内显示「— / 已最新」且没有「更新」按钮：分组时作者最新版按 autoLatest → 关注记录 → RepoVer 缓存兜底，行内 localRow 却只读 autoLatest；现在统一走 latestMap，分组与行内同一版本号；\n"

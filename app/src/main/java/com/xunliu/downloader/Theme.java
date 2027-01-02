@@ -10,7 +10,7 @@ import android.widget.TextView;
 import android.graphics.Color;
 
 /**
- * 内置主题：6 套配色，整套界面（背景极光、玻璃卡片、按钮渐变、选中胶囊、强调色）一起换。
+ * 内置主题：11 套配色，整套界面（背景极光、玻璃卡片、按钮渐变、选中胶囊、强调色）一起换。
  *
  * 做法上不依赖「换一套 colors.xml」（那样得编译多个包），而是把颜色收口到这一层：
  *  · {@link Ui#gradient} 会把旧的品牌蓝自动映射成当前主题的强调色，
@@ -21,7 +21,8 @@ import android.graphics.Color;
 public final class Theme {
 
     public static final String[] NAMES = {
-            "极光蓝", "霓虹紫", "熔岩橙", "极夜青", "樱雾粉", "松林绿"
+            "极光蓝", "霓虹紫", "熔岩橙", "极夜青", "樱雾粉", "松林绿",
+            "琥珀金", "石墨灰", "绯霞红", "星夜靛", "可可棕"
     };
 
     public static final String[] DESCS = {
@@ -30,7 +31,12 @@ public final class Theme {
             "暖橙撞色，按钮像一块烧红的玻璃",
             "青绿冷光，像仪表盘上的夜视屏",
             "柔粉樱雾，卡片带一点玫瑰反光",
-            "森林绿，长时间看不累"
+            "森林绿，长时间看不累",
+            "暖金光泽，像傍晚的琥珀灯",
+            "低调石墨灰，界面沉稳不抢眼",
+            "绯红晚霞，按钮和选中态更醒目",
+            "深靛星空蓝，冷调里带一点电光",
+            "可可棕暖调，像旧书页配咖啡"
     };
 
     /** {亮色起, 亮色止, 强调色, 辅助色, 背景上, 背景下, 光斑} */
@@ -40,7 +46,12 @@ public final class Theme {
             {0xFFFFC078, 0xFFF2643C, 0xFFE85C33, 0xFFFFB020, 0xFFFFFDFA, 0xFFFFF0E4, 0x40FFC08A},
             {0xFF7BF2DE, 0xFF11A79C, 0xFF0E9E93, 0xFF35C7E0, 0xFFFAFFFE, 0xFFE6FAF7, 0x3A6FE8DC},
             {0xFFFFC2DA, 0xFFEF6A9B, 0xFFE85E93, 0xFFFF9F6E, 0xFFFFFBFD, 0xFFFFEDF4, 0x40FFB4CE},
-            {0xFFBCE97A, 0xFF2F9E5C, 0xFF2A8F53, 0xFF7FB84A, 0xFFFDFFF9, 0xFFEDF8E6, 0x3AA8D97E}
+            {0xFFBCE97A, 0xFF2F9E5C, 0xFF2A8F53, 0xFF7FB84A, 0xFFFDFFF9, 0xFFEDF8E6, 0x3AA8D97E},
+            {0xFFF6C453, 0xFFD98A12, 0xFFB26A00, 0xFFF97316, 0xFFFFFEF7, 0xFFFFF4D8, 0x42F5C45A},
+            {0xFF9BA8B7, 0xFF51606F, 0xFF4A5A6A, 0xFF0EA5E9, 0xFFF9FBFC, 0xFFEDF2F5, 0x3A9BA8B7},
+            {0xFFFB8595, 0xFFE04560, 0xFFD13B58, 0xFFF59E0B, 0xFFFFFAFA, 0xFFFFE9EC, 0x40FB8595},
+            {0xFF8C96FF, 0xFF4B58DC, 0xFF4854D4, 0xFF22C7E0, 0xFFFAFBFF, 0xFFECEEFF, 0x3A8C96FF},
+            {0xFFD9A273, 0xFF9C6438, 0xFF8B562D, 0xFFE0A100, 0xFFFFFCF8, 0xFFF7EADC, 0x3AD9A273}
     };
 
     private Theme() {

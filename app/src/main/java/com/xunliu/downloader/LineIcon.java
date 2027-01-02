@@ -16,6 +16,8 @@ final class LineIcon extends View {
     static final int REFRESH = 2;
     static final int KEY = 3;
     static final int LOGOUT = 4;
+    static final int BOOK_PLUS = 5;
+    static final int LOCK = 6;
 
     private final int kind;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -125,6 +127,48 @@ final class LineIcon extends View {
             path.reset();
             path.moveTo(21f, 12f);
             path.lineTo(9f, 12f);
+            cv.drawPath(path, p);
+        } else if (kind == BOOK_PLUS) {
+            // 书 + 加号（新建仓库稿：stroke 2.2）：
+            // M4 19.5A2.5 2.5 0 0 1 6.5 17H20
+            p.setStrokeWidth(2.2f * s);
+            path.moveTo(4f, 19.5f);
+            path.quadTo(4f, 17f, 6.5f, 17f);
+            path.lineTo(20f, 17f);
+            cv.drawPath(path, p);
+            // M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z
+            path.reset();
+            path.moveTo(6.5f, 2f);
+            path.lineTo(20f, 2f);
+            path.lineTo(20f, 22f);
+            path.lineTo(6.5f, 22f);
+            path.quadTo(4f, 22f, 4f, 19.5f);
+            path.lineTo(4f, 4.5f);
+            path.quadTo(4f, 2f, 6.5f, 2f);
+            path.close();
+            cv.drawPath(path, p);
+            // line 12 6 -> 12 12
+            path.reset();
+            path.moveTo(12f, 6f);
+            path.lineTo(12f, 12f);
+            cv.drawPath(path, p);
+            // line 9 9 -> 15 9
+            path.reset();
+            path.moveTo(9f, 9f);
+            path.lineTo(15f, 9f);
+            cv.drawPath(path, p);
+        } else if (kind == LOCK) {
+            // rect x4 y11 w16 h10 rx2
+            path.reset();
+            path.addRoundRect(4f, 11f, 20f, 21f, 2f, 2f, Path.Direction.CW);
+            cv.drawPath(path, p);
+            // M8 11V7a4 4 0 0 1 8 0v4
+            path.reset();
+            path.moveTo(8f, 11f);
+            path.lineTo(8f, 7f);
+            path.cubicTo(8f, 4.8f, 9.8f, 3f, 12f, 3f);
+            path.cubicTo(14.2f, 3f, 16f, 4.8f, 16f, 7f);
+            path.lineTo(16f, 11f);
             cv.drawPath(path, p);
         }
         cv.restore();

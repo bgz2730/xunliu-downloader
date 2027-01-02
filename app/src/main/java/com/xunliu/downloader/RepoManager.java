@@ -106,27 +106,135 @@ final class RepoManager {
 
     // ---------------------------------------------------------------- 新建仓库
 
+    /**
+     * 新建仓库弹窗（2.30.440 照「新建仓库弹窗设计预览」稿重做，并和切换账号一样改成居中弹窗）：
+     * 居中 322dp 白卡 24dp 圆角（padding 12/16/14），顶部 36×4 #DBE3EF 把手；
+     * 头部 30dp 浅蓝图标框（书+加号描边图标，stroke 2.2）+「新建仓库」16sp 粗体 + 28dp 圆形 ✕，
+     * 副行「名字随意，建好就能直接传文件；描述可留空。」11sp #64748B；
+     * 两个字段：标签行（12sp 粗体 #334155 + 必填/选填 10sp #94A3B8）+ 38dp 圆角 12 输入框
+     * （#F8FAFC 底、#DBE4F0 边、12.5sp，聚焦白底 + #3B82F6 边）；
+     * 私有仓库卡（14dp 圆角 #F8FAFC/#E6EDF7、32dp 锁徽章、42×24 自绘开关 #CBD5E1↔#2563EB）；
+     * 底部 40dp 圆角 13 按钮：取消（#F1F5F9 权重 0.85）/ 创建仓库（#3B82F6→#2563EB 渐变权重 1.45）。
+     * 窗口 locked=true 自己居中、压暗 0.42，不入实时模糊；动作回调逻辑原样保留。
+     */
     static void createRepo(final Activity a) {
         final boolean dark = Ui.isDark(a);
-        final android.app.Dialog d = new SheetDialog(a);
+        final SheetDialog d = new SheetDialog(a);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.locked = true;
+        d.setCanceledOnTouchOutside(true);
 
-        // 2.30.243：外壳统一走 SheetKit（16dp 方体卡 / 左右 12dp / 底 14dp 悬浮留白），
-        // 不再自己写 outer + 贴底满宽 + Ui.sheetBg 26dp 大圆弧。
-        final LinearLayout sheet = SheetKit.box(a, d, "新建仓库", "名字随意，建好就能直接传文件；描述可留空。");
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(Ui.dp(a, 24));
+        bg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        Ui.elev(card, 10);
 
-        // 仓库名
-        sheet.addView(fieldLabel(a, "仓库名称", dark));
-        final EditText name = formInput(a, "仓库名，例如 XunLiu-Test", dark, false);
-        sheet.addView(name);
-        // 简介
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-        tlp.topMargin = Ui.dp(a, 12);
-        sheet.addView(fieldLabel(a, "一句话说明", dark), tlp);
-        final EditText desc = formInput(a, "一句话说明这个仓库装什么", dark, false);
-        sheet.addView(desc);
+        // ---- 顶部拖条 36×4 #DBE3EF ----
+        View handle = new View(a);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        hb.setCornerRadius(Ui.dp(a, 99));
+        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        handle.setBackground(hb);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = Ui.dp(a, 10);
+        card.addView(handle, hlp);
 
-        // 私有仓库行 + 自绘 toggle
+        // ---- 头部：图标框 + 标题/副行 + ✕ ----
+        LinearLayout header = new LinearLayout(a);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(-1, -2);
+        hdLp.bottomMargin = Ui.dp(a, 10);
+        card.addView(header, hdLp);
+
+        LinearLayout hLeft = new LinearLayout(a);
+        hLeft.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        header.addView(hLeft, hlLp);
+
+        LinearLayout titleRow = new LinearLayout(a);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        hLeft.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
+
+        android.widget.FrameLayout tIcon = new android.widget.FrameLayout(a);
+        android.graphics.drawable.GradientDrawable tbg = new android.graphics.drawable.GradientDrawable();
+        tbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        tbg.setCornerRadius(Ui.dp(a, 10));
+        tbg.setColor(dark ? 0xFF1E3252 : 0xFFEAF2FF);
+        tIcon.setBackground(tbg);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30));
+        ilp.rightMargin = Ui.dp(a, 8);
+        titleRow.addView(tIcon, ilp);
+
+        LineIcon bookIcon = new LineIcon(a, LineIcon.BOOK_PLUS, dark ? 0xFF93C5FD : 0xFF2563EB);
+        android.widget.FrameLayout.LayoutParams blp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 16), Ui.dp(a, 16));
+        blp.gravity = Gravity.CENTER;
+        tIcon.addView(bookIcon, blp);
+
+        TextView title = new TextView(a);
+        title.setText("新建仓库");
+        title.setTextSize(16f);
+        title.setIncludeFontPadding(false);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        titleRow.addView(title);
+
+        TextView sub = new TextView(a);
+        sub.setText("名字随意，建好就能直接传文件；描述可留空。");
+        sub.setTextSize(11f);
+        sub.setIncludeFontPadding(false);
+        sub.setLineSpacing(Ui.dp(a, 2), 1.15f);
+        sub.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = Ui.dp(a, 4);
+        hLeft.addView(sub, slp);
+
+        TextView x = new TextView(a);
+        x.setText("✕");
+        x.setTextSize(12f);
+        x.setGravity(Gravity.CENTER);
+        x.setIncludeFontPadding(false);
+        x.getPaint().setFakeBoldText(true);
+        x.setTextColor(dark ? 0xFFA8B3C4 : 0xFF64748B);
+        android.graphics.drawable.GradientDrawable xb = new android.graphics.drawable.GradientDrawable();
+        xb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        xb.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        x.setBackground(xb);
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28));
+        xlp.leftMargin = Ui.dp(a, 10);
+        header.addView(x, xlp);
+
+        // ---- 字段一：仓库名称（必填） ----
+        card.addView(labelRow(a, "仓库名称", "必填", dark));
+        final EditText name = newInput(a, "仓库名，例如 XunLiu-Test", dark);
+        card.addView(name, new LinearLayout.LayoutParams(-1, Ui.dp(a, 38)));
+
+        // ---- 字段二：一句话说明（选填） ----
+        LinearLayout.LayoutParams f2 = new LinearLayout.LayoutParams(-1, -2);
+        f2.topMargin = Ui.dp(a, 9);
+        card.addView(labelRow(a, "一句话说明", "选填", dark), f2);
+        final EditText desc = newInput(a, "一句话说明这个仓库装什么", dark);
+        card.addView(desc, new LinearLayout.LayoutParams(-1, Ui.dp(a, 38)));
+
+        // ---- 私有仓库卡 + 42×24 自绘开关 ----
         final boolean[] privOn = {false};
         LinearLayout priv = new LinearLayout(a);
         priv.setOrientation(LinearLayout.HORIZONTAL);
@@ -135,39 +243,58 @@ final class RepoManager {
                 new android.graphics.drawable.GradientDrawable();
         pbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         pbg.setCornerRadius(Ui.dp(a, 14));
-        pbg.setColor(dark ? 0xFF23272F : 0xFFFAF9FF);
-        pbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF322C46 : 0xFFECE7FC);
+        pbg.setColor(dark ? 0xFF20252E : 0xFFF8FAFC);
+        pbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x1FFFFFFF : 0xFFE6EDF7);
         priv.setBackground(pbg);
-        priv.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        priv.setPadding(Ui.dp(a, 11), Ui.dp(a, 9), Ui.dp(a, 11), Ui.dp(a, 9));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
-        plp.topMargin = Ui.dp(a, 12);
-        sheet.addView(priv, plp);
+        plp.topMargin = Ui.dp(a, 10);
+        plp.bottomMargin = Ui.dp(a, 12);
+        card.addView(priv, plp);
+
+        android.widget.FrameLayout lockBox = new android.widget.FrameLayout(a);
+        android.graphics.drawable.GradientDrawable lb = new android.graphics.drawable.GradientDrawable();
+        lb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        lb.setCornerRadius(Ui.dp(a, 10));
+        lb.setColor(dark ? 0xFF1E3252 : 0xFFEAF2FF);
+        lockBox.setBackground(lb);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32));
+        llp.rightMargin = Ui.dp(a, 9);
+        priv.addView(lockBox, llp);
+
+        LineIcon lockIcon = new LineIcon(a, LineIcon.LOCK, dark ? 0xFF93C5FD : 0xFF2563EB);
+        android.widget.FrameLayout.LayoutParams lklp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 16), Ui.dp(a, 16));
+        lklp.gravity = Gravity.CENTER;
+        lockBox.addView(lockIcon, lklp);
 
         LinearLayout pt = new LinearLayout(a);
         pt.setOrientation(LinearLayout.VERTICAL);
-        pt.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        priv.addView(pt);
+        priv.addView(pt, new LinearLayout.LayoutParams(0, -2, 1f));
 
         TextView pn = new TextView(a);
         pn.setText("私有仓库");
-        pn.setTextSize(13.5f);
+        pn.setTextSize(13f);
+        pn.setIncludeFontPadding(false);
         pn.getPaint().setFakeBoldText(true);
         pn.setSingleLine(true);
-        pn.setTextColor(dark ? 0xFFEDEAF6 : 0xFF1B1630);
+        pn.setTextColor(dark ? 0xFFF1F5F9 : 0xFF1E293B);
         pt.addView(pn);
 
         TextView pd = new TextView(a);
         pd.setText("只有你自己能看到，不公开源码与 Release");
-        pd.setTextSize(11.5f);
-        pd.setTextColor(dark ? 0xFF9A93AC : 0xFF7E7694);
+        pd.setTextSize(10.5f);
+        pd.setIncludeFontPadding(false);
         pd.setSingleLine(true);
         pd.setPadding(0, Ui.dp(a, 2), 0, 0);
+        pd.setTextColor(dark ? 0xFF8C99AA : 0xFF64748B);
         pt.addView(pd);
 
         final android.graphics.drawable.GradientDrawable track =
                 new android.graphics.drawable.GradientDrawable();
-        track.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        track.setColor(dark ? 0xFF4B4368 : 0xFFDCD5F0);
+        track.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        track.setCornerRadius(Ui.dp(a, 999));
+        track.setColor(dark ? 0xFF3A4250 : 0xFFCBD5E1);
         final android.widget.FrameLayout tg = new android.widget.FrameLayout(a);
         tg.setBackground(track);
         final View knob = new View(a);
@@ -175,45 +302,65 @@ final class RepoManager {
         kd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         kd.setColor(0xFFFFFFFF);
         knob.setBackground(kd);
-        final android.widget.FrameLayout.LayoutParams klp =
-                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 19), Ui.dp(a, 19));
-        klp.gravity = Gravity.CENTER_VERTICAL;
+        knob.setElevation(Ui.dp(a, 1));
+        android.widget.FrameLayout.LayoutParams klp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 18), Ui.dp(a, 18));
+        klp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         klp.leftMargin = Ui.dp(a, 3);
         tg.addView(knob, klp);
         tg.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 privOn[0] = !privOn[0];
-                android.widget.FrameLayout.LayoutParams k =
-                        (android.widget.FrameLayout.LayoutParams) knob.getLayoutParams();
-                k.leftMargin = Ui.dp(a, privOn[0] ? 22 : 3);
-                knob.setLayoutParams(k);
-                track.setColor(privOn[0]
-                        ? Theme.accent(a) : (dark ? 0xFF4B4368 : 0xFFDCD5F0));
+                track.setColor(privOn[0] ? 0xFF2563EB : (dark ? 0xFF3A4250 : 0xFFCBD5E1));
+                knob.animate().translationX(Ui.dp(a, privOn[0] ? 18 : 0)).setDuration(180).start();
             }
         });
-        priv.addView(tg, new LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 25)));
+        priv.addView(tg, new LinearLayout.LayoutParams(Ui.dp(a, 42), Ui.dp(a, 24)));
 
-        // 双钮
+        // ---- 底部：取消（0.85）+ 创建仓库（1.45，蓝渐变） ----
         LinearLayout acts = new LinearLayout(a);
         acts.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.topMargin = Ui.dp(a, 16);
-        sheet.addView(acts, alp);
 
-        TextView cancel = SheetKit.pill(a, "取消", false, new View.OnClickListener() {
+        TextView cancel = new TextView(a);
+        cancel.setText("取消");
+        cancel.setTextSize(13.5f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setIncludeFontPadding(false);
+        cancel.getPaint().setFakeBoldText(true);
+        cancel.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cbg.setCornerRadius(Ui.dp(a, 13));
+        cbg.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        cancel.setBackground(cbg);
+        Anim.press(cancel, 0.98f);
+        cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        acts.addView(cancel, new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1f));
+        acts.addView(cancel, new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 0.85f));
 
-        View gap = new View(a);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 10), 1));
-        acts.addView(gap);
-
-        TextView ok = SheetKit.pill(a, "创建仓库", true, new View.OnClickListener() {
+        final TextView ok = new TextView(a);
+        ok.setText("创建仓库");
+        ok.setTextSize(13.5f);
+        ok.setGravity(Gravity.CENTER);
+        ok.setIncludeFontPadding(false);
+        ok.getPaint().setFakeBoldText(true);
+        ok.setTextColor(0xFFFFFFFF);
+        android.graphics.drawable.GradientDrawable obg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFF3B82F6, 0xFF2563EB});
+        obg.setCornerRadius(Ui.dp(a, 13));
+        ok.setBackground(obg);
+        Ui.elev(ok, 4);
+        Anim.press(ok, 0.98f);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1.45f);
+        olp.leftMargin = Ui.dp(a, 9);
+        ok.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String n = name.getText().toString().trim();
@@ -236,15 +383,102 @@ final class RepoManager {
                 });
             }
         });
-        acts.addView(ok, new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1.5f));
+        acts.addView(ok, olp);
+        card.addView(acts, new LinearLayout.LayoutParams(-1, -2));
 
-        SheetKit.show(a, d, sheet);
+        // 入场轻弹：0.94 → 1，160ms
+        card.setAlpha(0f);
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
+
+        d.setContentView(card);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(a, 322),
+                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+        }
+        Ui.showSafe(d);
+        // 键盘弹出时居中弹窗自动上移，别让输入框被挡
+        if (w != null) {
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
         d.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override
             public void onShow(android.content.DialogInterface dg) {
                 name.requestFocus();
             }
         });
+    }
+
+    /** 字段标签行：左 12sp 粗体 #334155，右「必填 / 选填」10sp #94A3B8。 */
+    private static LinearLayout labelRow(Activity a, String label, String opt, boolean dark) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(a, 4);
+        row.setLayoutParams(lp);
+
+        TextView l = new TextView(a);
+        l.setText(label);
+        l.setTextSize(12f);
+        l.setIncludeFontPadding(false);
+        l.getPaint().setFakeBoldText(true);
+        l.setTextColor(dark ? 0xFFC7D2DE : 0xFF334155);
+        row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView o = new TextView(a);
+        o.setText(opt);
+        o.setTextSize(10f);
+        o.setIncludeFontPadding(false);
+        o.setTextColor(dark ? 0xFF7C8899 : 0xFF94A3B8);
+        row.addView(o, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    /** 38dp 圆角 12 输入框：#DBE4F0 边 / #F8FAFC 底 / 12.5sp；聚焦变白底 + #3B82F6 边。 */
+    private static EditText newInput(Activity a, String hint, final boolean dark) {
+        final EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setHintTextColor(dark ? 0xFF6E7A8A : 0xFF94A3B8);
+        e.setTextSize(12.5f);
+        e.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        e.setSingleLine(true);
+        e.setIncludeFontPadding(false);
+        e.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+        paintNewInput(e, dark, false);
+        e.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean has) {
+                paintNewInput(e, dark, has);
+            }
+        });
+        return e;
+    }
+
+    private static void paintNewInput(EditText e, boolean dark, boolean focused) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(e.getContext(), 12));
+        g.setColor(focused
+                ? (dark ? 0xFF1B2027 : 0xFFFFFFFF)
+                : (dark ? 0xFF20252E : 0xFFF8FAFC));
+        g.setStroke(Math.max(1, Ui.dp(e.getContext(), focused ? 2 : 1)),
+                focused ? 0xFF3B82F6 : (dark ? 0xFF2E3846 : 0xFFDBE4F0));
+        e.setBackground(g);
     }
 
     /** 表单小标签：12sp 700 深灰紫。 */

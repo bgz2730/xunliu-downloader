@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.437（本版）\n\n"
+                "v2.30.438（本版）\n\n"
+                        + "修「消息页右上角 ⋯ 还是旧编号菜单」 — 2.30.437 只改了 MsgActivity 用的 MsgAdminSheet，"
+                        + "但首页消息面板 HomePanel 的 ⋯ 直调 MenuSheet.show（标题「消息」、编号 1/2 两项），截图里就是这张。\n"
+                        + "现在 HomePanel 也走同一个 MsgAdminSheet 新弹窗（居中 304 白卡/标题栏/双行动作卡/关闭），"
+                        + "两个入口行为一致：全部标已读 → Msgs.markAllRead + 刷新红点 + toast；清空 → 仍走二次确认。\n\n"
+                        +                 "v2.30.437\n\n"
                         + "消息页右上角「⋯」弹窗照「消息操作弹窗预览」稿重做 —\n"
                         + "① 居中 304dp 白卡 24dp 圆角、padding 12/16/16，顶部 34×4 #DBE4F0 把手；\n"
                         + "② 标题栏：30dp 浅蓝图标框（描边对话气泡）+「消息 / 快捷管理操作」+ 28dp 圆形 ✕；\n"

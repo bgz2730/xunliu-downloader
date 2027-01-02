@@ -224,29 +224,41 @@ public final class HomePanel {
         msgMore.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                MenuSheet.show(act, "消息", new String[]{"全部标为已读", "清空消息列表"}, new MenuSheet.Pick() {
-                    @Override
-                    public void onPick(int index) {
-                        if (index == 0) {
-                            for (Msgs.M one : Msgs.of(act, "")) Msgs.markRead(act, one.id);
-                            msgSig = "";
-                            buildMsg();
-                            if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
-                        } else {
-                            MenuSheet.confirm(act, "清空消息列表？",
-                                    "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
-                                    "清空", new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            Msgs.clear(act);
-                                            msgSig = "";
-                                            buildMsg();
-                                            if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
-                                        }
-                                    }, "取消", null);
-                        }
-                    }
-                });
+                // 2.30.438：这里原来直调 MenuSheet（编号 1/2 的旧菜单），和消息页 MsgActivity 的
+                // 「⋯ → 消息管理」弹窗不是一套 —— 截图里就是这张旧菜单。改成同一个 MsgAdminSheet，
+                // 两处入口长一样。
+                java.util.List<Msgs.M> all = Msgs.of(act, "");
+                int unread = 0;
+                if (all != null) {
+                    for (Msgs.M mm : all) if (!mm.read) unread++;
+                }
+                MsgAdminSheet.show(act, unread, all == null ? 0 : all.size(),
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                Msgs.markAllRead(act);
+                                msgSig = "";
+                                buildMsg();
+                                if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                                Tip.show(act, "已全部标为已读");
+                            }
+                        },
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                MenuSheet.confirm(act, "清空消息列表？",
+                                        "会删掉全部消息和未读红点，关注列表和已装记录不受影响。",
+                                        "清空", new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                Msgs.clear(act);
+                                                msgSig = "";
+                                                buildMsg();
+                                                if (act instanceof MainActivity) ((MainActivity) act).refreshMsgDot();
+                                            }
+                                        }, "取消", null);
+                            }
+                        });
             }
         });
         head.addView(msgMore, msgMoreLp);

@@ -489,7 +489,7 @@ public final class Prefs {
         // （分片互相挤，握手/重试开销翻倍，日志里单分片速度忽高忽低到 63B/s~7MB/s）。
         // 8 路是「带宽能吃满、请求开销不炸」的折中；引擎还会按文件大小再动态封顶，
         // 用户手动设的值一律尊重（老装机用户存的 16 不会被改）。
-        return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 12)));
+        return Math.max(1, Math.min(32, sp(c).getInt("dl_threads", 8)));
     }
 
     public static void setThreads(Context c, int n) {

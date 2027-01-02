@@ -3208,11 +3208,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         final TextView apply = sheetBtn(foot, "应用 " + cur + " 线程", true, new Runnable() {
             @Override
             public void run() {
-                if (picked[0] != cur) {
+                boolean changed = picked[0] != cur;
+                if (changed) {
                     Prefs.setThreads(MainActivity.this, picked[0]);
                     toast("已设为 " + picked[0] + " 线程（下个任务生效）");
                 }
                 d.dismiss();
+                // 2.30.468：原来只写 Prefs，设置页「下载线程」那行还挂着旧数字，退出重进才变
+                if (changed) rebuildSettingsIfOpen();
             }
         });
 
@@ -4307,6 +4310,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         dk.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                // 2.30.468：手动切深浅色要把「跟随系统」解绑，否则颜色模式那行还写着跟随系统、
+                // 下次系统切换又把手动选择盖掉
+                Prefs.setFollowDark(MainActivity.this, false);
                 Prefs.setDark(MainActivity.this, !Prefs.dark(MainActivity.this));
                 d.dismiss();
                 Ui.bars(MainActivity.this, Prefs.dark(MainActivity.this));
@@ -7360,7 +7366,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         // 2.30.137：入口行右边那只名字原来不会变，选完得退出设置页重进才更新
         if (petEntryRow != null && petEntryRow.value != null) {
-            petEntryRow.value.setText(petName(Prefs.petStyle(this)));
+            // 2.30.468：补回尾部箭头，跟 buildPetEntry 里的「小猫 ›」保持一致
+            petEntryRow.value.setText(petName(Prefs.petStyle(this)) + " ›");
         }
         syncStoreLayers();
     }
@@ -7756,6 +7763,22 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
     private void closeSettingsIfOpen() {
         if (settingsOpen()) closeSettings();
+    }
+
+    /**
+     * 2.30.468：子页（内存详情 / 高级模式 / 存储 / 下载线程）改完设置项后，主设置页就地重建，
+     * 行内读数不再停在旧值（缓存大小、池子号数、下载线程、高级模式开关…）。
+     */
+    private void rebuildSettingsIfOpen() {
+        if (!settingsOpen() || settingsPage == null) return;
+        View bv = settingsPage.findViewById(R.id.settingsBody);
+        if (!(bv instanceof LinearLayout)) return;
+        buildSettings((LinearLayout) bv, new Runnable() {
+            @Override
+            public void run() {
+                closeSettingsIfOpen();
+            }
+        });
     }
 
     private void closeSettings() {
@@ -8164,9 +8187,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         // 2.30.418：自建国内镜像（OSS / 七牛 / COS / 自建反代）。公共中转单线 500KB/s 上下，
         // 想跑到 20-30MB/s 只有「把包搬到国内 CDN」这一条路 —— 这里给个口子自己填。
-        settingsLink(g2, "国内镜像前缀（自建 OSS / 七牛）",
+        final SetRow[] mirrorRef = new SetRow[1];
+        final SetRow mirrorRow = settingsLink(g2, "国内镜像前缀（自建 OSS / 七牛）",
                 "一行一个，支持「前缀+原地址」或 {url} 占位；填了就排在公共中转前面。空着=只用公共中转",
-                Prefs.dlMirror(this).isEmpty() ? "未填" : shortUrl(Prefs.dlMirror(this).split("[\\n,;\\s]+")[0]),
+                mirrorLabel(Prefs.dlMirror(this)),
                 new Runnable() {
                     @Override
                     public void run() {
@@ -8176,6 +8200,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                     public void onText(String v) {
                                         String s2 = v == null ? "" : v.trim();
                                         Prefs.setDlMirror(MainActivity.this, s2);
+                                        // 2.30.468：保存/清空后行内读数就地更新，不再停在「未填」
+                                        SetRow mr = mirrorRef[0];
+                                        if (mr != null && mr.value != null) {
+                                            mr.value.setText(mirrorLabel(s2) + " ›");
+                                        }
                                         Toast.makeText(MainActivity.this,
                                                 s2.isEmpty() ? "已清空，只用公共中转" : "已保存，下一次下载生效",
                                                 Toast.LENGTH_SHORT).show();
@@ -8183,6 +8212,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                 });
                     }
                 });
+        mirrorRef[0] = mirrorRow;
 
         // 同时下载任务数：默认 1（串行最稳），最多 2 条
         final SetRow parRow = settingsLink(g2, "最多同时下载任务数",
@@ -8191,14 +8221,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         parRow.root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                // 2.30.468：当前值要跟选项原文对上，否则单选弹窗认不出当前项（「1 条」≠「1 条（推荐）」）
+                String curPar = Prefs.dlMax(MainActivity.this) >= 2 ? "2 条" : "1 条（推荐）";
                 pick("最多同时下载任务数", new String[]{"1 条（推荐）", "2 条"},
-                        Prefs.dlMax(MainActivity.this) + " 条", new Pick() {
+                        curPar, new Pick() {
                             @Override
                             public void on(String value) {
                                 int n = "2 条".equals(value) ? 2 : 1;
                                 Prefs.setDlMax(MainActivity.this, n);
                                 if (engine != null) engine.setMaxRunning(n);
-                                parRow.value.setText(n + " 条");
+                                // 2.30.468：补回尾部箭头，别把胶囊的 › 弄丢
+                                if (parRow.value != null) parRow.value.setText(n + " 条 ›");
                                 toast("最多同时下载 " + n + " 条（下一个任务生效）");
                             }
                         });
@@ -8312,8 +8345,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
         });
         Anim.press(autoRow.root, 0.99f);
-        // 2.30.347：这里原来写死 "Download"，实际落盘根目录是 Download/迅流输出，显示对不上
-        settingsLink(g4, "保存目录", null, OutDir.root(this).getName(), new Runnable() {
+        // 2.30.468：下载任务实际落在 engine.downloadDir()（files/Download）；OutDir.root 只是它下面
+        // 的「迅流输出」子目录（编译产物/日志/报错）。这里显示真实保存目录名，点进去第一张卡就是它
+        settingsLink(g4, "保存目录", null, engine != null ? engine.downloadDir().getName()
+                        : OutDir.root(this).getName(), new Runnable() {
             @Override
             public void run() {
                 close.run();
@@ -8361,7 +8396,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                             }
                         }
                     });
-            settingsLink(g5, "安全模式",
+            final SetRow[] safeRef = new SetRow[1];
+            final SetRow safeRow = settingsLink(g5, "安全模式",
                     "连续两次崩溃后会自动打开：关掉动效、宠物、公告自动弹，先让界面能进去",
                     Prefs.safeMode(this) ? "已开" : "已关",
                     new Runnable() {
@@ -8369,9 +8405,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         public void run() {
                             boolean on = !Prefs.safeMode(MainActivity.this);
                             Prefs.setSafeMode(MainActivity.this, on);
+                            // 2.30.468：行内「已开/已关」就地翻面，不再点了没反应
+                            SetRow sr = safeRef[0];
+                            if (sr != null && sr.value != null) sr.value.setText((on ? "已开" : "已关") + " ›");
                             toast(on ? "安全模式已开：重启后生效" : "安全模式已关");
                         }
                     });
+            safeRef[0] = safeRow;
             settingsLink(g5, "系统日志", null, null, new Runnable() {
                 @Override
                 public void run() {
@@ -8380,7 +8420,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
             });
             // 高级模式 / 排障：整块收进子页，主页面只留一个入口
-            settingsLink(g5, "高级模式 · 排障入口", null,
+            final SetRow advRow = settingsLink(g5, "高级模式 · 排障入口", null,
                     advancedOn() ? "已开启" : "关闭", new Runnable() {
                         @Override
                         public void run() {
@@ -8422,7 +8462,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
             });
 
-            settingsLink(gNe, "账号池地址（多号轮换）",
+            final SetRow[] poolNowRef = new SetRow[1];
+            final SetRow[] poolUrlRef = new SetRow[1];
+            final SetRow poolUrlRow = settingsLink(gNe, "账号池地址（多号轮换）",
                     "填一个能直读 Cookie 文本的 URL，一行一个号（也可带 # 注释）；"
                             + "号越多，全国用户分摊越均匀，单号越不容易被限",
                     Prefs.neePoolUrl(this).isEmpty() ? "未填" : shortUrl(Prefs.neePoolUrl(this)),
@@ -8435,32 +8477,63 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                                         public void onText(String v) {
                                             String s2 = v == null ? "" : v.trim();
                                             Prefs.setNeePoolUrl(MainActivity.this, s2);
+                                            // 2.30.468：行内地址就地回写
+                                            SetRow ur = poolUrlRef[0];
+                                            if (ur != null && ur.value != null) {
+                                                ur.value.setText((s2.isEmpty() ? "未填" : shortUrl(s2)) + " ›");
+                                            }
                                             if (s2.isEmpty()) {
                                                 Prefs.setNeePoolCookie(MainActivity.this, "");
+                                                // 2.30.468：内存里的旧池也要清，否则界面说只剩内置号、实际还在用旧账号
+                                                Netease.clearPool();
+                                                SetRow pr = poolNowRef[0];
+                                                if (pr != null && pr.value != null) pr.value.setText(nePoolCountText() + " ›");
+                                                if (neRow.value != null) neRow.value.setText(neSourceText() + " ›");
                                                 toast("池子地址已清空，只剩内置号");
                                                 return;
                                             }
                                             toast("已保存，正在拉…");
-                                            Netease.refreshPool(MainActivity.this);
+                                            final SetRow nowRow = poolNowRef[0];
+                                            final SetRow curRow = neRow;
+                                            Netease.refreshPool(MainActivity.this, new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    if (nowRow != null && nowRow.value != null) nowRow.value.setText(nePoolCountText() + " ›");
+                                                    if (curRow != null && curRow.value != null) curRow.value.setText(neSourceText() + " ›");
+                                                }
+                                            });
                                         }
                                     });
                         }
                     });
 
-            settingsLink(gNe, "立即刷新池子",
+            poolUrlRef[0] = poolUrlRow;
+            final SetRow poolNowRow = settingsLink(gNe, "立即刷新池子",
                     "换号后立刻拉新的，不用等下次启动",
-                    Netease.poolCount() > 0 ? ("池子里 " + Netease.poolCount() + " 个号") : "只剩内置号",
-                    new Runnable() {
+                    nePoolCountText(),
+                    null);
+            poolNowRef[0] = poolNowRow;
+            poolNowRow.root.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (Prefs.neePoolUrl(MainActivity.this).isEmpty()) {
+                        toast("还没填池子地址");
+                        return;
+                    }
+                    toast("正在拉…");
+                    final SetRow nowRow = poolNowRow;
+                    final SetRow curRow = neRow;
+                    Netease.refreshPool(MainActivity.this, new Runnable() {
                         @Override
                         public void run() {
-                            if (Prefs.neePoolUrl(MainActivity.this).isEmpty()) {
-                                toast("还没填池子地址");
-                                return;
-                            }
-                            toast("正在拉…");
-                            Netease.refreshPool(MainActivity.this);
+                            if (nowRow != null && nowRow.value != null) nowRow.value.setText(nePoolCountText() + " ›");
+                            if (curRow != null && curRow.value != null) curRow.value.setText(neSourceText() + " ›");
+                            toast("账号池已刷新：" + nePoolCountText());
                         }
                     });
+                }
+            });
+            Anim.press(poolNowRow.root, 0.99f);
         }
 
         // ---------------------------------------------------------- 6 关于与更新
@@ -8554,6 +8627,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         Prefs.setPetAlpha(this, false);
         Prefs.setPetSizeDp(this, 44);
         Prefs.setDlMax(this, 1);
+        Prefs.setDlSingle(this, false);
         Prefs.setThreads(this, 8);
         if (engine != null) {
             engine.setGhProxy(true);
@@ -8680,14 +8754,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         });
         // 2.30.347：按钮上的数跟着清理结果走。原来清完只重建了上半页，
         // 页脚还挂着清理前的「清理缓存 12.3 MB」，看着像没清掉。
+        // 2.30.468：按钮数换成 totalUsed（含圆角缩略图缓存），跟设置页「图标 / 头像缓存」和
+        // MemDiag.clearImage() 的统计口径一致；原来用 cacheUsed 少算一块。
         final TextView[] clearBtn = new TextView[1];
-        clearBtn[0] = sheetBtn(foot, "清理缓存 " + Fmt.size(ImageLoader.cacheUsed()), true, new Runnable() {
+        clearBtn[0] = sheetBtn(foot, "清理缓存 " + Fmt.size(ImageLoader.totalUsed()), true, new Runnable() {
             @Override
             public void run() {
                 final long freed = MemDiag.clearImage();
                 toast(freed > 0 ? "已清图片缓存，释放 " + Fmt.size(freed) : "图片缓存本来就是空的");
-                if (clearBtn[0] != null) clearBtn[0].setText("清理缓存 " + Fmt.size(ImageLoader.cacheUsed()));
+                if (clearBtn[0] != null) clearBtn[0].setText("清理缓存 " + Fmt.size(ImageLoader.totalUsed()));
                 rebuildMem(holder, page);
+            }
+        });
+        // 2.30.468：这页清完图片/日志/断点后，主设置页后面的「图标 / 头像缓存」「内存与存储详情」
+        // 和四格小账还是旧数；关页时主设置就地重建
+        page.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                rebuildSettingsIfOpen();
             }
         });
         Ui.showSafe(page);
@@ -9021,6 +9105,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         holder.setOrientation(LinearLayout.VERTICAL);
         card.addView(holder);
         buildAdvancedRows(holder, page);
+        // 2.30.468：子页里切了「开启高级模式」/单线程，关掉子页后主设置那两行还显示旧状态；
+        // dismiss 时主设置页就地重建，读数立即对齐
+        page.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                rebuildSettingsIfOpen();
+            }
+        });
         page.show();
     }
 
@@ -9281,9 +9373,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-1, -2);
         lp2.topMargin = dp(14);
         body.addView(lab, lp2);
-        final TextView[] cacheVal = new TextView[1];
         actionCard(body, "🖼", "purple", "图标 / 头像缓存",
-                "当前 " + Fmt.size(ImageLoader.cacheUsed()) + " · 只清内存里的图，不动下载和关注",
+                "当前 " + Fmt.size(ImageLoader.totalUsed()) + " · 只清内存里的图，不动下载和关注",
                 false, new Runnable() {
                     @Override
                     public void run() {
@@ -9306,6 +9397,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 ImageLoader.clearCache();
                 toast("图片缓存已清理");
                 d.dismiss();
+            }
+        });
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                rebuildSettingsIfOpen();
             }
         });
         Ui.showSafe(d);
@@ -9511,6 +9608,21 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         String s = u.trim().replace("https://", "").replace("http://", "");
         if (s.endsWith("/")) s = s.substring(0, s.length() - 1);
         return s.length() > 26 ? s.substring(0, 26) + "…" : s;
+    }
+
+    /** 2.30.468：国内镜像前缀行显示的短串；多行/分隔符开头也不越界。 */
+    private String mirrorLabel(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "未填";
+        String r = raw.trim();
+        String[] ps = r.split("[\\n,;\\s]+");
+        String first = ps.length > 0 ? ps[0] : r;
+        return shortUrl(first == null || first.isEmpty() ? r : first);
+    }
+
+    /** 2.30.468：设置页两个池子读数共用一个口径，刷新后就地回写。 */
+    private String nePoolCountText() {
+        int n = Netease.poolCount();
+        return n > 0 ? ("池子里 " + n + " 个号") : "只剩内置号";
     }
 
     /** Key 只露尾巴四位。 */

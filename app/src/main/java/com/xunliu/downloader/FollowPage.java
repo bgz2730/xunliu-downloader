@@ -1165,9 +1165,32 @@ public final class FollowPage {
             }
         }
 
+        // 2.30.468：设置里「隐藏已装关注的」开关以前只写 Prefs、这页压根没读，拨了等于没拨。
+        // 现在真正生效：已关注的仓库在本机装的是同版本（已是最新）就不再占列表；
+        // 本机已装但不属于关注列表的 GitHub 应用照旧保留（那是「本机应用」，不是「已装关注」）。
+        boolean hideInstalled = Prefs.followHideInstalled(act);
+        if (hideInstalled) {
+            java.util.HashSet<String> followedKeys = new java.util.HashSet<>();
+            for (Follows.Item it : items) {
+                if (it != null && !TextUtils.isEmpty(it.full)) {
+                    followedKeys.add(it.full.toLowerCase(java.util.Locale.US));
+                }
+            }
+            java.util.Iterator<LocalApp> gi = groupOk.iterator();
+            while (gi.hasNext()) {
+                LocalApp la = gi.next();
+                if (la != null && !TextUtils.isEmpty(la.full)
+                        && followedKeys.contains(la.full.toLowerCase(java.util.Locale.US))) {
+                    gi.remove();
+                }
+            }
+            missOk.clear();
+        }
+
         int updTotal = groupUp.size() + missUpd.size();
         int okTotal = groupOk.size() + missOk.size();
-        int insTotal = locals.size() + missUpd.size() + missOk.size();
+        // 已装计数按可见分桶求和：隐藏掉已装关注后，「已装」数字跟列表对得上
+        int insTotal = groupUp.size() + groupOk.size() + groupWait.size() + missUpd.size() + missOk.size();
         int dlTotal = missNone.size();
         cntUpd = updTotal;
         cntOk = okTotal;
@@ -1190,6 +1213,8 @@ public final class FollowPage {
                     .append(':').append(sure ? "1" : "0").append(r.ver).append(';');
         }
         sg.append('#').append(pend.size()).append('/').append(unk.size()).append('#');
+        // 2.30.468：把隐藏开关也算进签名，拨开关后 rebuild 才会重画（不然签名没变直接 return）
+        sg.append("H=").append(hideInstalled ? '1' : '0').append('#');
         for (LocalApp la : locals) {
             sg.append(la.full).append('=').append(latestMap.get(la.full)).append(';');
         }

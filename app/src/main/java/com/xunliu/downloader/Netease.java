@@ -176,22 +176,46 @@ public final class Netease {
      * 只要改池子里的文件，不用重新发 APK；坏处是这台机器每次启动多一次请求。
      */
     public static void refreshPool(final Context c) {
+        refreshPool(c, null);
+    }
+
+    /**
+     * 2.30.468：刷新池子支持完成回调（主线程）——设置页「立即刷新池子」刷新完要就地回写
+     * 「池子里 N 个号 / 只剩内置号」，不再等到退出重进设置才变。
+     */
+    public static void refreshPool(final Context c, final Runnable done) {
         final String url = Prefs.neePoolUrl(c);
-        if (url == null || url.trim().isEmpty()) return;
+        if (url == null || url.trim().isEmpty()) {
+            postPoolDone(done);
+            return;
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
                     String body = get(url.trim());
-                    if (body == null) return;
-                    java.util.List<String> list = splitPool(body);
-                    if (list.isEmpty()) return;
-                    POOLS = list;
-                    Prefs.setNeePoolCookie(c, joinPool(list));
+                    if (body != null) {
+                        java.util.List<String> list = splitPool(body);
+                        if (!list.isEmpty()) {
+                            POOLS = list;
+                            Prefs.setNeePoolCookie(c, joinPool(list));
+                        }
+                    }
                 } catch (Throwable ignored) {
                 }
+                postPoolDone(done);
             }
         }, "ne-pool").start();
+    }
+
+    private static void postPoolDone(final Runnable done) {
+        if (done == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(done);
+    }
+
+    /** 2.30.468：清空账号池地址时同步清掉内存里的号，不然「只剩内置号」只是嘴上说，还在用旧池。 */
+    public static void clearPool() {
+        POOLS = new java.util.ArrayList<>();
     }
 
     public static String nick() {

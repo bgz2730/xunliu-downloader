@@ -392,7 +392,8 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
             h.action.setBackground(searchBtn(ctx, 3));
             h.action.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
         } else if (noRes) {
-            h.action.setText("主页 \u2197");
+            // 2.30.462：作者主页里无资源条目点下去只是原地提示，按钮别再写「主页 ↗」骗人去点仓库主页
+            h.action.setText(inAuthorPage ? "无资源" : "主页 \u2197");
             h.action.setBackground(searchBtn(ctx, 2));
             h.action.setTextColor(dark ? 0xFF93C5FD : 0xFF2563EB);
         } else {

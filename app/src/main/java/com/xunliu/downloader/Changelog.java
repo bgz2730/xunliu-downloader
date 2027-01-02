@@ -6,9 +6,22 @@ public final class Changelog {
     private Changelog() {
     }
 
+    /** 2.30.462：ENTRIES 首个元素是全部版本拼成的一整条字符串，超过 javac 65535 字节常量池上限；
+     *  用运行期空串把它切成几段（new String 不是编译期常量，避免 javac 折叠成一个超长字面量）。 */
+    private static final String Z = new String("");
+
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.461（本版）\n\n"
+                "v2.30.462（本版）\n\n" + Z + ""
+                        + "作者主页 / 作者资源列表检查修复：\n"
+                        + "① 修「已装 / 可更新 / 版本号」状态不刷新：作者列表是 LinearLayout 手动 addView，适配器的 onNeedRefresh 没接，notify 是空炮；现在接上原地重绑，并补 Detect.warm（冷缓存进作者页永远读不到已装）；\n"
+                        + "② 修取仓库失败误报「这个作者还没有公开仓库」：失败现在单独提示原因并「点这里重试」，统计格显示「取不到」；\n"
+                        + "③ 修一进作者页先闪一句「还没有公开仓库」：加载中改显示「正在加载 TA 的仓库…」，头部计数显示「加载中…」；\n"
+                        + "④ GitHub 作者仓库补回 language / topics / pushed_at / created_at 字段（Gitee 补 r.lang）：按标签搜作者仓库能搜到了，卡片统计行也有语言；\n"
+                        + "⑤ 软件/库粗分类改成按词边界匹配且库词优先：lib 不再误伤 LibreTube，plugin-gradle 不再被 plugin 抢先；\n"
+                        + "⑥ 作者页无资源条目的按钮文案改「无资源」（原来写「主页 ↗」但点下去只提示）；\n"
+                        + "⑦ 作者页简介失败文案改正文样式并可点重试；仓库搜索框回车/搜索键收起键盘；去掉筛选后 1.2 秒盲刷整列。\n\n"
+                        + "v2.30.461\n\n"
                         + "资源列表检查修复：\n"
                         + "① 修首页资源卡之间没缝隙：手动 addView 时 new 了新的 LayoutParams，把 item_repo.xml 根节点的 marginBottom=8dp 覆盖丢了，现在沿用 inflate 参数，卡片间恢复 8dp 缝；\n"
                         + "② 修「已装 / 可更新」首屏扫完后不刷新：Detect.warm 冷缓存下一屏每行各起一次扫包线程（卡顿），且回调只 notifyDataSetChanged（手动 addView 的列表里是空炮）；改为单飞 + 统一走 refreshTask 重绑行；\n"
@@ -26,7 +39,7 @@ public final class Changelog {
                         + "① 修「换一批 ↻」入口消失：2.30.419 把它改成 26dp 图标钮时 XML 留了 visibility=gone，全仓没人再设回可见，导致「点换一批重试」的提示全落空；现在补回常显 + 无障碍名「换一批」；\n"
                         + "② 商店列表 0 条时不再挂一颗「加载更多」，空态只留右上角 ↻ 重试；\n"
                         + "③ 限流空列表提示补上「点右上角 ↻ 重试」。\n\n"
-                        + "v2.30.458\n\n"
+                        + Z + "v2.30.458\n\n"
                         + "① 修「全部 + 筛选词」搜不到子类能搜到的仓库（如 澄音）：全部页每条子类词命中 <3 条时同样自动放宽到 in:name,description,readme 再合并（2.30.457 只有子类页走了这步），还空就用 topic 补；\n"
                         + "② 全部 + 筛选词时一次并行（限流 2 并发）把本类全部子类词筛完，不再只筛第一批 3 条；结果标注「N 条子类词筛选」，全部词被限流时提示可点重试补齐；\n"
                         + "③ 全部页无筛选仍按批聚合子类词，滑到底 / 换一批继续。\n\n"
@@ -43,7 +56,7 @@ public final class Changelog {
                         + "② 转成居中大圆角白卡的弹窗：机器人后端地址、下载方式选择、筛选、排序方式、选择本机应用、外链/资源链接、软件介绍、发起话题、无安装包说明、编辑 GitHub 资料、首页删除确认/添加下载、翻译引擎、公告兜底文案；\n"
                         + "③ 公告列表弹窗圆角 20→24dp、宽 400→324dp 对齐标准白卡；两处 AlertDialog 兜底文案也换成居中白卡；\n"
                         + "④ 搜索/AI 助手/作者主页/讨论区/日志详情属于整页大面板，保持原面板形态不动。\n\n"
-                        + "v2.30.454\n\n"
+                        + Z + "v2.30.454\n\n"
                         + "① 分类页照顾「作者没给仓库打标签/没写清楚描述」的情况：主关键词命中不足 20 个时，自动放宽到 in:name,description,readme 搜 README 再合并去重；\n"
                         + "② 12 个一级类各配 3 个 GitHub topic（android / android-library / llm / reverse-engineering / media-player / emulator / self-hosted / awesome-list / icon-pack 等），README 仍不足时再用 topic:xxx 补一层；\n"
                         + "③ 补词链遇到限流立即收手，不继续烧额度；结果提示标注「已合并同类关键词」。\n\n"
@@ -59,7 +72,7 @@ public final class Changelog {
                         + "① 底栏新增「分类」格（6 格：商店 / 分类 / 关注 / 消息 / GitHub / 设置），底栏胶囊宽 330dp、每格 52dp，新增四宫格渐变图标 ic_dock_cat/_on；净化模式仍只留商店 + 设置两格；\n"
                         + "② 新增分类页：12 个一级类总览大卡（安卓应用与安装包 / 手机系统与玩机 / 开发框架与库 / AI 与模型 / 下载与网络 / 逆向与安全 / 媒体与创作 / 游戏与模拟器 / 自动化与效率 / 文档与学习 / 自建服务与隐私 / 主题与素材），点进去按二级子类胶囊 + 全部 + 换一批拉 GitHub 仓库，卡片走 RepoSheet 下载面板、作者走 AuthorActivity；\n"
                         + "③ 仓库卡片复用 item_repo 卡，带加载提示 / 空结果提示 / 换一批重试，底部留白 120dp + 手势条。\n\n"
-                        + "v2.30.450\n\n"
+                        + Z + "v2.30.450\n\n"
                         + "① GitHub 登录弹窗照新稿重做：居中 324dp 大圆角白卡（24dp 圆角、白→#F9FBFF、1dp 白边、elev 10、顶把手），标题行带 GitHub 图标 + 「GitHub 登录」+ 剩余时间胶囊 + 换码 + ✕；码区 96dp 二维码 + 设备码白卡（点按复制、已复制 ✓ 反馈）+ 提示；三枚小标签（令牌只存本机 / 15 分钟内有效 / 直连 github.com）、两步说明、42dp 渐变「✨ 自动填码登录」+ 38dp「🌐 用浏览器打开（手动）」+ 底部同步链接，深色同步适配；\n"
                         + "② 令牌权限自检改标准居中大圆角白卡（CenterSheet 同款壳：把手/标题/✕/24dp 圆角），账号条 + scope 胶囊、public_repo / workflow 权限卡、缺 workflow 琥珀提示、底部关闭/去补授权两枚圆角按钮；\n"
                         + "③ 粘贴新令牌改标准居中大圆角白卡：标题 + 副行 + 12dp 圆角输入框（聚焦蓝边）+ 取消 / 保存并验证两枚 40dp 圆角按钮。\n\n"
@@ -81,7 +94,7 @@ public final class Changelog {
                         + "① 设置页「公告栏宠物」组新增「小G 手办模型」入口，点开是居中大圆角白卡选择器（CenterSheet 同款壳，3 列网格缩略图 + 名称 + 当前蓝边/角标），6 套可选：原版小G、白羽、桃桃、黑猫、金穗、苍蓝，点一下立刻换装并写入 float_hub/ai_model；\n"
                         + "② AiModel 素材按 models/<key>/<frame>.png 加载，缺帧回退原版 maid；新增 AiModel.modelKey/setModelKey/modelName/reloadIn，换装后当场重载当前窗口里的小G，不用重启；\n"
                         + "③ 新增 5 套同风格 chibi 二次元女仆全身立绘素材（220×360 透明底，脚底对齐，各 10 帧命名齐全，front/挥手帧独立绘制）。\n\n"
-                        + "v2.30.446\n\n"
+                        + Z + "v2.30.446\n\n"
                         + "移除首页多余的「软件介绍 · 已更新 N 个资源」固定条（renderNotice 不再往 noticeBox 里塞 introBar）—— 首页公告区只留轮播卡一张，去掉重复的「查看」条；公告正文 / IntroSheet 逻辑不变，标题以「软件介绍」开头的 info 公告仍按原逻辑过滤不重复展示。\n\n"
                         +                 "v2.30.445\n\n"
                         + "① 关于软件补齐：关于页三张卡换成标准白卡（24dp 圆角、白→#F9FBFF、1dp 白边、elev 8），页内「设备信息 · 全量」弹窗和长按更新卡的「在线更新地址」弹窗都改成居中大圆角白卡（CenterSheet 同款壳，设备信息 82% 高内滚）；\n"

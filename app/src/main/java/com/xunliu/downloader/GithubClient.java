@@ -498,6 +498,17 @@ public final class GithubClient {
                             r.stars = it.optInt("stargazers_count");
                             r.forks = it.optInt("forks_count");
                             r.fork = it.optBoolean("fork");
+                            // 2.30.462：作者页列表按「名字/描述/标签」搜，原来没把 language/topics 带回来，标签搜不到、
+                            // 卡片统计行也缺语言；顺手把 push/create 时间也带上，跟搜索接口的字段口径一致。
+                            r.lang = Js.str(it, "language");
+                            r.pushedAt = epochSec(Js.str(it, "pushed_at"));
+                            r.createdAt = epochSec(Js.str(it, "created_at"));
+                            JSONArray tp = it.optJSONArray("topics");
+                            if (tp != null) {
+                                StringBuilder tsb = new StringBuilder();
+                                for (int k = 0; k < tp.length(); k++) tsb.append(tp.optString(k)).append(' ');
+                                r.topics = tsb.toString();
+                            }
                             r.avatarUrl = "https://github.com/" + login + ".png?size=128";
                             out.add(r);
                         }

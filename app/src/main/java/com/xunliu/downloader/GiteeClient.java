@@ -371,6 +371,7 @@ public final class GiteeClient {
                             r.forks = it.optInt("forks_count");
                             String lang = Js.str(it, "language");
                             r.topics = lang;
+                            r.lang = lang;   // 2.30.462：作者页卡片统计行读 r.lang，原来只塞进 topics 没填语言
                             r.category = Classifier.detect(r);
                             if (!TextUtils.isEmpty(r.fullName)) out.add(r);
                         }

@@ -49,7 +49,7 @@ public class DockView extends View {
      *  56dp 的透镜当场画到壳外面 —— 真机就是「选中片跑出胶囊、图标文字压边」。 */
     private int slots = ITEMS;
 
-    private static final float PAD = 10f;        // 壳内左右留白
+    private static final float PAD = 9f;         // 与 navBar padding 9dp 完全对齐
     private static final float LENS_W = 56f;     // 选中玻璃片宽
     private static final float LENS_H = 50f;     // 选中玻璃片高
     private static final float LENS_TOP = 7f;    // 选中玻璃片离壳顶
@@ -511,13 +511,22 @@ public class DockView extends View {
         // ---------- 4 细线涟漪：从原位扩到 1.2 倍、白 72%
         if (!soft && ripple >= 0 && ripple <= 1 && rippleIndex >= 0) {
             float bx = targetLeft(rippleIndex);
+            float baseW = lensW();
+            float baseH = dp(LENS_H);
+            float baseTop = dp(LENS_TOP);
+            if (six) {
+                // 2.30.475：六项液态的透镜比默认窄，涟漪也得按窄透镜尺寸扩，别套 56dp 老框
+                baseW = Math.max(dp(26), Math.min(cell - dp(6), lensW()));
+                baseH = h - dp(12);
+                baseTop = dp(LENS_TOP) + (dp(LENS_H) - baseH) / 2f;
+            }
             float sc = 1f + 0.20f * ripple;
-            float rw = lensW() * sc, rh = dp(LENS_H) * sc;
+            float rw = baseW * sc, rh = baseH * sc;
             RectF rp = tmpC;
             rp.set(bx + (lensW() - rw) / 2f,
-                    dp(LENS_TOP) + (dp(LENS_H) - rh) / 2f,
+                    baseTop + (baseH - rh) / 2f,
                     bx + (lensW() + rw) / 2f,
-                    dp(LENS_TOP) + (dp(LENS_H) + rh) / 2f);
+                    baseTop + (baseH + rh) / 2f);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(1.2f));
             p.setColor(dark ? 0xB8FFFFFF : 0x7070809A);
@@ -531,6 +540,8 @@ public class DockView extends View {
     /** 主题换色时让壳与玻璃片重取色。 */
     public void refresh() {
         // 2.30.267：主题/深浅切换后重取色，顺带把透明度与位移归一
+        // 2.30.475：清掉渐变缓存，换主题色后下一帧重新取色（否则默认玻璃壳还吃旧缓存）
+        shReady = false;
         setAlpha(1f);
         setTranslationY(0f);
         invalidate();

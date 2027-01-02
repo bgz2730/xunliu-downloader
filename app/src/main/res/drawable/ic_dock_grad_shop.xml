@@ -4,7 +4,7 @@
     android:viewportWidth="24" android:viewportHeight="24">
     <path android:pathData="M6,8h12l-1.1,11.2a1.8,1.8 0 0,1 -1.8,1.6H8.9a1.8,1.8 0 0,1 -1.8,-1.6L6,8Z">
       <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
-        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="1">
+        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="24">
           <item android:offset="0" android:color="#FFA78BFA"/>
           <item android:offset="1" android:color="#FF7C3AED"/>
         </gradient>

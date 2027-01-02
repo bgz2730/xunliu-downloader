@@ -877,6 +877,8 @@
 
         <LinearLayout
             android:id="@+id/navSettings"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"

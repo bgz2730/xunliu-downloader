@@ -5171,7 +5171,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         if (navBar != null) {
                             ViewGroup.MarginLayoutParams lp =
                                     (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
-                            lp.bottomMargin = bars.bottom + dp(10);
+                            lp.bottomMargin = bars.bottom + dp(16);
                             navBar.setLayoutParams(lp);
                             syncDockLp();          // 2.30.234：壳跟着走，不再各算各的
 
@@ -5298,12 +5298,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         paintDockIcon(iMsg, 3, false);
         paintDockIcon(iMe, 4, false);
         paintDockIcon(iSettings, 5, false);
-        if (iCat != null) iCat.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
+        if (iCat != null) iCat.setAlpha(dockIconAlpha(false));
         if (tCat != null) tCat.setTextColor(inactiveText);
-        iFollow.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
-        iMsg.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
-        iMe.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
-        iSettings.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
+        iFollow.setAlpha(dockIconAlpha(false));
+        iMsg.setAlpha(dockIconAlpha(false));
+        iMe.setAlpha(dockIconAlpha(false));
+        iSettings.setAlpha(dockIconAlpha(false));
         tSettings.setTextColor(inactiveText);
         tFollow.setTextColor(inactiveText);
         tMsg.setTextColor(inactiveText);
@@ -5327,7 +5327,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 // alignContentTop 会改 padding 触发一次 measure/layout，整页重排，看着就是「点一下闪一下」。
                 if (!hadPanel0 && !settingsOpen() && !settingsExiting
                         && navSel == HomePanel.TAB_STORE) {
-                    Anim.bounce(findViewById(R.id.navStoreIcon));
+                    bounceDockIcon((ImageView) findViewById(R.id.navStoreIcon), true);
                     scrollToTopQuiet();
                     return;
                 }
@@ -5342,7 +5342,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     @Override
                     public void run() {
                         if (hadPanel) p.forceClose();     // 这一帧只掉一个不可见层
-                        Anim.bounce(findViewById(R.id.navStoreIcon));
+                        bounceDockIcon((ImageView) findViewById(R.id.navStoreIcon), true);
                         pageTop();                        // 内部再 post 一帧做 scrollTo（不改 smoothScrollTo）
                     }
                 });
@@ -5352,31 +5352,31 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             @Override
             public void onClick(View v) {
                 Track.click("MainActivity", "底部导航 · 分类");
-                Anim.bounce(findViewById(R.id.navCatIcon));
                 openPanel(HomePanel.TAB_CAT);
+                bounceDockIcon((ImageView) findViewById(R.id.navCatIcon), true);
             }
         });
         findViewById(R.id.navFollow).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Track.click("MainActivity", "底部导航 · 关注");
-                Anim.bounce(findViewById(R.id.navFollowIcon));
                 openPanel(HomePanel.TAB_FOLLOW);
+                bounceDockIcon((ImageView) findViewById(R.id.navFollowIcon), true);
             }
         });
         findViewById(R.id.navMsg).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Track.click("MainActivity", "底部导航 · 消息");
-                Anim.bounce(findViewById(R.id.navMsgIcon));
                 openPanel(HomePanel.TAB_MSG);
+                bounceDockIcon((ImageView) findViewById(R.id.navMsgIcon), true);
             }
         });
         findViewById(R.id.navMe).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Anim.bounce(findViewById(R.id.navMeIcon));
                 openPanel(HomePanel.TAB_GH);
+                bounceDockIcon((ImageView) findViewById(R.id.navMeIcon), true);
             }
         });
         findViewById(R.id.navSettings).setOnClickListener(new View.OnClickListener() {
@@ -5386,9 +5386,12 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 // 已经在设置页时等于「先滑出去、再滑回来」，一进一出两个动画连着播，
                 // 顺带把小G 那层气泡挤到商店页的坐标上，再点一次又挤回来，看着就是来回循环。
                 // 已经在设置页就只弹一下图标，什么都不重建。
-                Anim.bounce(findViewById(R.id.navSettingsIcon));
-                if (settingsOpen()) return;
+                if (settingsOpen()) {
+                    bounceDockIcon((ImageView) findViewById(R.id.navSettingsIcon), true);
+                    return;
+                }
                 showSettings();
+                bounceDockIcon((ImageView) findViewById(R.id.navSettingsIcon), true);
             }
         });
     }
@@ -5481,7 +5484,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void applyDockSlots() {
         final boolean pure = Prefs.purify(this);
         final int slots = pure ? 2 : 6;
-        final int cell = dp(52);
+        // 2.30.475：窄屏（320dp 级）330dp 胶囊会顶出屏幕；按可用宽算格宽，52dp 放得下就保持 52dp。
+        int avail = getResources().getDisplayMetrics().widthPixels - dp(16);
+        int maxBar = Math.min(dp(330), Math.max(dp(80), avail));
+        int cell = Math.min(dp(52), Math.max(dp(34), (maxBar - dp(18)) / slots));
         if (navBar != null && navBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
             int want = cell * slots + dp(18);
@@ -5505,7 +5511,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             // 落位不播动画：格数刚变，旧坐标已经没意义
             // 2.30.359：navSel 为 -1（刚打开软件，还没选过）时原来写死 4 = 设置那一格，
             // 于是每次开软件底栏那枚选中片先蹲在「设置」上，页面其实还是商店 —— 改成落商店。
-            dockBg.jumpTo(dockVisibleIndex(navSel < 0 ? 0 : navSel));
+            // 2.30.475：设置页打开时 navSel 被清成 -1，净化开关一拨格数变了不能落商店，
+            // 要落当前可见的设置格，否则显示设置页、透镜却蹲在商店。
+            dockBg.jumpTo(dockVisibleIndex(settingsOpen() ? 5 : (navSel < 0 ? 0 : navSel)));
         }
         syncDockLp();
     }
@@ -6316,8 +6324,16 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     private int navActiveColor() {
-        if (Prefs.navStyle(this) == 1) return Theme.accent(this);
+        int st = Prefs.navStyle(this);
+        if (st == 1) return Theme.accent(this);
+        if (st >= 2) return Ui.isDark(this) ? 0xFF93C5FD : 0xFF1D4ED8;
         return Ui.isDark(this) ? 0xFFFFFFFF : 0xFF1D2433;
+    }
+
+    /** 底栏图标透明度：非默认玻璃的面板图标/线性图标/渐变图标用满色，未选只靠灰蓝/低饱和区分。 */
+    private float dockIconAlpha(boolean on) {
+        if (Prefs.navStyle(this) >= 1) return 1f;
+        return on ? 1f : (Ui.isDark(this) ? 0.96f : 0.88f);
     }
 
     /** 2.30.472：切完底栏外观立刻就地重画壳 + 图标/文字染色，不用重建整页。 */
@@ -6348,7 +6364,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             if (item != null) item.setBackground(null);
             if (ic != null) {
                 paintDockIcon(ic, i, on);
-                ic.setAlpha(on ? 1f : (dark ? 0.96f : 0.88f));
+                ic.setAlpha(dockIconAlpha(on));
             }
             if (tx != null) {
                 tx.setTextColor(on ? active : idle);
@@ -6392,16 +6408,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ic.setScaleY(1f);
         if (st >= 1) {
             ic.setImageResource(on ? DOCK_LINE_ON[i] : DOCK_LINE_OFF[i]);
-            int tint;
-            if (on) {
-                if (st == 1) {
-                    tint = Theme.accent(this);
-                } else {
-                    tint = Ui.isDark(this) ? 0xFF93C5FD : 0xFF1D4ED8;
-                }
-            } else {
-                tint = navIdleColor();
-            }
+            int tint = on ? navActiveColor() : navIdleColor();
             ic.setColorFilter(tint);
             return;
         }
@@ -6428,6 +6435,31 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         ic.setColorFilter(null);
         ic.setImageResource(res);
+    }
+
+    /** 2.30.475：底栏图标弹跳收尾落到当前样式的选中缩放（六项液态选中 1.08，其余 1）。 */
+    private void bounceDockIcon(final ImageView ic, final boolean on) {
+        if (ic == null) return;
+        float end = (Prefs.navStyle(this) == 4 && on) ? 1.08f : 1f;
+        if (!Anim.ON) {
+            ic.animate().cancel();
+            ic.setScaleX(end);
+            ic.setScaleY(end);
+            return;
+        }
+        ic.animate().cancel();
+        ic.setScaleX(1f);
+        ic.setScaleY(1f);
+        final float target = end;
+        ic.animate().scaleX(1.16f).scaleY(1.16f).setDuration(100)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        ic.animate().scaleX(target).scaleY(target).setDuration(200)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(1.5f))
+                                .start();
+                    }
+                }).start();
     }
 
     private void setNavTab(int which) {
@@ -6513,7 +6545,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 bar.setVisibility(View.GONE);
             }
             paintDockIcon(ic, i, on);
-            ic.setAlpha(on ? 1f : (Ui.isDark(this) ? 0.96f : 0.88f));
+            ic.setAlpha(dockIconAlpha(on));
             tx.setTextColor(on ? activeText : inactiveText);
             if (on && darkDock) tx.setShadowLayer(dp(2), 0, dp(1), 0x66000000);
             else tx.setShadowLayer(0, 0, 0, 0);
@@ -7423,7 +7455,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (item != null) item.setBackground(null);
         if (ic != null) {
             paintDockIcon(ic, 5, on);
-            ic.setAlpha(on ? 1f : (Ui.isDark(this) ? 0.96f : 0.88f));
+            ic.setAlpha(dockIconAlpha(on));
         }
         if (tx != null) {
             tx.setTextColor(on ? onText : idleText);
@@ -7436,13 +7468,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (dockBg != null) dockBg.select(dockVisibleIndex(on ? 5 : (navSel < 0 ? 0 : navSel)));
         if (on) {
             // 其余五项全部熄灭，视觉上「当前就是设置页」
+            // 2.30.475：不再依赖 navItems[] 缓存（冷启动直接进设置时它是 null，会漏掉 5 个图标不换皮）。
+            int[] ids = {R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg, R.id.navMe};
+            int[] icons = {R.id.navStoreIcon, R.id.navCatIcon, R.id.navFollowIcon,
+                    R.id.navMsgIcon, R.id.navMeIcon};
+            int[] texts = {R.id.navStoreText, R.id.navCatText, R.id.navFollowText,
+                    R.id.navMsgText, R.id.navMeText};
             for (int i = 0; i < 5; i++) {
-                if (navItems[i] == null) continue;
-                navItems[i].setBackground(null);
-                paintDockIcon(navIcons[i], i, false);
-                navIcons[i].setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
-                navTexts[i].setTextColor(idleText);
-                navTexts[i].setShadowLayer(0, 0, 0, 0);
+                View it = findViewById(ids[i]);
+                ImageView iv = (ImageView) findViewById(icons[i]);
+                TextView tv = (TextView) findViewById(texts[i]);
+                if (it == null || iv == null || tv == null) continue;
+                it.setBackground(null);
+                paintDockIcon(iv, i, false);
+                iv.setAlpha(dockIconAlpha(false));
+                tv.setTextColor(idleText);
+                tv.setShadowLayer(0, 0, 0, 0);
+                tv.getPaint().setFakeBoldText(false);
+                tv.invalidate();
             }
             navSel = -1;   // 关掉设置后 setNavTab 才会重新高亮商店
         }
@@ -9682,10 +9725,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 }
                 try {
                     if (navBar != null) {
-                        navBar.setBackground(Ui.navCapsule(MainActivity.this));
+                        // 2.30.475：底栏壳由 DockView 自绘，转屏后绝不能再把 navBar 的胶囊背景挂回来，
+                        // 否则两层叠一起、样式切换被盖住。下边距统一 16dp，和 setupNav / insets 对齐。
+                        navBar.setBackground(null);
+                        navBar.setClipToOutline(false);
                         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
-                        lp.bottomMargin = navigationBarHeight() + dp(Ui.isLiquid(MainActivity.this) ? 8 : 14);
+                        lp.bottomMargin = navigationBarHeight() + dp(16);
                         navBar.setLayoutParams(lp);
+                        applyDockSlots();
                         syncDockLp();
                     }
                 } catch (Throwable ignored) {

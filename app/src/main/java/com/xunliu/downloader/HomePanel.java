@@ -93,7 +93,7 @@ public final class HomePanel {
         if (dockShell != null) {
             android.view.ViewParent dp2 = dockShell.getParent();
             if (dp2 instanceof android.view.ViewGroup) ((android.view.ViewGroup) dp2).removeView(dockShell);
-            dockShell.setElevation(Ui.dp(act, 5));   // 面板 4、壳 5、图标条本身 10
+            dockShell.setElevation(Ui.dp(act, 9));   // 2.30.475：面板/设置页 4、壳 9、图标条 10，和 showSettings 口径一致
             root.addView(dockShell);            // 先壳
         }
         root.removeView(navBar);

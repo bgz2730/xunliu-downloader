@@ -102,11 +102,11 @@ public final class Presence {
                     InputStream in = conn.getInputStream();
                     ByteArrayOutputStream bos = new ByteArrayOutputStream();
                     byte[] buf = new byte[512];
-                    int r, total = 0;
+                    int r, got = 0;
                     while ((r = in.read(buf)) > 0) {
-                        total += r;
-                        if (total > 4096) break;   // 应答就几十字节，封顶防呆
                         bos.write(buf, 0, r);
+                        got += r;
+                        if (got > 4096) break;   // 应答就几十字节，封顶防呆
                     }
                     in.close();
                     String body = new String(bos.toByteArray(), "UTF-8");
@@ -116,6 +116,9 @@ public final class Presence {
                         online = n;
                         at = System.currentTimeMillis();
                     }
+                    // 2.30.464：这里原来局部变量也叫 total（记录读到的字节数），
+                    // `total = t` 写进了局部变量，静态 Presence.total 永远是 -1 ——
+                    // 首页「累计使用」一直显示「…」。局部改名 got，这行才真正写到静态字段。
                     int t = jo.optInt("total", -1);
                     if (t >= 0) total = t;
                     try { com.xunliu.downloader.log.Logx.i("presence", "ping_ok", "online=" + online + " total=" + total); } catch (Throwable ignored) {}

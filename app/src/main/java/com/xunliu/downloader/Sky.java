@@ -208,6 +208,7 @@ public final class Sky {
         sCity = "";
         sCode = -1;
         sTemp = Integer.MIN_VALUE;
+        sTempD = Double.NaN;   // 2.30.464：换城市时实况小数温度也要清，否则还留着上一个城市的值
         lastTry = 0;
         loading = false;
     }

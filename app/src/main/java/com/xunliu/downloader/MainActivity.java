@@ -452,13 +452,34 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         public void run() {
             paintClock();
             TextView title = findViewById(R.id.title);
-            if (title == null) return;
+            if (title == null || isFinishing() || isDestroyed()) return;
             title.removeCallbacks(this);
-            // 2.30.213：Bento 左卡是「分钟级」大时间，不再需要每秒对表；
-            // 15 秒轮询保证跨分钟时最多晚 15 秒翻牌，也让这条链彻底不碰秒。
-            title.postDelayed(this, 15000);
+            // 2.30.464：原来每 15 秒轮询一次，跨分钟最多晚 15 秒才翻牌（看着就是时间慢半分钟）。
+            // 改成对齐到下一个整分钟边界（+50ms 容错），秒数一到就翻，且每小时只醒 60 次比原来 240 次省。
+            title.postDelayed(this, nextMinuteDelayMs());
         }
     };
+
+    /** 距离下一个整分钟的毫秒数（+50ms，避免卡在 59.99s 提前跳）；下限 200ms 防死循环。 */
+    private static long nextMinuteDelayMs() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        long ms = c.get(java.util.Calendar.SECOND) * 1000L + c.get(java.util.Calendar.MILLISECOND);
+        long d = 60_000L - ms + 50L;
+        return Math.max(200L, d);
+    }
+
+    /** 摘掉 Bento 时钟链（它会在 title 和 timeBig 两个宿主之间轮换，两个都要清）。 */
+    private void stopSkyTick() {
+        try {
+            View a = findViewById(R.id.title);
+            if (a != null) a.removeCallbacks(skyTick);
+            View b = findViewById(R.id.timeBig);
+            if (b != null) b.removeCallbacks(skyTick);
+            View d = findViewById(R.id.timeDate);
+            if (d != null) d.removeCallbacks(skyTick);
+        } catch (Throwable ignored) {
+        }
+    }
 
     /**
      * 2.30.213：Bento 左卡的时间 —— 「09:01」24sp 粗体 + 「12月31日 · 周四」。
@@ -611,10 +632,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 2.30.307：时间卡上那朵 🎀 摘掉了（稿里没有，且跟下面走动的宠物重复占视线）。
         // 时间那两行：先把值写上，再把「分钟级刷新」这条链挂起来（原来只在 onResume 挂一次）
         paintClock();
+        stopSkyTick();
         TextView timeBigV = findViewById(R.id.timeBig);
         if (timeBigV != null) {
-            timeBigV.removeCallbacks(skyTick);
-            timeBigV.postDelayed(skyTick, 15000);
+            // 2.30.464：首次也按整分钟对齐，不再固定 15 秒后才第一次对表
+            timeBigV.postDelayed(skyTick, nextMinuteDelayMs());
         }
 
         // 右上角那枚 190dp 的大动画撤掉（已经在 Hero 图标里了，屏幕上留两处会打架）
@@ -6475,6 +6497,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         syncStoreLayers(true);
         // 回到前台先把时间校一遍，别让旧时间留在屏上
         updateClock();
+        // 2.30.464：onPause 摘掉了在线人数轮询，回前台要重新挂上并立刻写一次
+        try {
+            updateOnlineChip();
+            ONLINE_H.removeCallbacks(ONLINE_TICK);
+            ONLINE_H.postDelayed(ONLINE_TICK, 800L);
+        } catch (Throwable ignored) {
+        }
         // 2.30.460：在搜索页搜完回来要立刻看到新的历史词（原来只有下次加载推荐才重建历史行）
         try { buildHistoryRow(); } catch (Throwable ignored) {}
         // 2.30.56：顶栏时钟每秒走，回前台要把 tick 重新挂上（后台里被系统掐掉过）
@@ -6640,12 +6669,17 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         super.onPause();
         autoHandler.removeCallbacks(autoSwap);
         try { noticeHandler.removeCallbacks(noticePoll); } catch (Throwable ignored) {}
+        // 2.30.464：后台不再每 3 秒醒一次刷在线人数、每 15 秒刷一次时钟（onResume 会重新挂）
+        try { ONLINE_H.removeCallbacks(ONLINE_TICK); } catch (Throwable ignored) {}
+        stopSkyTick();
         stopWatchLoop();
     }
 
     @Override
     protected void onDestroy() {
         try { ONLINE_H.removeCallbacks(ONLINE_TICK); } catch (Throwable ignored) {}
+        // 2.30.464：时钟链在 title/timeBig 之间轮换，销毁时两个宿主都要摘，别让旧 Activity 每 15 秒继续空转
+        stopSkyTick();
 
         if (engine != null) engine.setListener(null);
         stopWatchLoop();

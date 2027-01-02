@@ -110,9 +110,22 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         empty = findViewById(R.id.empty);
         clearDone = findViewById(R.id.clearDone);
 
-        // 路径条：稿里写「📁 Download/迅流下载/」，这块是固定说明，不再写成长句
+        // 路径条 2.30.460：原来写死「📁 Download/迅流下载/」，但右边「打开目录」实际开的是
+        // OutDir.root（Android/data/<包>/files/Download/迅流输出/），写 A 开 B 对不上。
+        // 现在按真实目录算显示：去掉 /storage/emulated/0/ 前缀，过长由 XML ellipsize=middle 截。
         TextView sumDir = (TextView) findViewById(R.id.sumDir);
-        if (sumDir != null) sumDir.setText("📁 Download/迅流下载/");
+        if (sumDir != null) {
+            String shown = "Download/迅流输出/";
+            try {
+                String p = OutDir.root(this).getAbsolutePath();
+                String pre = "/storage/emulated/0/";
+                if (p.startsWith(pre)) p = p.substring(pre.length());
+                if (!p.endsWith("/")) p += "/";
+                shown = p;
+            } catch (Throwable ignored) {
+            }
+            sumDir.setText("📁 " + shown);
+        }
         View pathOpen = findViewById(R.id.pathOpen);
         if (pathOpen != null) {
             pathOpen.setOnClickListener(new View.OnClickListener() {
@@ -155,6 +168,9 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
             clearDone.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    // 2.30.460：没有已完成项时这颗钮只是半透明摆着，原来照样能点，
+                    // 一点就把下载通知全清掉。这里加闸，没完成项直接不响应。
+                    if (cntDone <= 0) return;
                     engine.clearFinished();
                     Notify.clear(DownloadsActivity.this);
                     rebuild();
@@ -354,14 +370,18 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
             if (t == null) return;
             try {
                 // 2.30.369：长按菜单从系统 AlertDialog 换成统一玻璃小窗
+                final boolean running = t.status == Task.RUNNING;
                 MenuSheet.show(DownloadsActivity.this, t.name,
-                        new String[]{"暂停（进度保留，可续传）", "取消下载并删除文件"},
+                        new String[]{running ? "暂停（进度保留，可续传）" : "继续下载（进度保留，可续传）",
+                                "取消下载并删除文件"},
                         new MenuSheet.Pick() {
                             @Override
                             public void onPick(int which) {
                                 if (which == 0) {
-                                    // 暂停：保住已下字节，点继续能续传
-                                    engine.pause(t);
+                                    // 2.30.460：原来不看状态一律 pause，暂停/失败/排队中的任务长按点第一项
+                                    // 显示的是「暂停」且什么都不发生；现在在跑的才暂停，其余走续传。
+                                    if (running) engine.pause(t);
+                                    else engine.resume(t);
                                 } else {
                                     // 取消：掐连接 + 摘任务 + 删半截文件
                                     engine.cancel(t, "user_longpress");
@@ -457,6 +477,9 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                         done.size() + " 项 · 保留在列表，可批量清空"));
                 for (Task t : done) {
                     if (t == null) continue;
+                    // 2.30.460：已完成行也记进 rowSig —— 原来只记活任务，
+                    // 「已完成」筛选下 sig 恒为空，新完成 / 被清掉都不会触发刷新。
+                    sig.append(t.id).append(':').append(t.status).append(';');
                     list.addView(doneRow(t));
                 }
             }
@@ -496,7 +519,8 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
                 Ui.dp(this, 1f),
                 on ? (dark ? 0x33A594F0 : 0xFFD6CBF5) : (dark ? 0x24FFFFFF : 0xFFE5DEF1)));
         clearDone.setAlpha(on ? 1f : 0.5f);
-        clearDone.setEnabled(true);
+        clearDone.setEnabled(on);
+        clearDone.setClickable(on);
     }
 
     /** 已完成区的小行：34dp 浅绿 ✓ + 名称/副行 + 打开/安装胶囊。 */
@@ -665,7 +689,8 @@ public class DownloadsActivity extends AppCompatActivity implements DownloadEngi
         for (Task t : all) {
             if (t == null) continue;
             if (!match(filter, t)) continue;
-            if (t.status == Task.DONE) continue;   // 已完成行不刷进度
+            // 2.30.460：已完成任务也纳入指纹（原来 skip 掉 DONE），否则「已完成」筛选下
+            // 新完成的任务不重建、清空后的残留也不刷新；进度更新循环仍然跳过 DONE。
             sig.append(t.id).append(':').append(t.status).append(';');
         }
         if (!sig.toString().equals(rowSig)) {

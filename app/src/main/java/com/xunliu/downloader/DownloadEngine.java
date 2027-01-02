@@ -1027,10 +1027,13 @@ public class DownloadEngine {
 
     public void clearFinished() {
         try {
-            for (Task t : tasks) {
-                if (t != null && t.status == Task.DONE) {
-                    tasks.remove(t);
-                }
+            // 2.30.460：原来在 for-each 里直接 tasks.remove(t)，第一下就抛
+            // ConcurrentModificationException，被 catch 吞掉后只删掉第一条、也没 save() ——
+            // 点「清空完成」看着没反应，重启后已完成项还全回来。改成 Iterator 正常摘。
+            java.util.Iterator<Task> it = tasks.iterator();
+            while (it.hasNext()) {
+                Task t = it.next();
+                if (t != null && t.status == Task.DONE) it.remove();
             }
             notifyChanged();
             save();

@@ -65,10 +65,10 @@ final class GhLoginSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(act, 15), Ui.dp(act, 12), Ui.dp(act, 15), Ui.dp(act, 13));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Theme.winTop(act), Theme.winBottom(act)});
         bg.setCornerRadius(Ui.dp(act, 24));
-        bg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), Theme.winStroke(act));
         card.setBackground(bg);
         card.setClipToOutline(true);
         Ui.elev(card, 10);
@@ -77,7 +77,7 @@ final class GhLoginSheet {
         android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
         hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(act, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hb.setColor(Theme.winHandle(act));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;

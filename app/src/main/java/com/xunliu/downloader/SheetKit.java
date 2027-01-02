@@ -50,8 +50,14 @@ final class SheetKit {
         boolean dark = Ui.isDark(a);
         LinearLayout sheet = new LinearLayout(a);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(flat(a, R, dark ? 0xFF1D2229 : 0xFFFFFFFF,
-                Math.max(1, Ui.dp(a, 1)), dark ? 0x22FFFFFF : 0xFFECE6FF));
+        // 2.30.469：窗口卡面/描边/把手取主题配色，切配色后 GitHub 弹层跟着换
+        android.graphics.drawable.GradientDrawable sbg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Theme.winTop(a), Theme.winBottom(a)});
+        sbg.setCornerRadius(Ui.dp(a, R));
+        sbg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
+        sheet.setBackground(sbg);
         Ui.elev(sheet, 3);
         int ph = Ui.dp(a, 16);
         sheet.setPadding(ph, Ui.dp(a, 10), ph, Ui.dp(a, 16));
@@ -59,7 +65,7 @@ final class SheetKit {
 
         android.graphics.drawable.GradientDrawable hg =
                 new android.graphics.drawable.GradientDrawable();
-        hg.setColor(dark ? 0x33FFFFFF : 0xFFDDD5F5);
+        hg.setColor(Theme.winHandle(a));
         hg.setCornerRadius(Ui.dp(a, 2));
         View handle = new View(a);
         handle.setBackground(hg);
@@ -90,7 +96,7 @@ final class SheetKit {
         x.setIncludeFontPadding(false);
         x.getPaint().setFakeBoldText(true);
         x.setTextColor(dark ? 0xFFB4ABBF : 0xFF6E6590);
-        x.setBackground(flat(a, 99f, dark ? 0xFF262B3A : 0xFFF4F1FF, 0, 0));
+        x.setBackground(flat(a, 99f, Theme.winField(a), 0, 0));
         x.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -141,8 +147,8 @@ final class SheetKit {
             ibg = dark ? 0xFF3A2229 : 0xFFFFECEE;
             ic = dark ? 0xFFFF8A98 : 0xFFE03E52;
         } else {
-            ibg = dark ? 0xFF2A2740 : 0xFFEFEAFF;
-            ic = dark ? 0xFFC5BAF3 : 0xFF6C4DFF;
+            ibg = Ui.withAlpha(Theme.accent(a), dark ? 0x33 : 0x1F);
+            ic = dark ? Theme.mix(Theme.accent(a), 0xFFFFFFFF, 0.35f) : Theme.accentDeep(a);
         }
         TextView ic1 = new TextView(a);
         ic1.setText(icon);
@@ -208,9 +214,10 @@ final class SheetKit {
             b.setBackground(Ui.gradient(a, 14f, Theme.accentFrom(a), Theme.accentTo(a)));
             Ui.elev(b, 2);
         } else {
-            b.setTextColor(dark ? 0xFFB4ABBF : 0xFF5F577C);
-            b.setBackground(flat(a, 14f, dark ? 0xFF23272F : 0xFFF6F4FC,
-                    Math.max(1, Ui.dp(a, 1)), dark ? 0x22FFFFFF : 0xFFE6E0F7));
+            b.setTextColor(dark ? Theme.mix(0xFFB4ABBF, Theme.accent(a), 0.25f)
+                    : Theme.mix(0xFF5F577C, Theme.accent(a), 0.25f));
+            b.setBackground(flat(a, 14f, Theme.winField(a),
+                    Math.max(1, Ui.dp(a, 1)), Theme.winFieldLine(a)));
         }
         b.setOnClickListener(l);
         return b;

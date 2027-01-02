@@ -68,7 +68,7 @@ final class IntroSheet {
         android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
         hg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hg.setCornerRadius(Ui.dp(a, 99));
-        hg.setColor(dark ? 0xFF3A3352 : 0xFFDDD5F5);
+        hg.setColor(Theme.winHandle(a));
         handle.setBackground(hg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -83,7 +83,7 @@ final class IntroSheet {
 
         TextView title = new TextView(a);
         android.text.SpannableString ts = new android.text.SpannableString("● 软件介绍");
-        ts.setSpan(new android.text.style.ForegroundColorSpan(0xFF7C5CFF), 0, 1,
+        ts.setSpan(new android.text.style.ForegroundColorSpan(Theme.accent(a)), 0, 1,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         title.setText(ts);
         title.setTextSize(17f);
@@ -98,7 +98,7 @@ final class IntroSheet {
         x.setGravity(Gravity.CENTER);
         x.setIncludeFontPadding(false);
         x.setTextColor(dark ? 0xFFC9C2DC : 0xFF6E6590);
-        x.setBackground(Ui.solid(a, 99f, dark ? 0xFF2B2540 : 0xFFF4F1FF));
+        x.setBackground(Ui.solid(a, 99f, Theme.winField(a)));
         head.addView(x, new LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)));
         x.setOnClickListener(new View.OnClickListener() {
             @Override

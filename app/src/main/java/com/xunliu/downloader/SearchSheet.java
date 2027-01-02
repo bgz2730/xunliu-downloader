@@ -695,13 +695,13 @@ public final class SearchSheet {
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
             g.setCornerRadius(Ui.dp(act, 2f));
-            g.setColor(dark ? 0xFF4C405A : 0xFFCBD5E1);
+            g.setColor(Theme.winHandle(act));
             hd.setBackground(g);
         }
 
         // 关闭钮：26dp 圆 + #E2E8F0 底
-        tint(d, R.id.searchClose, dark ? 0xFF232934 : 0xFFE2E8F0, 99f, act);
-        tint(d, R.id.searchClear, dark ? 0xFF232934 : 0xFFE2E8F0, 99f, act);
+        tint(d, R.id.searchClose, Theme.winField(act), 99f, act);
+        tint(d, R.id.searchClear, Theme.winField(act), 99f, act);
 
         // 稿里没有整条分隔线，直接收掉
         View div = d.findViewById(R.id.searchDivider);
@@ -714,9 +714,9 @@ public final class SearchSheet {
         if (box != null) {
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-            g.setColor(dark ? 0xFF191D24 : 0xFFFFFFFF);
+            g.setColor(Theme.winTop(act));
             g.setCornerRadius(Ui.dp(act, 13f));
-            g.setStroke(Math.max(1, Ui.dp(act, 1f)), dark ? 0xFF303844 : 0xFFCBD5E1);
+            g.setStroke(Math.max(1, Ui.dp(act, 1f)), Theme.winFieldLine(act));
             box.setBackground(g);
         }
         TextView ico = d.findViewById(R.id.searchInputIco);

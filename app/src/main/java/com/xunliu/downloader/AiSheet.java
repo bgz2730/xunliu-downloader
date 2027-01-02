@@ -246,7 +246,7 @@ public final class AiSheet {
         View handle = new View(act);
         GradientDrawable hbg = new GradientDrawable();
         hbg.setCornerRadius(dp(act, 2));
-        hbg.setColor(Ui.isDark(act) ? 0xFF443B62 : 0xFFDCD4F5);
+        hbg.setColor(Theme.winHandle(act));
         handle.setBackground(hbg);
         LinearLayout.LayoutParams hlp2 = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 4));
         hlp2.gravity = Gravity.CENTER_HORIZONTAL;
@@ -2487,10 +2487,11 @@ public final class AiSheet {
 
     /** 聊天面板底板：30dp 圆角 + 白 97% + 1px 白边（稿 .chat-sheet） */
     private static GradientDrawable chatSheetBg(Activity act, float radiusDp) {
-        GradientDrawable g = new GradientDrawable();
+        // 2.30.469：AI 聊天大圆角底板跟当前主题配色走
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Theme.winTop(act), Theme.winBottom(act)});
         g.setCornerRadius(dp(act, radiusDp));
-        g.setColor(Ui.isDark(act) ? 0xF21A1526 : 0xF7FBFAFF);
-        g.setStroke(Math.max(1, dp(act, 1)), Ui.isDark(act) ? 0xFF3A3152 : 0xFFFFFFFF);
+        g.setStroke(Math.max(1, dp(act, 1)), Theme.winStroke(act));
         return g;
     }
 

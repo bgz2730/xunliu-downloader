@@ -64,10 +64,9 @@ public class AboutActivity extends AppCompatActivity {
                 android.graphics.drawable.GradientDrawable cg =
                         new android.graphics.drawable.GradientDrawable(
                                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                dk ? new int[]{0xFF1D2229, 0xFF171C24}
-                                        : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                                new int[]{Theme.winTop(this), Theme.winBottom(this)});
                 cg.setCornerRadius(Ui.dp(this, 24));
-                cg.setStroke(Math.max(1, Ui.dp(this, 1)), dk ? 0x26FFFFFF : 0xEBFFFFFF);
+                cg.setStroke(Math.max(1, Ui.dp(this, 1)), Theme.winStroke(this));
                 v.setBackground(cg);
                 Ui.elev(v, 8);
             }

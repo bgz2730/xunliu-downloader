@@ -43,9 +43,9 @@ final class RepoManager {
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                        new int[]{Theme.winTop(a), Theme.winBottom(a)});
         bg.setCornerRadius(Ui.dp(a, 24));
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         wrap.setBackground(bg);
         wrap.setClipToOutline(true);
         Ui.elev(wrap, 10);
@@ -54,7 +54,7 @@ final class RepoManager {
         android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
         hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(a, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hb.setColor(Theme.winHandle(a));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -164,7 +164,7 @@ final class RepoManager {
                 ? (dark ? 0xFF1B2027 : 0xFFFFFFFF)
                 : (dark ? 0xFF20252E : 0xFFF8FAFC));
         g.setStroke(Math.max(1, Ui.dp(a, focused ? 2 : 1)),
-                focused ? 0xFF3B82F6 : (dark ? 0xFF2E3846 : 0xFFDBE4F0));
+                focused ? 0xFF3B82F6 : (Theme.winHandle(a)));
         return g;
     }
 
@@ -236,11 +236,11 @@ final class RepoManager {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
         android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Theme.winTop(a), Theme.winBottom(a)});
         bg.setCornerRadius(Ui.dp(a, 24));
-        bg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         card.setBackground(bg);
         card.setClipToOutline(true);
         Ui.elev(card, 10);
@@ -250,7 +250,7 @@ final class RepoManager {
         android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
         hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(a, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hb.setColor(Theme.winHandle(a));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -581,12 +581,11 @@ final class RepoManager {
         android.graphics.drawable.GradientDrawable g =
                 new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        g.setCornerRadius(Ui.dp(e.getContext(), 12));
-        g.setColor(focused
-                ? (dark ? 0xFF1B2027 : 0xFFFFFFFF)
-                : (dark ? 0xFF20252E : 0xFFF8FAFC));
-        g.setStroke(Math.max(1, Ui.dp(e.getContext(), focused ? 2 : 1)),
-                focused ? 0xFF3B82F6 : (dark ? 0xFF2E3846 : 0xFFDBE4F0));
+        android.content.Context ctx = e.getContext();
+        g.setCornerRadius(Ui.dp(ctx, 12));
+        g.setColor(focused ? Theme.winTop(ctx) : Theme.winField(ctx));
+        g.setStroke(Math.max(1, Ui.dp(ctx, focused ? 2 : 1)),
+                focused ? Theme.accent(ctx) : Theme.winFieldLine(ctx));
         e.setBackground(g);
     }
 
@@ -1011,11 +1010,12 @@ final class RepoManager {
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(Ui.dp(a, 15), Ui.dp(a, 12), Ui.dp(a, 15), Ui.dp(a, 15));
-        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
-        cbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        android.graphics.drawable.GradientDrawable cbg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Theme.winTop(a), Theme.winBottom(a)});
         cbg.setCornerRadius(Ui.dp(a, 24));
-        cbg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
-        cbg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        cbg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         wrap.setBackground(cbg);
         wrap.setClipToOutline(true);
         Ui.elev(wrap, 10);
@@ -1025,7 +1025,7 @@ final class RepoManager {
         android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
         hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(a, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hb.setColor(Theme.winHandle(a));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;

@@ -233,8 +233,9 @@ final class MenuSheet {
         android.graphics.drawable.GradientDrawable sbg = new android.graphics.drawable.GradientDrawable();
         sbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         sbg.setCornerRadius(Ui.dp(act, 15));
-        sbg.setColor(dark ? 0xFF20252E : 0xFFF8FAFC);
-        sbg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0xFF2E3846 : 0xFFEAF0F8);
+        // 2.30.469：长文本窗内框跟窗口主题配色走
+        sbg.setColor(Theme.winField(act));
+        sbg.setStroke(Math.max(1, Ui.dp(act, 1)), Theme.winFieldLine(act));
         scroll.setBackground(sbg);
         int sp = Ui.dp(act, 12);
         scroll.setPadding(sp, sp, sp, sp);

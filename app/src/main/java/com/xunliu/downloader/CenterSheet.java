@@ -37,10 +37,11 @@ final class CenterSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
 
+        // 2.30.469：大圆角窗口卡面/描边/把手全部取当前主题配色，切配色后所有弹窗一起变
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                new int[]{Theme.winTop(a), Theme.winBottom(a)});
         bg.setCornerRadius(Ui.dp(a, 24));
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         card.setBackground(bg);
         card.setClipToOutline(true);
         Ui.elev(card, 10);
@@ -50,7 +51,7 @@ final class CenterSheet {
         GradientDrawable hb = new GradientDrawable();
         hb.setShape(GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(a, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hb.setColor(Theme.winHandle(a));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -97,7 +98,7 @@ final class CenterSheet {
                 close.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
                 GradientDrawable cbg = new GradientDrawable();
                 cbg.setShape(GradientDrawable.OVAL);
-                cbg.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+                cbg.setColor(Theme.winField(a));
                 close.setBackground(cbg);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26));
                 clp.leftMargin = Ui.dp(a, 8);
@@ -124,10 +125,8 @@ final class CenterSheet {
         b.setIncludeFontPadding(false);
         b.getPaint().setFakeBoldText(true);
         b.setTextColor(Color.WHITE);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF3B82F6, 0xFF2563EB});
-        g.setCornerRadius(Ui.dp(a, 13));
-        b.setBackground(g);
+        // 2.30.469：主按钮渐变跟当前主题强调色（原来写死蓝）
+        b.setBackground(Ui.gradient(a, 13f, Theme.accentFrom(a), Theme.accentTo(a)));
         Ui.elev(b, 4);
         Anim.press(b, 0.98f);
         return b;
@@ -143,11 +142,13 @@ final class CenterSheet {
         b.setSingleLine(true);
         b.setIncludeFontPadding(false);
         b.getPaint().setFakeBoldText(true);
-        b.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+        int accent = Theme.accent(a);
+        b.setTextColor(dark ? Theme.mix(0xFFA8B3C4, accent, 0.28f)
+                : Theme.mix(0xFF475569, accent, 0.30f));
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.RECTANGLE);
         g.setCornerRadius(Ui.dp(a, 13));
-        g.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        g.setColor(Theme.winField(a));
         b.setBackground(g);
         Anim.press(b, 0.98f);
         return b;
@@ -186,10 +187,9 @@ final class CenterSheet {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.RECTANGLE);
         g.setCornerRadius(Ui.dp(a, 12));
-        g.setColor(focused ? (dark ? 0xFF1B2027 : 0xFFFFFFFF)
-                : (dark ? 0xFF20252E : 0xFFF8FAFC));
+        g.setColor(focused ? Theme.winTop(a) : Theme.winField(a));
         g.setStroke(Math.max(1, Ui.dp(a, focused ? 2 : 1)),
-                focused ? 0xFF3B82F6 : (dark ? 0xFF2E3846 : 0xFFDBE4F0));
+                focused ? Theme.accent(a) : Theme.winFieldLine(a));
         return g;
     }
 
@@ -203,11 +203,11 @@ final class CenterSheet {
         g.setShape(GradientDrawable.RECTANGLE);
         g.setCornerRadius(Ui.dp(a, 15));
         if (selected) {
-            g.setColor(dark ? 0xFF1E3252 : 0xFFEAF3FF);
-            g.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF3B82F6 : 0xFFBFD8FF);
+            g.setColor(Theme.winSelBg(a));
+            g.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winSelLine(a));
         } else {
-            g.setColor(dark ? 0xFF20252E : 0xFFF8FAFC);
-            g.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0xFF2E3846 : 0xFFEAF0F8);
+            g.setColor(Theme.winField(a));
+            g.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winFieldLine(a));
         }
         row.setBackground(g);
         row.setPadding(Ui.dp(a, 12), Ui.dp(a, 11), Ui.dp(a, 12), Ui.dp(a, 11));
@@ -222,7 +222,7 @@ final class CenterSheet {
         TextView nm = new TextView(a);
         nm.setText(label == null ? "" : label);
         nm.setTextSize(13.5f);
-        nm.setTextColor(selected ? (dark ? 0xFF93C5FD : 0xFF1D4ED8)
+        nm.setTextColor(selected ? Theme.winSelInk(a)
                 : (dark ? 0xFFF1F5F9 : 0xFF0F172A));
         nm.getPaint().setFakeBoldText(selected);
         tx.addView(nm);
@@ -242,7 +242,7 @@ final class CenterSheet {
         ch.setGravity(Gravity.CENTER);
         ch.setIncludeFontPadding(false);
         ch.getPaint().setFakeBoldText(true);
-        ch.setTextColor(selected ? (dark ? 0xFF93C5FD : 0xFF2563EB)
+        ch.setTextColor(selected ? Theme.winSelInk(a)
                 : (dark ? 0xFF6E7A8A : 0xFF94A3B8));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.leftMargin = Ui.dp(a, 8);
@@ -298,11 +298,10 @@ final class CenterSheet {
     static void adoptWhite(final Activity a, final Dialog d, final View card, int fixedHeight) {
         if (d instanceof SheetDialog) ((SheetDialog) d).locked = true;
         if (card != null) {
-            boolean dark = Ui.isDark(a);
             GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                    new int[]{Theme.winTop(a), Theme.winBottom(a)});
             bg.setCornerRadius(Ui.dp(a, 24));
-            bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+            bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
             card.setBackground(bg);
             card.setClipToOutline(true);
             Ui.elev(card, 10);

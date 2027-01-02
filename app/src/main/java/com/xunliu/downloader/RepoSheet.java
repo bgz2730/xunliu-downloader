@@ -2091,12 +2091,13 @@ public final class RepoSheet {
         int px = Ui.dp(act, 20);
         wrap.setPadding(px, px, px, Ui.dp(act, 18));
 
+        // 2.30.469：取版本等待卡也跟主题配色走
         android.graphics.drawable.GradientDrawable cardBg =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        dark ? new int[]{0xFF1E242D, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF8FBFF});
+                        new int[]{Theme.winTop(act), Theme.winBottom(act)});
         cardBg.setCornerRadius(Ui.dp(act, 26));
-        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xE6FFFFFF);
+        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), Theme.winStroke(act));
         wrap.setBackground(cardBg);
         wrap.setClipToOutline(true);
         Ui.elev(wrap, 10);

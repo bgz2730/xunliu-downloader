@@ -358,13 +358,13 @@ public final class SelfUpdate {
         final LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClipToOutline(true);
+        // 2.30.469：更新弹窗卡面跟主题配色走
         android.graphics.drawable.GradientDrawable cardBg =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        dark ? new int[]{0xFF1A2130, 0xFF11141B} : new int[]{0xFFFFFFFF, 0xFFF6F7FE});
+                        new int[]{Theme.winTop(act), Theme.winBottom(act)});
         cardBg.setCornerRadius(Ui.dp(act, 24));
-        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)),
-                dark ? Ui.withAlpha(accent, 0x40) : 0x14000000);
+        cardBg.setStroke(Math.max(1, Ui.dp(act, 1)), Theme.winStroke(act));
         card.setBackground(cardBg);
         Ui.elev(card, 8);
 

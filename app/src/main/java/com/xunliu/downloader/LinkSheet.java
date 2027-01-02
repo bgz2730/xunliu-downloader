@@ -138,7 +138,7 @@ public final class LinkSheet {
         GradientDrawable hg = new GradientDrawable();
         hg.setShape(GradientDrawable.RECTANGLE);
         hg.setCornerRadius(Ui.dp(a, 99));
-        hg.setColor(0xFFDDD5F5);
+        hg.setColor(Theme.winHandle(a));
         handle.setBackground(hg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -185,7 +185,7 @@ public final class LinkSheet {
         closeX.setTextColor(0xFF6F6590);
         GradientDrawable cb = new GradientDrawable();
         cb.setShape(GradientDrawable.OVAL);
-        cb.setColor(0xFFF4F1FF);
+        cb.setColor(Theme.winField(a));
         closeX.setBackground(cb);
         LinearLayout.LayoutParams cxlp = new LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30));
         cxlp.leftMargin = Ui.dp(a, 10);

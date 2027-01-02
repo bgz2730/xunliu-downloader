@@ -117,9 +117,51 @@ public final class Theme {
         return Ui.isDark(c) ? 0xFF161A20 : 0xFFFFFFFF;
     }
 
-    /** 弹窗底：几乎不透明，避免下层内容透上来。 */
+    /** 弹窗底：几乎不透明，避免下层内容透上来；浅/深都混入当前主题色，切配色整套窗口跟着换。 */
     public static int windowBg(Context c) {
-        return Ui.isDark(c) ? 0xFF0E1116 : 0xFFF5F9FF;
+        return winBottom(c);
+    }
+
+    /** 2.30.469：统一大圆角窗口（弹窗/浮层）卡面 —— 浅色白里混主题色，深色板岩里混主题色。 */
+    public static int winTop(Context c) {
+        return Ui.isDark(c) ? mix(0xFF1D2229, p(c)[2], 0.12f) : mix(0xFFFFFFFF, p(c)[2], 0.045f);
+    }
+
+    public static int winBottom(Context c) {
+        return Ui.isDark(c) ? mix(0xFF171C24, p(c)[2], 0.07f) : mix(0xFFFFFFFF, p(c)[5], 0.75f);
+    }
+
+    /** 窗口描边：浅色主题色混白，深色白里混主题色。 */
+    public static int winStroke(Context c) {
+        return Ui.isDark(c) ? withAlpha(mix(0xFFFFFFFF, p(c)[2], 0.45f), 0x33)
+                : withAlpha(mix(0xFFFFFFFF, p(c)[2], 0.30f), 0xF0);
+    }
+
+    /** 窗口顶部把手 / 半透明小条。 */
+    public static int winHandle(Context c) {
+        return Ui.isDark(c) ? mix(0xFF2E3846, p(c)[2], 0.38f) : mix(0xFFDBE3EF, p(c)[2], 0.36f);
+    }
+
+    /** 窗口内浅底块（圆形关闭钮、输入框、未选行）。 */
+    public static int winField(Context c) {
+        return Ui.isDark(c) ? mix(0xFF262D38, p(c)[2], 0.18f) : mix(0xFFF1F5F9, p(c)[2], 0.10f);
+    }
+
+    public static int winFieldLine(Context c) {
+        return Ui.isDark(c) ? mix(0xFF2E3846, p(c)[2], 0.25f) : mix(0xFFE2E8F0, p(c)[2], 0.24f);
+    }
+
+    /** 窗口内选中态（选项卡、当前项）：主题色淡底 + 主题色描边 + 主题色深字。 */
+    public static int winSelBg(Context c) {
+        return Ui.isDark(c) ? mix(0xFF1D2229, p(c)[2], 0.26f) : mix(0xFFFFFFFF, p(c)[2], 0.10f);
+    }
+
+    public static int winSelLine(Context c) {
+        return withAlpha(p(c)[2], Ui.isDark(c) ? 0xB0 : 0x90);
+    }
+
+    public static int winSelInk(Context c) {
+        return Ui.isDark(c) ? mix(p(c)[2], 0xFFFFFFFF, 0.38f) : accentDeep(c);
     }
 
     /** 新图标 / 启动图里的品牌主色（生成资源时对齐用）。 */

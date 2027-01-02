@@ -1303,7 +1303,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(noticeRect(0xFFFFFFFF, 24f, 0));
+        // 2.30.469：公告详情大圆角卡跟主题配色走
+        android.graphics.drawable.GradientDrawable ndBg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Theme.winTop(this), Theme.winBottom(this)});
+        ndBg.setCornerRadius(dp(24));
+        ndBg.setStroke(Math.max(1, dp(1)), Theme.winStroke(this));
+        card.setBackground(ndBg);
         card.setClipToOutline(true);
         try { card.setElevation(dp(22)); } catch (Throwable ignored) {}
 
@@ -1356,7 +1363,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             close.setGravity(Gravity.CENTER);
             close.setIncludeFontPadding(false);
             close.setTextColor(0xFF64748B);
-            close.setBackground(noticeRect(0xFFF1F5F9, 16f, 0));
+            close.setBackground(noticeRect(Theme.winField(this), 16f, 0));
             close.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1381,7 +1388,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         body.setTextColor(0xFF334155);
         body.setPadding(dp(16), dp(14), dp(16), dp(14));
         body.setMinHeight(dp(76));
-        body.setBackground(noticeRect(0xFFF8FAFC, 16f, 0xFFEEF2F6));
+        body.setBackground(noticeRect(Theme.winField(this), 16f, Theme.winFieldLine(this)));
         sv.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
         String plainBody = it.body == null ? "" : it.body;
         boolean longBody = plainBody.length() > 240 || plainBody.split("\n", -1).length > 9;
@@ -1522,7 +1529,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private android.graphics.drawable.GradientDrawable noticeBtnGrad() {
         android.graphics.drawable.GradientDrawable g =
                 new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[]{0xFF3B82F6, 0xFF2563EB});
+                        new int[]{Theme.accentFrom(this), Theme.accentTo(this)});
         g.setCornerRadius(dp(14));
         return g;
     }
@@ -4199,12 +4206,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
 
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
+        // 2.30.469：主题配色弹窗本身就是大圆角窗口，卡面/描边/把手同样取当前主题配色
         android.graphics.drawable.GradientDrawable sbg =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+                        new int[]{Theme.winTop(this), Theme.winBottom(this)});
         sbg.setCornerRadius(dp(24));
-        sbg.setStroke(Math.max(1, dp(1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        sbg.setStroke(Math.max(1, dp(1)), Theme.winStroke(this));
         sheet.setBackground(sbg);
         sheet.setClipToOutline(true);
         Ui.elev(sheet, 10);
@@ -4217,7 +4225,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new android.graphics.drawable.GradientDrawable();
         hg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hg.setCornerRadius(dp(99));
-        hg.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        hg.setColor(Theme.winHandle(this));
         handle.setBackground(hg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(36), dp(4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -4258,7 +4266,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         x.setGravity(Gravity.CENTER);
         x.setIncludeFontPadding(false);
         x.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
-        x.setBackground(Ui.solid(this, 99f, dark ? 0xFF262D38 : 0xFFF1F5F9));
+        x.setBackground(Ui.solid(this, 99f, Theme.winField(this)));
         head.addView(x, new LinearLayout.LayoutParams(dp(26), dp(26)));
         x.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -4295,13 +4303,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         dk.setGravity(Gravity.CENTER);
         dk.setIncludeFontPadding(false);
         dk.getPaint().setFakeBoldText(true);
-        dk.setTextColor(dark ? 0xFFBFAEFF : 0xFF6C4DFF);
+        dk.setTextColor(Theme.winSelInk(this));
         android.graphics.drawable.GradientDrawable dbg =
                 new android.graphics.drawable.GradientDrawable();
         dbg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         dbg.setCornerRadius(dp(14));
-        dbg.setColor(dark ? 0xFF221E30 : 0xFFF4F1FF);
-        dbg.setStroke(Math.max(1, dp(1)), dark ? 0xFF322C46 : 0xFFDDD3FF);
+        dbg.setColor(Theme.winField(this));
+        dbg.setStroke(Math.max(1, dp(1)), Theme.winFieldLine(this));
         dk.setBackground(dbg);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(44));
         dlp.topMargin = dp(5);
@@ -4337,9 +4345,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                 new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         g.setCornerRadius(dp(16));
-        g.setColor(on ? (dark ? 0xFF2C2444 : 0xFFF3EEFF) : (dark ? 0xFF221E30 : 0xFFFAF9FF));
-        g.setStroke(on ? dp(1.5f) : Math.max(1, dp(1)), on ? 0xFF7C5CFF
-                : (dark ? 0xFF322C46 : 0xFFECE7FC));
+        g.setColor(on ? Theme.winSelBg(this) : Theme.winField(this));
+        g.setStroke(on ? dp(1.5f) : Math.max(1, dp(1)), on ? Theme.winSelLine(this)
+                : Theme.winFieldLine(this));
         card.setBackground(g);
         card.setPadding(dp(10), dp(10), dp(10), dp(10));
         Anim.press(card, 0.98f);
@@ -4361,7 +4369,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         ok.setIncludeFontPadding(false);
         ok.setGravity(Gravity.END);
         ok.getPaint().setFakeBoldText(true);
-        ok.setTextColor(0xFF6C4DFF);
+        ok.setTextColor(Theme.winSelInk(this));
         swRow.addView(ok, new LinearLayout.LayoutParams(0, -2, 1f));
 
         // 名字行：名字 + 「当前」小标
@@ -4377,7 +4385,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         nm.setTextSize(13.5f);
         nm.setIncludeFontPadding(false);
         nm.getPaint().setFakeBoldText(true);
-        nm.setTextColor(on ? (dark ? 0xFFBFAEFF : 0xFF6C4DFF) : inkMain);
+        nm.setTextColor(on ? Theme.winSelInk(this) : inkMain);
         nmRow.addView(nm);
 
         if (on) {
@@ -4388,7 +4396,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             tag.setGravity(Gravity.CENTER);
             tag.getPaint().setFakeBoldText(true);
             tag.setTextColor(0xFFFFFFFF);
-            tag.setBackground(Ui.solid(this, 99f, 0xFF7C5CFF));
+            tag.setBackground(Ui.solid(this, 99f, Theme.accent(this)));
             tag.setPadding(dp(5), dp(1), dp(5), dp(1));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
             tlp.leftMargin = dp(5);

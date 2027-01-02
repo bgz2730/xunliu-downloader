@@ -86,9 +86,13 @@ final class PickAppSheet {
         float r28 = Ui.dp(a, 28);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(0xFFFFFFFF);
+        // 2.30.469：选应用弹窗固定白底深字，改用「白里混主题色」保可读又跟配色走
+        int pkAccent = Theme.accent(a);
+        bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Theme.mix(0xFFFFFFFF, pkAccent, 0.045f),
+                        Theme.mix(0xFFFFFFFF, pkAccent, 0.10f)});
         bg.setCornerRadii(new float[]{r28, r28, r28, r28, 0, 0, 0, 0});
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), 0xFFECE6FF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.mix(0xFFECE6FF, pkAccent, 0.35f));
         sheet.setBackground(bg);
         sheet.setClipToOutline(true);
 
@@ -121,7 +125,7 @@ final class PickAppSheet {
         x.setTextColor(0xFF6E6590);
         GradientDrawable xb = new GradientDrawable();
         xb.setShape(GradientDrawable.OVAL);
-        xb.setColor(0xFFF4F1FF);
+        xb.setColor(Theme.mix(0xFFF4F1FF, pkAccent, 0.12f));
         x.setBackground(xb);
         LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 30));
         xlp.leftMargin = Ui.dp(a, 8);
@@ -152,8 +156,8 @@ final class PickAppSheet {
         GradientDrawable sbg = new GradientDrawable();
         sbg.setShape(GradientDrawable.RECTANGLE);
         sbg.setCornerRadius(Ui.dp(a, 14));
-        sbg.setColor(0xFFF5F3FB);
-        sbg.setStroke(Math.max(1, Ui.dp(a, 1.5f)), 0xFFE4DDF8);
+        sbg.setColor(Theme.mix(0xFFF5F3FB, pkAccent, 0.10f));
+        sbg.setStroke(Math.max(1, Ui.dp(a, 1.5f)), Theme.mix(0xFFE4DDF8, pkAccent, 0.30f));
         searchBox.setBackground(sbg);
         searchBox.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
         LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(-1, Ui.dp(a, 42));

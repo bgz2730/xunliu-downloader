@@ -40,7 +40,7 @@ final class SortSheet {
         final boolean dark = Ui.isDark(a);
         final int inkMain = dark ? 0xFFF2EFFA : 0xFF1B1630;
         final int inkSub = dark ? 0xFF9A93AE : 0xFF817996;
-        final int accent = 0xFF6C4DFF;
+        final int accent = Theme.accent(a);
 
         final Dialog d = new SheetDialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -78,7 +78,7 @@ final class SortSheet {
         x.setGravity(Gravity.CENTER);
         x.setIncludeFontPadding(false);
         x.setTextColor(dark ? 0xFFC9C2DC : 0xFF6E6590);
-        x.setBackground(Ui.solid(a, 99f, dark ? 0xFF2B2540 : 0xFFF4F1FF));
+        x.setBackground(Ui.solid(a, 99f, Theme.winField(a)));
         head.addView(x, new LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)));
         x.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -113,7 +113,7 @@ final class SortSheet {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         g.setCornerRadius(Ui.dp(c, 99));
-        g.setColor(Ui.isDark(c) ? 0xFF3A3352 : 0xFFDDD5F5);
+        g.setColor(Theme.winHandle(c));
         v.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 4));
         lp.gravity = Gravity.CENTER_HORIZONTAL;

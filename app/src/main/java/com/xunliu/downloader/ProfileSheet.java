@@ -82,8 +82,8 @@ final class ProfileSheet {
             GradientDrawable cardBg = new GradientDrawable();
             cardBg.setShape(GradientDrawable.RECTANGLE);
             cardBg.setCornerRadius(Ui.dp(a, SheetKit.R));
-            cardBg.setColor(0xFFFFFFFF);
-            cardBg.setStroke(Math.max(1, Ui.dp(a, 1.5f)), 0xFFECE6FF);
+            cardBg.setColor(Theme.winTop(a));
+            cardBg.setStroke(Math.max(1, Ui.dp(a, 1.5f)), Theme.winStroke(a));
             card.setBackground(cardBg);
             card.setClipToOutline(true);
             card.setPadding(0, 0, 0, 0);
@@ -93,7 +93,7 @@ final class ProfileSheet {
             GradientDrawable gg = new GradientDrawable();
             gg.setShape(GradientDrawable.RECTANGLE);
             gg.setCornerRadius(Ui.dp(a, 99));
-            gg.setColor(0xFFE2DCF5);
+            gg.setColor(Theme.winHandle(a));
             grip.setBackground(gg);
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Ui.dp(a, 40), Ui.dp(a, 4));
             glp.gravity = Gravity.CENTER_HORIZONTAL;

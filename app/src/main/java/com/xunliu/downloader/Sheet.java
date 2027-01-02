@@ -256,7 +256,7 @@ public final class Sheet {
         if (box.getChildCount() > 0 && "grabber".equals(box.getChildAt(0).getTag())) return;
         View bar = new View(a);
         bar.setTag("grabber");
-        bar.setBackground(Ui.solid(a, 3f, Ui.withAlpha(Ui.textHint(a), 120)));
+        bar.setBackground(Ui.solid(a, 3f, Theme.winHandle(a)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 4));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         lp.bottomMargin = Ui.dp(a, 14);
@@ -298,8 +298,9 @@ public final class Sheet {
         final int rr = Ui.dp(a, PIERCE_TOP_R_DP);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        g.setColor(dark ? 0xFF14171C : 0xFFFFFFFF);
-        g.setStroke(Math.max(1, Ui.dp(a, 1f)), dark ? 0x1AFFFFFF : 0x0F111827);
+        // 2.30.469：搜索 / 仓库详情这类穿透卡也跟主题配色走
+        g.setColor(Theme.windowBg(a));
+        g.setStroke(Math.max(1, Ui.dp(a, 1f)), Theme.winStroke(a));
         g.setCornerRadii(new float[]{rr, rr, rr, rr, 0, 0, 0, 0});
         card.setBackground(g);
         card.setClipToOutline(true);
@@ -323,7 +324,7 @@ public final class Sheet {
                 new android.graphics.drawable.GradientDrawable();
         gg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         gg.setCornerRadius(gh / 2f);
-        gg.setColor(Ui.isDark(a) ? 0xFF4C405A : 0xFFDCD4F5);
+        gg.setColor(Theme.winHandle(a));
         bar.setBackground(gg);
         android.widget.FrameLayout.LayoutParams glp =
                 new android.widget.FrameLayout.LayoutParams(gw, gh);

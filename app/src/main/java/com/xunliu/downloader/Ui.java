@@ -615,8 +615,9 @@ public final class Ui {
             public Drawable build() {
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(c, radiusDp));
-                g.setColor(isDark(c) ? 0xFF14171C : 0xFFFFFFFF);
-                g.setStroke(Math.max(1, dp(c, 1f)), isDark(c) ? 0x1AFFFFFF : 0x0F111827);
+                // 2.30.469：窗口底跟当前主题配色走，不再固定白 / 板岩黑
+                g.setColor(Theme.windowBg(c));
+                g.setStroke(Math.max(1, dp(c, 1f)), Theme.winStroke(c));
                 return g;
             }
         });
@@ -637,8 +638,9 @@ public final class Ui {
         if (isLiquid(c)) {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(rad);
-            g.setColor(isDark(c) ? 0xFF14171C : 0xFFFFFFFF);
-            g.setStroke(dp(c, 1f), rimLine(c));
+            // 2.30.469：液态玻璃的弹窗底原来写死白/板岩黑，切主题配色后窗口不跟着变
+            g.setColor(Theme.windowBg(c));
+            g.setStroke(dp(c, 1f), Theme.winStroke(c));
             return g;
         }
         int base = Theme.windowBg(c);

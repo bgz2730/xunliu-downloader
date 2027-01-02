@@ -12,7 +12,15 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.468（本版）\n\n"
+                "v2.30.469（本版）\n\n"
+                        + "全应用大圆角窗口跟随主题配色（6 套配色切换后整套窗口换皮）：\n"
+                        + "① 统一居中卡 CenterSheet（设置项单选/子页/内存/下载任务/模型选择/令牌/权限自检/设备信息/公告/筛选/排序/介绍/链接/下载方式等 20 余处）的卡面渐变、描边、把手、关闭圆钮、输入框、选项卡选中态与主/次按钮全部改取 Theme.winTop/winBottom/winStroke/winHandle/winField/winFieldLine/winSel* 与 Theme.accent，不再写死白/深灰/蓝紫；\n"
+                        + "② 底部与穿透壳 Sheet：sheetBg / sheetFlat（含液态玻璃分支）/ pierceCard / 顶部把手统一跟主题配色；菜单长文本滚动块、搜索面板手柄/关闭钮/输入框同步；\n"
+                        + "③ GitHub 系列弹层 SheetKit.box/把手/✕/图标底色/胶囊、账号切换与粘贴板弹窗跟主题走；\n"
+                        + "④ 主题配色弹窗自身的卡面/描边/把手/配色选项卡/底部深浅切换钮/标签用当前主题色，切完再开就是新配色；\n"
+                        + "⑤ 其余锁定大圆角窗口逐个换皮：仓库管理（新建/删除/打开）、消息管理、GitHub 登录、自更新强制更新卡、仓库取版本等待卡、AI 聊天底板与把手、日志详情、选应用弹窗（白底深字改用白混主题色保可读）、作者卡皮肤、公告详情（含正文卡与「知道了」按钮）、关于页三张 24dp 卡；\n"
+                        + "⑥ Theme 新增窗口调色板：winTop/winBottom/winStroke/winHandle/winField/winFieldLine/winSelBg/winSelLine/winSelInk，windowBg 改走 winBottom，切主题时 Ui.clearShapes 清缓存同步重画。\n\n"
+                        + "v2.30.468\n\n"
                         + "设置页逐项功能检查修复（只动设置页及其直接挂钩）：\n"
                         + "① 修「下载线程」默认值错乱：Prefs.threads 兜底写死 12，跟注释、恢复默认开关、选择器推荐档（4/6/8）对不上；默认改回 8；线程选择器点「应用 N 线程」后设置行不回写旧数字，现在保存即刷新；\n"
                         + "② 修设置行改完读数不动：「国内镜像前缀」「账号池地址」「安全模式」保存/切换后行内胶囊还是旧值；「最多同时下载任务数」改完把 › 箭头弄丢，单选框还认不出当前项（1 条 vs 1 条（推荐））；选宠物后入口行也丢 ›；现在全部就地回写并保持箭头；\n"

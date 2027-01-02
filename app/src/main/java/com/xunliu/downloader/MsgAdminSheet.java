@@ -48,11 +48,12 @@ final class MsgAdminSheet {
         card.setOrientation(LinearLayout.VERTICAL);
         int px = Ui.dp(a, 16);
         card.setPadding(px, Ui.dp(a, 12), px, Ui.dp(a, 16));
-        GradientDrawable bg = new GradientDrawable();
+        // 2.30.469：大圆角窗口卡面跟主题配色走
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Theme.winTop(a), Theme.winBottom(a)});
         bg.setShape(GradientDrawable.RECTANGLE);
         bg.setCornerRadius(Ui.dp(a, 24));
-        bg.setColor(dark ? 0xFF1D2229 : 0xFFFFFFFF);
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xE6FFFFFF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         card.setBackground(bg);
         card.setClipToOutline(true);
         Ui.elev(card, 8);
@@ -62,7 +63,7 @@ final class MsgAdminSheet {
         GradientDrawable hb = new GradientDrawable();
         hb.setShape(GradientDrawable.RECTANGLE);
         hb.setCornerRadius(Ui.dp(a, 99));
-        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE4F0);
+        hb.setColor(Theme.winHandle(a));
         handle.setBackground(hb);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 34), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;

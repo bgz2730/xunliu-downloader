@@ -52,7 +52,7 @@ final class FilterSheet {
         final int cardBgOn = dark ? 0xFF2C2444 : 0xFFEFEAFF;
         final int lineOff = dark ? 0xFF322C46 : 0xFFEAE4FA;
         final int lineOn = dark ? 0xFF7C5CFF : 0xFF7C5CFF;
-        final int accent = 0xFF6C4DFF;
+        final int accent = Theme.accent(a);
 
         // 当前值先落进可选状态，点「应用」才回给首页
         final String[] cur = {
@@ -78,7 +78,7 @@ final class FilterSheet {
         android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
         hg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         hg.setCornerRadius(Ui.dp(a, 99));
-        hg.setColor(dark ? 0xFF3A3352 : 0xFFDDD5F5);
+        hg.setColor(Theme.winHandle(a));
         handle.setBackground(hg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -107,7 +107,7 @@ final class FilterSheet {
         x.setGravity(Gravity.CENTER);
         x.setIncludeFontPadding(false);
         x.setTextColor(dark ? 0xFFC9C2DC : 0xFF6E6590);
-        x.setBackground(Ui.solid(a, 99f, dark ? 0xFF2B2540 : 0xFFF4F1FF));
+        x.setBackground(Ui.solid(a, 99f, Theme.winField(a)));
         head.addView(x, new LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)));
         x.setOnClickListener(new View.OnClickListener() {
             @Override

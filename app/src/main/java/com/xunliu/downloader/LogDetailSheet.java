@@ -63,11 +63,12 @@ final class LogDetailSheet {
 
         LinearLayout sheet = new LinearLayout(a);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dark ? 0xFF1A1722 : 0xFFFFFFFF);
+        // 2.30.469：日志详情大圆角卡跟主题配色走
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Theme.winTop(a), Theme.winBottom(a)});
         bg.setCornerRadii(new float[]{
                 Ui.dp(a, 28), Ui.dp(a, 28), Ui.dp(a, 28), Ui.dp(a, 28), 0, 0, 0, 0});
-        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x22FFFFFF : 0xFFECE6FF);
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), Theme.winStroke(a));
         sheet.setBackground(bg);
         sheet.setClipToOutline(true);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -1);
@@ -77,7 +78,7 @@ final class LogDetailSheet {
 
         // 拖柄
         GradientDrawable hg = new GradientDrawable();
-        hg.setColor(dark ? 0x33FFFFFF : 0xFFDDD5F5);
+        hg.setColor(Theme.winHandle(a));
         hg.setCornerRadius(Ui.dp(a, 2));
         View handle = new View(a);
         handle.setBackground(hg);

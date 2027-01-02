@@ -200,6 +200,8 @@ final class CategoryPane {
     private int page = 0;
     private int reqSeq = 0;
     private boolean loading = false;
+    private boolean exhausted = false;
+    private Runnable pendingLoad;
 
     CategoryPane(Activity act, FrameLayout parent) {
         this.act = act;
@@ -379,7 +381,8 @@ final class CategoryPane {
                 page++;
                 if (subIdx > 0 && page >= 10) page = 0;   // 子类最多翻 10 批（500 条），再绕回第 1 批
                 if (subIdx == 0 && page >= c.base.length * 10) page = 0;
-                load();
+                exhausted = false;
+                scheduleLoad();
             }
         });
         Anim.press(refresh, 0.96f);
@@ -485,6 +488,16 @@ final class CategoryPane {
         });
         adapter.setShowCategory(false);
         list.setAdapter(adapter);
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0 || loading || exhausted || items.size() < 12 || !canLoadMore()) return;
+                LinearLayoutManager lm = (LinearLayoutManager) list.getLayoutManager();
+                if (lm == null) return;
+                int last = lm.findLastVisibleItemPosition();
+                if (last >= adapter.getItemCount() - 6) loadMore();
+            }
+        });
         detail.addView(list, new LinearLayout.LayoutParams(-1, -1));
     }
 
@@ -498,11 +511,16 @@ final class CategoryPane {
         if (kw.equals(extraKw)) return;
         extraKw = kw;
         page = 0;
-        load();
+        exhausted = false;
+        scheduleLoad();
     }
 
     private void showOverview() {
         reqSeq++;
+        if (pendingLoad != null) {
+            root.removeCallbacks(pendingLoad);
+            pendingLoad = null;
+        }
         loading = false;
         overview.setVisibility(View.VISIBLE);
         detail.setVisibility(View.GONE);
@@ -520,6 +538,7 @@ final class CategoryPane {
         overview.setVisibility(View.GONE);
         detail.setVisibility(View.VISIBLE);
         list.scrollToPosition(0);
+        exhausted = false;
         load();
     }
 
@@ -557,8 +576,9 @@ final class CategoryPane {
                     if (subIdx == si) return;
                     subIdx = si;
                     page = 0;
+                    exhausted = false;
                     buildChips();
-                    load();
+                    scheduleLoad();
                 }
             });
             Anim.press(chip, 0.96f);
@@ -572,11 +592,23 @@ final class CategoryPane {
         return q.replaceAll("\\s*stars:>\\d+", "").trim();
     }
 
-    private String currentQuery() {
+    private void scheduleLoad() {
+        if (pendingLoad != null) root.removeCallbacks(pendingLoad);
+        pendingLoad = new Runnable() {
+            @Override
+            public void run() {
+                pendingLoad = null;
+                load();
+            }
+        };
+        root.postDelayed(pendingLoad, 220);
+    }
+
+    private String queryForPage(int p) {
         Cat c = CATS[catIdx];
         String q;
         if (subIdx == 0) {
-            q = c.base[Math.floorMod(page, c.base.length)];
+            q = c.base[Math.floorMod(p, c.base.length)];
         } else {
             q = c.queries[Math.min(subIdx - 1, c.queries.length - 1)];
         }
@@ -585,81 +617,158 @@ final class CategoryPane {
         return q;
     }
 
-    private int apiPage() {
+    private int apiPageFor(int p) {
         Cat c = CATS[catIdx];
-        if (subIdx == 0) return page / Math.max(1, c.base.length) + 1;
-        return page + 1;
+        if (subIdx == 0) return p / Math.max(1, c.base.length) + 1;
+        return p + 1;
     }
 
-    private String fallbackQuery() {
+    private boolean canLoadMore() {
+        if (catIdx < 0) return false;
+        Cat c = CATS[catIdx];
+        if (subIdx > 0) return page < 9;                       // 子类：最多 10 批 500 条
+        return page < c.base.length * 10 - 1;                  // 全部：每个基础词最多 10 批
+    }
+
+    private String fallbackQuery(int p) {
         Cat c = CATS[catIdx];
         if (subIdx == 0 && c.base.length < 2) return null;
-        String q = stripStars(c.base[(page + 1) % c.base.length]);
+        String q = stripStars(c.base[(p + 1) % c.base.length]);
         return extraKw.isEmpty() ? q : q + " " + extraKw;
     }
 
     private void load() {
+        doLoad(false);
+    }
+
+    private void loadMore() {
+        if (catIdx < 0 || loading || exhausted || !canLoadMore()) return;
+        doLoad(true);
+    }
+
+    private boolean isRateLimited(String err) {
+        if (err == null) return false;
+        String e = err.toLowerCase();
+        return e.contains("403") || e.contains("429") || e.contains("rate") || e.contains("限流");
+    }
+
+    private void doLoad(final boolean append) {
         if (catIdx < 0) return;
         final int seq = ++reqSeq;
         loading = true;
-        items.clear();
-        adapter.notifyDataSetChanged();
+        if (!append) {
+            exhausted = false;
+            items.clear();
+            adapter.notifyDataSetChanged();
+            dState.setOnClickListener(null);
+        }
+        final int targetPage = append ? page + 1 : page;
         Cat c = CATS[catIdx];
         String subName = subIdx == 0 ? "全部" : c.subs[Math.min(subIdx - 1, c.subs.length - 1)];
-        dState.setText("正在第 " + (page + 1) + " 批找「" + subName + "」相关的 GitHub 仓库…");
-        final String q = currentQuery();
-        final int pg = apiPage();
-        GithubClient.searchPage(q, pg, "cat-" + catIdx + "-" + subIdx + "-" + page, new GithubClient.Callback<List<Repo>>() {
-            @Override
-            public void onResult(List<Repo> data, String error) {
-                if (seq != reqSeq) return;
-                final Map<String, Repo> merged = new LinkedHashMap<>();
-                if (data != null) {
-                    for (Repo r : data) if (r != null && r.fullName != null) merged.put(r.fullName, r);
-                }
-                if (merged.size() >= 12) {
-                    finish(seq, merged, q, page, false, null);
-                    return;
-                }
-                // 主关键词命中太少：再拉一条同类的宽查询合并，避免「有些找不到」
-                final String fq = fallbackQuery();
-                if (fq == null || fq.equals(q)) {
-                    finish(seq, merged, q, page, false, error);
-                    return;
-                }
-                dState.setText("「" + q + "」只找到 " + merged.size() + " 个，正在补一条同类关键词…");
-                GithubClient.searchPage(fq, 1, "cat-fb-" + catIdx + "-" + subIdx + "-" + page,
-                        new GithubClient.Callback<List<Repo>>() {
-                            @Override
-                            public void onResult(List<Repo> more, String err2) {
-                                if (seq != reqSeq) return;
-                                if (more != null) {
-                                    for (Repo r : more) {
-                                        if (r != null && r.fullName != null && !merged.containsKey(r.fullName)) {
-                                            merged.put(r.fullName, r);
-                                        }
+        if (append) {
+            dState.setText("正在加载第 " + (targetPage + 1) + " 批「" + subName + "」…");
+        } else {
+            dState.setText("正在第 " + (targetPage + 1) + " 批找「" + subName + "」相关的 GitHub 仓库…");
+        }
+        final String q = queryForPage(targetPage);
+        final int pg = apiPageFor(targetPage);
+        GithubClient.searchPage(q, pg, "cat-" + catIdx + "-" + subIdx + "-" + targetPage,
+                new GithubClient.Callback<List<Repo>>() {
+                    @Override
+                    public void onResult(List<Repo> data, String error) {
+                        if (seq != reqSeq) return;
+                        if (append) {
+                            int before = items.size();
+                            List<Repo> add = new ArrayList<>();
+                            if (data != null) {
+                                for (Repo r : data) {
+                                    if (r == null || r.fullName == null) continue;
+                                    boolean dup = false;
+                                    for (Repo old : items) {
+                                        if (r.fullName.equals(old.fullName)) { dup = true; break; }
                                     }
+                                    if (!dup) add.add(r);
                                 }
-                                finish(seq, merged, q, page, true, error != null ? error : err2);
                             }
-                        });
-            }
-        });
+                            loading = false;
+                            if (add.isEmpty()) {
+                                exhausted = true;
+                                if (error != null && !error.trim().isEmpty()) {
+                                    dState.setText("加载失败：" + error + " · 点这里重试");
+                                    dState.setOnClickListener(new View.OnClickListener() {
+                                        @Override
+                                        public void onClick(View v) {
+                                            loadMore();
+                                        }
+                                    });
+                                } else {
+                                    dState.setText("已到底 · 共 " + before + " 个仓库 · 关键词：" + q);
+                                }
+                                return;
+                            }
+                            items.addAll(add);
+                            adapter.notifyDataSetChanged();
+                            page = targetPage;
+                            dState.setText("已加载 " + items.size() + " 个仓库 · 第 " + (targetPage + 1)
+                                    + " 批 · 关键词：" + q + " · 继续下滑加载更多");
+                            return;
+                        }
+                        final Map<String, Repo> merged = new LinkedHashMap<>();
+                        if (data != null) {
+                            for (Repo r : data) if (r != null && r.fullName != null) merged.put(r.fullName, r);
+                        }
+                        if (merged.size() >= 12 || isRateLimited(error)) {
+                            finish(seq, merged, q, targetPage, false, error);
+                            return;
+                        }
+                        // 主关键词命中太少：再拉一条同类的宽查询合并，避免「有些找不到」
+                        final String fq = fallbackQuery(targetPage);
+                        if (fq == null || fq.equals(q)) {
+                            finish(seq, merged, q, targetPage, false, error);
+                            return;
+                        }
+                        dState.setText("「" + q + "」只找到 " + merged.size() + " 个，正在补一条同类关键词…");
+                        GithubClient.searchPage(fq, 1, "cat-fb-" + catIdx + "-" + subIdx + "-" + targetPage,
+                                new GithubClient.Callback<List<Repo>>() {
+                                    @Override
+                                    public void onResult(List<Repo> more, String err2) {
+                                        if (seq != reqSeq) return;
+                                        if (more != null) {
+                                            for (Repo r : more) {
+                                                if (r != null && r.fullName != null && !merged.containsKey(r.fullName)) {
+                                                    merged.put(r.fullName, r);
+                                                }
+                                            }
+                                        }
+                                        finish(seq, merged, q, targetPage, true,
+                                                error != null ? error : err2);
+                                    }
+                                });
+                    }
+                });
     }
 
-    private void finish(int seq, Map<String, Repo> merged, String q, int pg, boolean expanded, String error) {
+    private void finish(int seq, Map<String, Repo> merged, final String q, int pg, boolean expanded, String error) {
         if (seq != reqSeq) return;
         loading = false;
         items.clear();
         items.addAll(merged.values());
         adapter.notifyDataSetChanged();
         if (items.isEmpty()) {
+            dState.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    load();
+                }
+            });
             dState.setText(error == null || error.trim().isEmpty()
-                    ? "没搜到这个子类的仓库，点右上角「换一批」换个关键词试试"
-                    : "没拉到数据：" + error + "（点右上角「换一批」重试）");
+                    ? "没搜到这个子类的仓库 · 点这里或右上角「换一批」换个关键词"
+                    : "没拉到数据：" + error + " · 点这里重试或右上角「换一批」");
         } else {
+            page = pg;
+            dState.setOnClickListener(null);
             dState.setText("找到 " + items.size() + " 个仓库 · 第 " + (pg + 1) + " 批 · 关键词：" + q
-                    + (expanded ? "（已合并同类关键词）" : "") + " · 点卡片看详情和下载");
+                    + (expanded ? "（已合并同类关键词）" : "") + " · 滑到底自动加载更多");
         }
     }
 }

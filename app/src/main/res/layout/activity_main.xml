@@ -370,10 +370,10 @@
                     android:layout_height="26dp"
                     android:gravity="center"
                     android:text="↻"
+                    android:contentDescription="换一批"
                     android:textColor="@color/accent"
                     android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <!-- 「已固定」段：2 号图首页没有这一段，节点保留（数据逻辑还在），页面不显示 -->

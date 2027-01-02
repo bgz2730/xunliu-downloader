@@ -2121,6 +2121,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         refreshV.setTextColor(Theme.accent(this));
         refreshV.setTextSize(11.5f);
         refreshV.setTypeface(null, Typeface.NORMAL);
+        // 2.30.459：2.30.419 改 26dp 图标钮时 XML 里留了 visibility="gone"，全仓没人再把它设回 VISIBLE
+        // ——「换一批」入口自 2.30.419 起一直不显示，提示文案「点换一批重试」全落空。这里补回显隐与无障碍名。
+        refreshV.setVisibility(View.VISIBLE);
+        refreshV.setContentDescription("换一批");
+        refreshV.setClickable(true);
         // 快捷入口卡底色压一档，跟下面的列表玻璃卡拉开距离
         // 2.30.207：快捷入口去掉外围玻璃卡 —— 整页原本是「Hero 白 → 快捷紫卡 → 列表大卡」
         // 三层叠块，中间那层最碍眼。裸四格之后 Hero 的留白和列表连成一片。
@@ -3476,7 +3481,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
             if (storeHint != null) {
                 storeHint.setText(ApiCache.shortHint()
-                        + (repos.isEmpty() ? "" : " · 先显示上表 " + shownRepos.size() + " 个"));
+                        + (repos.isEmpty() ? " · 点右上角 ↻ 重试" : " · 先显示上表 " + shownRepos.size() + " 个"));
             }
             scheduleLimitRecover();
             return;
@@ -3827,7 +3832,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         logBatch(acc == null ? 0 : acc.size(), shownRepos.size());
         if (btnMore != null) {
             btnMore.setText("加载更多");
-            btnMore.setVisibility(repos.size() < REC_MAX ? View.VISIBLE : View.GONE);
+            // 2.30.459：空列表不再挂一颗「加载更多」（那会让人以为没数据也能翻页）；空态靠右上角 ↻ 重试
+            btnMore.setVisibility(repos.size() < REC_MAX && !repos.isEmpty() ? View.VISIBLE : View.GONE);
         }
         if (storeHint != null) {
             storeHint.setText(usedHot

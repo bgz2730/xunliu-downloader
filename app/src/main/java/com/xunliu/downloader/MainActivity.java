@@ -4612,9 +4612,18 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                     try {
                         StoreAdapter.VH vh = storeAdapter.onCreateViewHolder(repoList, 0);
                         storeAdapter.onBindViewHolder(vh, cursor);
-                        repoList.addView(vh.itemView, new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT));
+                        // 2.30.460：原来这里 new 一个新的 LinearLayout.LayoutParams，把 item_repo.xml 根节点上
+                        // 的 layout_marginBottom=8dp 直接覆盖丢了 —— 首页资源列表每张卡之间 0 缝隙贴在一起，
+                        // 跟「每行独立小卡 + 8dp 缝」的设计不符。沿用 inflate 出来的那副参数，只改宽高。
+                        ViewGroup.LayoutParams rawLp = vh.itemView.getLayoutParams();
+                        LinearLayout.LayoutParams rowLp = rawLp instanceof LinearLayout.LayoutParams
+                                ? (LinearLayout.LayoutParams) rawLp
+                                : new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rowLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                        rowLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        repoList.addView(vh.itemView, rowLp);
                         rowVHs.add(vh);
                     } catch (Throwable ignored) {
                         // 单行失败不能拖垮整页：跳过这一行，继续下一行

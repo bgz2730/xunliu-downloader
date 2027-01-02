@@ -8,7 +8,13 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.460（本版）\n\n"
+                "v2.30.461（本版）\n\n"
+                        + "资源列表检查修复：\n"
+                        + "① 修首页资源卡之间没缝隙：手动 addView 时 new 了新的 LayoutParams，把 item_repo.xml 根节点的 marginBottom=8dp 覆盖丢了，现在沿用 inflate 参数，卡片间恢复 8dp 缝；\n"
+                        + "② 修「已装 / 可更新」首屏扫完后不刷新：Detect.warm 冷缓存下一屏每行各起一次扫包线程（卡顿），且回调只 notifyDataSetChanged（手动 addView 的列表里是空炮）；改为单飞 + 统一走 refreshTask 重绑行；\n"
+                        + "③ 右侧按钮文案（已装 vX / 可更新）限宽 96dp 单行省略，长版本号不再把标题和仓库名挤没；\n"
+                        + "④ 无头像时的字母牌从白字改深墨色，在浅色系渐变底上能看清。\n\n"
+                        + "v2.30.460\n\n"
                         + "搜索链路检查修复：\n"
                         + "① 搜索失败不再留上一次关键词的结果（原来标题已换成新词、列表还是旧词）；\n"
                         + "② 带词进搜索页时输入框里的 ✕ 清空钮补显（此前在挂监听前 setText，收不到回调一直藏着）；\n"

@@ -53,6 +53,9 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
     /** 2.28.0：只重绑变的那一行（以前 RepoStats/Detect 每回来一条就整表 notifyDataSetChanged）。 */
     private String dirty = null;
 
+    /** 2.30.460：Detect.warm 单飞标记 —— 缓存冷时一屏几十行 bind 只起一次扫包线程。 */
+    private boolean warming = false;
+
     private void markDirty(String full) {
         if (full == null || full.isEmpty()) {
             dirty = null;
@@ -230,11 +233,15 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
         if (actV instanceof TextView) {
             TextView avt = (TextView) actV;
             avt.setMinWidth(Ui.dp(ctx, 62f));
+            // 2.30.460：长版本号（如 已装 v2026.01.02-beta）会把按钮撑爆、把标题/仓库名挤成一条缝；
+            // 单行 + 上限 96dp + 尾部省略，宽度受限时省略号才生效。
+            avt.setMaxWidth(Ui.dp(ctx, 96f));
             avt.setSingleLine(true);
             avt.setEllipsize(TextUtils.TruncateAt.END);
         }
-        // 2 号图：头像位是正圆、字母为白字
-        ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFFFFFFFF);
+        // 2 号图：头像位字母原先写死白字，但 Repo.PALETTE 全是浅色系（#8CEBA1 / #8FD6FF / #FFC48F…），
+        // 白字压在浅色渐变上几乎看不见；换成深墨色，跟 XML 里 text_primary 同系，深浅色主题都能读。
+        ((TextView) v.findViewById(R.id.letter)).setTextColor(0xFF142634);
         // 2.30.213：分类标是方案D 那种「粉底粉字小 tag」，不是胶囊
         v.findViewById(R.id.catTag).setBackground(Ui.solid(ctx, 6f,
                 Ui.withAlpha(Theme.accent(ctx), Ui.isDark(ctx) ? 0x26 : 0x1F)));
@@ -623,21 +630,25 @@ public class StoreAdapter extends RecyclerView.Adapter<StoreAdapter.VH> {
                 ins = Detect.of(ctx, r, fi, latestTag);
             } catch (Throwable ignored) {
             }
-        } else {
-            // 还没扫过本机应用：后台扫一遍，扫完把列表刷一次，卡片上的「已装 / 可更新」才出得来
+        } else if (!warming) {
+            // 2.30.460：还没扫过本机应用：后台扫一遍，扫完把列表刷一次，卡片上的「已装 / 可更新」才出得来。
+            // 两处老毛病一起修：
+            // ① 一屏 20 行同时 bind 会连调 20 次 Detect.warm，每次起一个线程全量扫 PackageManager（首屏卡顿）——
+            //    warming 单飞，扫完再放开；
+            // ② 回调里只 notifyDataSetChanged()，可首页商店列表是普通 LinearLayout 手动 addView 的，
+            //    Adapter 没挂在 RecyclerView 上，notify 是个空炮，扫完状态永远不重绑 —— 统一走 refreshTask
+            //    （既 notify 给 RecyclerView 的列表用，也调 onNeedRefresh → 首页 rebindRows）。
+            warming = true;
             Detect.warm(ctx.getApplicationContext(), new Runnable() {
                 @Override
                 public void run() {
-                    // 错开一帧再刷，避免正赶上 RecyclerView 布局导致崩溃
-                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                notifyDataSetChanged();
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                    }, 80);
+                    warming = false;
+                    try {
+                        dirty = null;
+                        REFRESH.removeCallbacks(refreshTask);
+                        REFRESH.postDelayed(refreshTask, 80);
+                    } catch (Throwable ignored) {
+                    }
                 }
             });
         }

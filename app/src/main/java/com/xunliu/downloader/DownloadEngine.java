@@ -519,7 +519,17 @@ public class DownloadEngine {
             cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(android.net.Network network) {
-                    resumeNetPaused();
+                    // 2.30.477：系统回调跑在 ConnectivityManager 线程，start()/jobs/runningId 不是线程安全的，
+                    // 必须切回主线程再续传，否则可能和用户点「继续」撞在一起超发 job。
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                resumeNetPaused();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
                 }
             });
             netWatched = true;
@@ -1263,10 +1273,10 @@ public class DownloadEngine {
                 if (!direct.isEmpty()) cand = direct;
             }
             // 并行抢跑：缓存命中就直接用上次最快的线路，没命中就探测一轮（最多 3 秒）
-            this.lines = Mirrors.fastPick(app, cand);
-            if (this.lines == null || this.lines.isEmpty()) {
-                this.lines.add(t.url);
-            }
+            java.util.List<String> picked = Mirrors.fastPick(app, cand);
+            if (picked == null) picked = new ArrayList<>();
+            if (picked.isEmpty()) picked.add(t.url);
+            this.lines = picked;
             // 这次下载的 flowId 在这里生成（只生成、不绑定、不写日志）。
             // 构造函数是在主线程跑的，flow.start 日志放到下载线程 run() 的第一件事再打：
             // 这样 th 是真实下载线程，且它是这个 flowId 下的第一条日志，顺序不会乱。
@@ -2123,6 +2133,23 @@ public class DownloadEngine {
                     }
                     return;
                 }
+                // 2.30.477：镜像挂掉常回 200 + text/html 错误页，以前这页会被算成「读到 320KB、极快」，
+                // 直接选成第一名，下载时才 403/换线。测速阶段就判死。
+                try {
+                    String cty = c.getHeaderField("Content-Type");
+                    String lowU = url == null ? "" : url.toLowerCase(java.util.Locale.US);
+                    int qm = lowU.indexOf('?');
+                    if (qm >= 0) lowU = lowU.substring(0, qm);
+                    if (cty != null && cty.toLowerCase(java.util.Locale.US).contains("text/html")
+                            && !(lowU.endsWith(".html") || lowU.endsWith(".htm") || lowU.endsWith(".xhtml"))) {
+                        synchronized (lock) {
+                            http[idx] = code;
+                            err[idx] = "HTML error page";
+                        }
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                }
                 long sz = parseContentRange(c.getHeaderField("Content-Range"));
                 if (sz <= 0) {
                     String cl = c.getHeaderField("Content-Length");
@@ -2222,7 +2249,18 @@ public class DownloadEngine {
                     new java.util.concurrent.atomic.AtomicInteger(0);
             final Task[] results = new Task[lines.size()];
             final CountDownLatch win = new CountDownLatch(1);
-            ExecutorService ex = Executors.newFixedThreadPool(n);
+            // 2.30.477：探测定时线程用 daemon，9 秒超时 shutdownNow 后卡住的 DNS/连接不拖住进程。
+            ExecutorService ex = Executors.newFixedThreadPool(n,
+                    new java.util.concurrent.ThreadFactory() {
+                        private final java.util.concurrent.atomic.AtomicInteger seq =
+                                new java.util.concurrent.atomic.AtomicInteger();
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread th = new Thread(r, "dl-probe-" + seq.incrementAndGet());
+                            th.setDaemon(true);
+                            return th;
+                        }
+                    });
             for (int i = 0; i < lines.size(); i++) {
                 final int idx = i;
                 ex.execute(new Runnable() {
@@ -3257,7 +3295,9 @@ public class DownloadEngine {
             c.disconnect();
             throw new IOException("HTTP " + code);
         }
-        if (code == 200 && idx > 0) {
+        // 2.30.477：分片模式只认 206。以前放过 idx==0 的 200 —— 断点续传时 chunk 0 的 pos 可能 >0，
+        // 服务端回整包从 0 开始，我们却直接写到 pos，整块错位还照样算成功。
+        if (code == 200) {
             job.conns.remove(c);
             c.disconnect();
             throw new IOException("服务器不支持分段下载");
@@ -3265,20 +3305,21 @@ public class DownloadEngine {
         // 2.23.6：Range 必须真的被尊重。以前只认 206 状态码就往下写 ——
         // 镜像把上游整段拉齐再回包、或 tag 被重新上传换了文件时，写进去的字节会错位：
         // 进度看着在涨、文件却是坏的。这里核对起点与总长，不符直接判这一片失败。
-        if (code == 206) {
-            String cr = c.getHeaderField("Content-Range");
-            long from = contentRangeStart(cr);
-            if (from >= 0 && from != pos) {
-                job.conns.remove(c);
-                c.disconnect();
-                throw new IOException("分片起点不符（要 " + pos + "，服务器给 " + from + "）");
-            }
-            long tot = parseContentRange(cr);
-            if (tot > 0 && t.size > 0 && tot != t.size) {
-                job.conns.remove(c);
-                c.disconnect();
-                throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
-            }
+        // 2.30.477：206 必须带合法 Content-Range，缺头也判失败（以前 from=-1 直接跳过校验）。
+        String cr = c.getHeaderField("Content-Range");
+        long from = contentRangeStart(cr);
+        if (from < 0 || from != pos) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException(from < 0
+                    ? "206 缺少 Content-Range"
+                    : "分片起点不符（要 " + pos + "，服务器给 " + from + "）");
+        }
+        long tot = parseContentRange(cr);
+        if (tot > 0 && t.size > 0 && tot != t.size) {
+            job.conns.remove(c);
+            c.disconnect();
+            throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
         }
         // 2.30.163 防护①②（照 GitApps 1.8 的两条原文补的）
         // ① 重定向到明文 http：镜像 302 到 http:// 等于给中间人一把刀（可改包、可注广告），直接换线。
@@ -3295,12 +3336,14 @@ public class DownloadEngine {
         // ② 网页冒充文件：镜像挂掉时常见「HTTP 200 + text/html」的错误页。
         //    以前只有未知大小那条路（runSingle）判，已知大小这条路会把错误页当正文写进 .apk，
         //    用户下完点安装才炸。这里在拿流之前就判，一个字节都不写。
+        // 2.30.477：每条分片线程都在写共享的 t.ctype，互相覆盖；这里用局部 contentType 判网页。
+        String contentType = null;
         try {
             String ctype = c.getHeaderField("Content-Type");
-            t.ctype = ctype == null ? "" : ctype.toLowerCase(java.util.Locale.US);
+            contentType = ctype == null ? "" : ctype.toLowerCase(java.util.Locale.US);
         } catch (Throwable ignored) {
         }
-        if (isWebPage(t)) {
+        if (contentType != null && contentType.contains("text/html")) {
             job.conns.remove(c);
             c.disconnect();
             throw new IOException("这条线返回的是网页而不是文件（镜像错误页）");
@@ -3411,16 +3454,49 @@ public class DownloadEngine {
             c.disconnect();
             throw new IOException("HTTP " + code);
         }
+        // 2.30.477：单连接续传前核对长度/范围。服务端换了文件还按旧 pos 跳过前面字节，
+        // 会把新文件后半段拼到旧文件后面，下完能装但内容错。
+        long singleSkip = pos;
+        if (code == 206) {
+            String cr = c.getHeaderField("Content-Range");
+            long from = contentRangeStart(cr);
+            if (from < 0) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("206 缺少 Content-Range");
+            }
+            long tot = parseContentRange(cr);
+            if (tot > 0 && t.size > 0 && tot != t.size) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("文件大小变了（" + tot + " ≠ " + t.size + "）");
+            }
+            if (from > pos) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("续传起点不符（要 " + pos + "，服务器给 " + from + "）");
+            }
+            singleSkip = pos - from;   // 正常 from=0 → 跳过 pos；若代理回 from=pos 则不需要跳
+        } else if (t.size > 0 && pos > 0) {
+            long cl = c.getContentLength();
+            if (cl > 0 && cl != t.size) {
+                job.conns.remove(c);
+                c.disconnect();
+                throw new IOException("文件大小变了（" + cl + " ≠ " + t.size + "）");
+            }
+        }
+        String ctLower = null;
         try {
             String ct = c.getHeaderField("Content-Type");
-            t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
+            ctLower = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
+            t.ctype = ctLower;
         } catch (Throwable ignored) {
         }
         // 2.30.163：② 网页冒充文件 —— 单连接路径以前只在「大小未知」分支（runSingle）事后判，
         // 已知大小的包被镜像换成错误页时会一路写完，这里提前拦。
         // 例外：gitee 的 archive 走的就是这条线，登录态失效回登录页时下面 runSingle 还要判一次，
         // 提前拦只会少写一堆垃圾字节，不影响正常 zip 下载（zip 的 Content-Type 是 octet-stream）。
-        if (isWebPage(t)) {
+        if (ctLower != null && ctLower.contains("text/html")) {
             job.conns.remove(c);
             c.disconnect();
             throw new IOException("这条线返回的是网页而不是文件（镜像错误页）");
@@ -3441,8 +3517,8 @@ public class DownloadEngine {
             RandomAccessFile raf = new RandomAccessFile(t.path, "rw");
             try {
                 raf.seek(pos);
-                // 断点续传但服务器返回整包（200）：先跳过前面已写的字节
-                long skip = pos;
+                // 断点续传但服务器返回整包（200）/206 起点为 0：先跳过前面已写的字节
+                long skip = singleSkip;
                 // 2.19.5：96KB → 16KB。单条连接 16KB 已能跑满常见带宽，分片 16 条时省下的堆是 1.2MB 级别
                 // 2.23.4：未知大小（Gitee 的 chunked 归档）只有这一条连接在跑，读缓冲给到 64KB，
                 // 同样的流量少一半 read 次数；已知大小的分片走 16KB 不变。
@@ -3527,6 +3603,11 @@ public class DownloadEngine {
             t.ctype = ct == null ? "" : ct.toLowerCase(java.util.Locale.US);
         } catch (Throwable ignored) {
         }
+        // 2.30.477：探测阶段就拦网页错误页，别拿 HTML 的 Content-Length 当安装包大小往下走。
+        if (isWebPage(t)) {
+            c.disconnect();
+            throw new IOException("这条线返回的是网页而不是文件（镜像错误页）");
+        }
         c.disconnect();
 
         if (total <= 0) {
@@ -3586,6 +3667,18 @@ public class DownloadEngine {
                 c.setConnectTimeout(9000);     // 首跳可能 302 到签名 URL，6 秒在移动网络下不够
                 c.setReadTimeout(12000);
                 int code = c.getResponseCode();
+                if (code == 206) {
+                    // 2.30.477：206 也要核对 Content-Range 起点/总长；缺头或起点不对直接判不可分段，
+                    // 不然修完 fetch 的严格校验后会在分片阶段才一片片失败。
+                    String crv = c.getHeaderField("Content-Range");
+                    long gotFrom = contentRangeStart(crv);
+                    long gotTot = parseContentRange(crv);
+                    if (gotFrom != st || (gotTot > 0 && gotTot != t.size)) {
+                        t.rangeWhy = gotFrom < 0 ? "206 缺少 Content-Range"
+                                : (gotFrom != st ? "Content-Range 起点不符" : "Content-Range 总长不符");
+                        return false;
+                    }
+                }
                 if (code != 206) {
                     t.rangeWhy = "HTTP " + code;
                     try {

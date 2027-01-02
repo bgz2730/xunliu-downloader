@@ -257,12 +257,51 @@ public final class Mirrors {
     private Mirrors() {
     }
 
+    /** 2.30.477：只认真正的 GitHub 域名后缀，别被 notgithub.com / github.com.evil 这类串骗进镜像候选。 */
+    private static String hostOfUrl(String url) {
+        if (url == null) return "";
+        String u = url.trim().toLowerCase(Locale.US);
+        int i = u.indexOf("://");
+        if (i >= 0) u = u.substring(i + 3);
+        int at = u.indexOf('@');
+        if (at >= 0) u = u.substring(at + 1);
+        int slash = u.indexOf('/');
+        if (slash >= 0) u = u.substring(0, slash);
+        int colon = u.indexOf(':');
+        if (colon >= 0) u = u.substring(0, colon);
+        return u;
+    }
+
     /** 是不是 GitHub 域名（含 raw / release / 头像）。 */
     public static boolean isGithub(String url) {
-        if (url == null) return false;
-        String u = url.toLowerCase(Locale.US);
-        return u.contains("github.com/") || u.contains("githubusercontent.com/")
-                || u.contains("githubassets.com/") || u.contains("codeload.github.com/");
+        String h = hostOfUrl(url);
+        return h.equals("github.com") || h.endsWith(".github.com")
+                || h.equals("githubusercontent.com") || h.endsWith(".githubusercontent.com")
+                || h.equals("githubassets.com") || h.endsWith(".githubassets.com");
+    }
+
+    /** 2.30.477：镜像挂了常回 200 + text/html 错误页；测速/赛跑不能把这页算成「最快线路」。 */
+    private static boolean htmlErrorPage(String url, String contentType) {
+        if (contentType == null) return false;
+        String ct = contentType.toLowerCase(Locale.US);
+        if (!ct.contains("text/html")) return false;
+        String u = url == null ? "" : url.toLowerCase(Locale.US);
+        int q = u.indexOf('?');
+        if (q >= 0) u = u.substring(0, q);
+        return !(u.endsWith(".html") || u.endsWith(".htm") || u.endsWith(".xhtml"));
+    }
+
+    /** 网络测速/赛跑线程统一 daemon，超时 shutdownNow 后残留卡死的 DNS/连接不拖住进程。 */
+    private static java.util.concurrent.ThreadFactory daemonFactory(final String name) {
+        final java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
+        return new java.util.concurrent.ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, name + "-" + seq.incrementAndGet());
+                t.setDaemon(true);
+                return t;
+            }
+        };
     }
 
     /** 头像、截图这类图片：直连优先，直连不通再吃中转。 */
@@ -544,6 +583,11 @@ public final class Mirrors {
         for (String p : HOST) {
             if (line.startsWith(p)) return p;
         }
+        // 2.30.477：整站镜像（kkgithub / bgithub / githubfast …）之前没归一，markBad 永远拉黑不了它们，
+        // 死掉的整站镜像每次下载都还会进候选、在赛跑里白占一个并发位。
+        for (String[] m : DOMAIN_MIRROR) {
+            if (line.startsWith(m[1])) return m[1];
+        }
         return "";
     }
 
@@ -559,7 +603,8 @@ public final class Mirrors {
         List<String> order = lastOrder;
         if (order == null && sp != null) {
             long ts = sp.getLong(KEY_TS, 0L);
-            if (System.currentTimeMillis() - ts < TTL) {
+            // 2.30.477：缓存还要认池子版本，老版本的顺序在 TTL 内不该继续拿来做候选排序。
+            if (sp.getInt(KEY_REV, 0) == POOL_REV && System.currentTimeMillis() - ts < TTL) {
                 order = parseOrder(sp.getString(KEY, ""));
             }
         }
@@ -638,7 +683,7 @@ public final class Mirrors {
             }
         }
         warming = true;
-        ExecutorService ex = Executors.newSingleThreadExecutor();
+        ExecutorService ex = Executors.newSingleThreadExecutor(daemonFactory("mirror-warm"));
         ex.execute(new Runnable() {
             @Override
             public void run() {
@@ -657,7 +702,7 @@ public final class Mirrors {
     /** 手动重测：设置页点「重新测速」时用，回调在主线程。 */
     public static void remeasure(final Context ctx, final Runnable done) {
         warming = true;
-        ExecutorService ex = Executors.newSingleThreadExecutor();
+        ExecutorService ex = Executors.newSingleThreadExecutor(daemonFactory("mirror-measure"));
         ex.execute(new Runnable() {
             @Override
             public void run() {
@@ -704,7 +749,8 @@ public final class Mirrors {
 
         final String target = path;
         final ConcurrentHashMap<String, Long> speed = new ConcurrentHashMap<>();
-        ExecutorService ex = Executors.newFixedThreadPool(Math.min(6, mirrors.size()));
+        ExecutorService ex = Executors.newFixedThreadPool(Math.min(6, mirrors.size()),
+                daemonFactory("mirror-rank"));
         final CountDownLatch done = new CountDownLatch(mirrors.size());
         for (final String p : mirrors) {
             ex.execute(new Runnable() {
@@ -808,6 +854,7 @@ public final class Mirrors {
             c.setRequestProperty("Range", "bytes=0-" + (SAMPLE - 1));
             int code = c.getResponseCode();
             if (code != 200 && code != 206) return 0;
+            if (htmlErrorPage(url, c.getContentType())) return 0;
             in = c.getInputStream();
             byte[] buf = new byte[32 * 1024];
             long start = System.currentTimeMillis();
@@ -938,7 +985,12 @@ public final class Mirrors {
         final java.util.concurrent.atomic.AtomicReference<String> bestUrl =
                 new java.util.concurrent.atomic.AtomicReference<String>("");
 
-        ExecutorService ex = Executors.newFixedThreadPool(cap);
+        final java.util.concurrent.atomic.AtomicBoolean stopped =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final CountDownLatch finished = new CountDownLatch(cap);
+        final Object wake = new Object();
+
+        ExecutorService ex = Executors.newFixedThreadPool(cap, daemonFactory("mirror-race"));
         for (final String line : lines) {
             ex.execute(new Runnable() {
                 @Override
@@ -959,8 +1011,29 @@ public final class Mirrors {
                         int code = c.getResponseCode();
                         if (code != 200 && code != 206) {
                             // 2.30.162：赛跑失败是真实请求失败，比采样更可信，计一次
-                            noteRaceFail(ctx, line);
+                            if (!stopped.get()) noteRaceFail(ctx, line);
                             return;
+                        }
+                        if (htmlErrorPage(line, c.getHeaderField("Content-Type"))) {
+                            if (!stopped.get()) noteRaceFail(ctx, line);
+                            return;
+                        }
+                        if (code == 206) {
+                            String cr = c.getHeaderField("Content-Range");
+                            if (cr != null) {
+                                int sp = cr.indexOf(' ');
+                                int dash = cr.indexOf('-', sp + 1);
+                                if (sp >= 0 && dash > sp) {
+                                    try {
+                                        long from = Long.parseLong(cr.substring(sp + 1, dash).trim());
+                                        if (from != 0) {
+                                            if (!stopped.get()) noteRaceFail(ctx, line);
+                                            return;
+                                        }
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            }
                         }
                         alive.incrementAndGet();
                         long start = System.currentTimeMillis();
@@ -968,16 +1041,18 @@ public final class Mirrors {
                         byte[] buf = new byte[16 * 1024];
                         int got = 0;
                         int r;
-                        while (got < pb && !won.get() && (r = in.read(buf)) > 0) {
+                        while (got < pb && !won.get() && !stopped.get() && (r = in.read(buf)) > 0) {
                             got += r;
                         }
                         long ms = Math.max(1, System.currentTimeMillis() - start);
                         if (got < 1024) return;
-                        // 全员都没跑满时，谁读得多谁当兜底赢家
+                        // 全员都没跑满时，谁读得多谁当兜底赢家（长度和 URL 成对更新）
                         if (got < pb) {
-                            if (got > bestLen.get()) {
-                                bestLen.set(got);
-                                bestUrl.set(line);
+                            synchronized (bestUrl) {
+                                if (got > bestLen.get()) {
+                                    bestLen.set(got);
+                                    bestUrl.set(line);
+                                }
                             }
                             return;
                         }
@@ -985,25 +1060,47 @@ public final class Mirrors {
                             String p = prefixOf(line);
                             best.set(new RaceResult(line, p == null ? "" : p, ms,
                                     got * 1000L / ms, cap, alive.get(), got));
+                            synchronized (wake) {
+                                wake.notifyAll();
+                            }
                         }
                     } catch (Throwable ignored) {
-                        noteRaceFail(ctx, line);
+                        // 2.30.477：主线程提前收工后 shutdownNow 打断的慢线不算失败，不能误标坏线。
+                        if (!stopped.get() && !won.get()) noteRaceFail(ctx, line);
                     } finally {
                         try {
                             if (in != null) in.close();
                         } catch (Exception ignored) {
                         }
                         if (c != null) c.disconnect();
+                        finished.countDown();
+                        synchronized (wake) {
+                            wake.notifyAll();
+                        }
                     }
                 }
             });
         }
-        ex.shutdown();
+        // 2.30.477：以前 ex.awaitTermination(timeoutMs) 要等所有慢线（连接/DNS 卡住）一起耗到 3.5 秒，
+        // 赢家 300ms 出来下载线程也还得干等；现在赢家一出现立刻返回，全员短读结束也立刻返回。
+        final long deadline = System.currentTimeMillis() + timeoutMs;
+        synchronized (wake) {
+            while (!won.get() && finished.getCount() > 0) {
+                long rem = deadline - System.currentTimeMillis();
+                if (rem <= 0) break;
+                try {
+                    wake.wait(rem);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+        stopped.set(true);
+        ex.shutdownNow();
         try {
-            ex.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS);
+            ex.awaitTermination(30, TimeUnit.MILLISECONDS);
         } catch (InterruptedException ignored) {
         }
-        ex.shutdownNow();
 
         RaceResult w = best.get();
         if (w != null) {

@@ -12,7 +12,16 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.476（本版）\n\n"
+                "v2.30.477（本版）\n\n"
+                        + "网络下载专项巡检修复（只动网络下载链路）：\n"
+                        + "① 分片下载只认 HTTP 206：以前放过 chunk 0 的 200，断点续传 pos>0 时整包从 0 写进 pos 会错位；206 现在必须带合法 Content-Range，缺头或起点不符直接判失败；\n"
+                        + "② 单连接续传核对 206 起点/总长与 200 Content-Length，服务端换包导致大小变了直接停线报错，不再跳过旧字节拼错文件；\n"
+                        + "③ verifyRanged 三个探测点也核对 Content-Range 起点与总长，缺头/起点不对直接判不可分段；\n"
+                        + "④ 整站镜像（kkgithub/bgithub/githubfast 等）纳入 prefixOf 归一，坏线终于能 markBad 拉黑，不再每次下载都进候选；isGithub 改按 host 精确匹配，防 notgithub.com 这类串误判；\n"
+                        + "⑤ 赛跑选线改赢家一出现立刻返回（原来 awaitTermination 要等慢线耗满 3.5 秒），超时 shutdownNow 打断的慢线不再误记坏线；206 起点不对或回 HTML 错误页直接判死；\n"
+                        + "⑥ 测速采样、rank 测速、probe 探测统一拦 text/html 错误页，避免死镜像靠错误页拿「最快」；fastPick 缓存认 POOL_REV；\n"
+                        + "⑦ 断网恢复回调切回主线程再续传（避免与 start() 撞车）；测速/探测线程改 daemon，超时残留不拖进程；构造函数 lines 空值兜底。\n\n"
+                        + "v2.30.476\n\n"
                         + "引擎与页面流畅度专项巡检修复（只动流畅度）：\n"
                         + "① 首页引擎回调摘掉每 500ms 整表 notifyDataSetChanged：商店列表不显示下载进度，只要有任务在跑首页不再半秒抖一次；\n"
                         + "② 退到后台/切页面时 MainActivity 摘掉引擎监听，不再对不可见首页空刷；「已固定」卡缓存 View 与上次文案，速度没变就不 setText；\n"

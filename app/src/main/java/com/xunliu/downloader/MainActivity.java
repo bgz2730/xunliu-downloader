@@ -5151,20 +5151,20 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             // 2.30.78 照参考稿的长度：不铺满整屏，居中悬浮，胶囊宽度约 2/3 屏宽。
             // 参考稿 4 格 / 411dp 屏 / 占 67% → 每格 69dp；这里 5 格取 56dp，总宽 296dp ≈ 72%，长度观感一致。
             // 2.30.213：铺满（左右 10dp 由 lp 的 margin 给出），5 格等分
-            lp.width = dp(300);
+            lp.width = dp(330);
             lp.leftMargin = 0;
             lp.rightMargin = 0;
             if (lp instanceof android.widget.FrameLayout.LayoutParams) {
                 ((android.widget.FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             }
             navBar.setPadding(dp(9), 0, dp(9), 0);
-            // 稿：5 格各 56dp 死宽，不吃 weight（56×5 + 9×2 = 298 ≈ 300）
-            int[] navIds = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
+            // 稿：6 格各 52dp 死宽，不吃 weight（52×6 + 9×2 = 330）
+            int[] navIds = {R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
             for (int id : navIds) {
                 View it = findViewById(id);
                 if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
                 LinearLayout.LayoutParams ilp = (LinearLayout.LayoutParams) it.getLayoutParams();
-                ilp.width = dp(56);
+                ilp.width = dp(52);
                 ilp.weight = 0f;
                 it.setLayoutParams(ilp);
             }
@@ -5196,6 +5196,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
 
         ImageView iStore = findViewById(R.id.navStoreIcon);
+        ImageView iCat = findViewById(R.id.navCatIcon);
         ImageView iFollow = findViewById(R.id.navFollowIcon);
         ImageView iMsg = findViewById(R.id.navMsgIcon);
         ImageView iSettings = findViewById(R.id.navSettingsIcon);
@@ -5205,6 +5206,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         if (iMe != null) iMe.setImageResource(R.drawable.ic_dock_gh);
         if (iStore != null) iStore.setImageResource(R.drawable.ic_dock_store);
         TextView tStore = findViewById(R.id.navStoreText);
+        TextView tCat = findViewById(R.id.navCatText);
         TextView tFollow = findViewById(R.id.navFollowText);
         TextView tMsg = findViewById(R.id.navMsgText);
         TextView tSettings = findViewById(R.id.navSettingsText);
@@ -5221,10 +5223,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         iStore.setAlpha(1f);
         tStore.setTextColor(activeText);
         tStore.getPaint().setFakeBoldText(true);
-        paintDockIcon(iFollow, 1, false);
-        paintDockIcon(iMsg, 2, false);
-        paintDockIcon(iMe, 3, false);
-        paintDockIcon(iSettings, 4, false);
+        paintDockIcon(iCat, 1, false);
+        paintDockIcon(iFollow, 2, false);
+        paintDockIcon(iMsg, 3, false);
+        paintDockIcon(iMe, 4, false);
+        paintDockIcon(iSettings, 5, false);
+        if (iCat != null) iCat.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
+        if (tCat != null) tCat.setTextColor(inactiveText);
         iFollow.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
         iMsg.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
         iMe.setAlpha(Ui.isDark(this) ? 0.96f : 0.88f);
@@ -5271,6 +5276,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
                         pageTop();                        // 内部再 post 一帧做 scrollTo（不改 smoothScrollTo）
                     }
                 });
+            }
+        });
+        findViewById(R.id.navCat).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Track.click("MainActivity", "底部导航 · 分类");
+                Anim.bounce(findViewById(R.id.navCatIcon));
+                openPanel(HomePanel.TAB_CAT);
             }
         });
         findViewById(R.id.navFollow).setOnClickListener(new View.OnClickListener() {
@@ -5322,7 +5335,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private void applyPurify() {
         final boolean on = Prefs.purify(this);
         // 2.30.348：净化下底栏只留「商店 + 设置」——消息 / GitHub / 关注三格一起收
-        int[] hide = {R.id.navMsg, R.id.navMe, R.id.navFollow};
+        int[] hide = {R.id.navMsg, R.id.navMe, R.id.navFollow, R.id.navCat};
         for (int id : hide) {
             View v = findViewById(id);
             if (v != null) v.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -5379,7 +5392,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 面板：开着被净化收掉的页（关注 / 消息 / GitHub）→ 当场收回商店，别留一张没入口的页
         if (panel != null) {
             if (on && (panel.tab() == HomePanel.TAB_FOLLOW || panel.tab() == HomePanel.TAB_MSG
-                    || panel.tab() == HomePanel.TAB_GH)) {
+                    || panel.tab() == HomePanel.TAB_GH || panel.tab() == HomePanel.TAB_CAT)) {
                 panel.forceClose();
                 showStoreLayers();
                 setNavTab(HomePanel.TAB_STORE);
@@ -5391,14 +5404,14 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     /**
      * 2.30.349：底栏按「当前可见格数」重排 —— 格宽、胶囊宽、玻璃透镜三者必须同源。
      *
-     * <p>净化下只剩商店 + 设置两格：每格 56dp、左右留 9dp，胶囊宽 130dp；
-     * 正常 5 格：56×5 + 18 = 298 → 300dp（跟 setupNav 的口径一致）。
+     * <p>净化下只剩商店 + 设置两格：每格 52dp、左右留 9dp，胶囊宽 122dp；
+     * 正常 6 格：52×6 + 18 = 330dp（跟 setupNav 的口径一致）。
      * 同时把 DockView 的 slots 拨到同一数字，透镜按新格宽落位。
      */
     private void applyDockSlots() {
         final boolean pure = Prefs.purify(this);
-        final int slots = pure ? 2 : 5;
-        final int cell = dp(56);
+        final int slots = pure ? 2 : 6;
+        final int cell = dp(52);
         if (navBar != null && navBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) navBar.getLayoutParams();
             int want = cell * slots + dp(18);
@@ -5408,7 +5421,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
             }
             navBar.setPadding(dp(9), 0, dp(9), 0);
         }
-        int[] ids = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
+        int[] ids = {R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings};
         for (int id : ids) {
             View it = findViewById(id);
             if (it == null || !(it.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
@@ -5428,13 +5441,13 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     }
 
     /**
-     * 2.30.349：全局 nav 序号（0 商店 / 1 关注 / 2 消息 / 3 GitHub / 4 设置，-1 = 无）→
+     * 2.30.349：全局 nav 序号（0 商店 / 1 分类 / 2 关注 / 3 消息 / 4 GitHub / 5 设置，-1 = 无）→
      * 当前可见序列里的第几格。净化时可见序列是 [商店, 设置]，
-     * 原来直接把 0..4 递给 DockView，透镜就跑到壳外去了。
+     * 原来直接把 0..5 递给 DockView，透镜就跑到壳外去了。
      */
     private int dockVisibleIndex(int which) {
-        if (!Prefs.purify(this)) return Math.max(0, Math.min(4, which < 0 ? 0 : which));
-        return (which == 4) ? 1 : 0;
+        if (!Prefs.purify(this)) return Math.max(0, Math.min(5, which < 0 ? 0 : which));
+        return (which == 5) ? 1 : 0;
     }
 
     /** 把一整组设置（标题 + 玻璃卡）收起来。 */
@@ -6129,7 +6142,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 2.30.348：净化下关注 / 消息 / GitHub 三页没有入口，任何路径（旧 intent、快捷入口、
         // 外部跳转）都别把它们拉出来 —— 拉了就是「净化了还看到一堆介绍」
         if (Prefs.purify(this) && (which == HomePanel.TAB_FOLLOW
-                || which == HomePanel.TAB_MSG || which == HomePanel.TAB_GH)) {
+                || which == HomePanel.TAB_MSG || which == HomePanel.TAB_GH
+                || which == HomePanel.TAB_CAT)) {
             return;
         }
         closeSettingsIfOpen();
@@ -6216,9 +6230,9 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      * 改法：视图 / 选中背景 / 两套颜色全部缓存一次；选中项没变就什么都不做；
      * 变了的那个 item 才换背景，其余 item 背景本来就该是 null，不重复 set（set 相同值也会 invalidate）。
      */
-    private final View[] navItems = new View[4];
-    private final ImageView[] navIcons = new ImageView[4];
-    private final TextView[] navTexts = new TextView[4];
+    private final View[] navItems = new View[5];
+    private final ImageView[] navIcons = new ImageView[5];
+    private final TextView[] navTexts = new TextView[5];
     private android.graphics.drawable.Drawable navActiveBg;
     private android.graphics.drawable.Drawable navIdleBg;
     private int navSel = -1;
@@ -6226,21 +6240,24 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
      *  否则「商店→设置→切页」会在滑出那 200ms 里看到商店的时钟天气从底下透出来。 */
     private boolean settingsExiting = false;
 
-    /** 底栏图标两态：0 商店 / 1 关注 / 2 消息 / 3 GitHub / 4 设置。彩色水晶 ↔ 冰白水晶。 */
+    /** 底栏图标两态：0 商店 / 1 分类 / 2 关注 / 3 消息 / 4 GitHub / 5 设置。彩色水晶 ↔ 冰白水晶。 */
     private void paintDockIcon(ImageView ic, int slot, boolean on) {
         if (ic == null) return;
         int res;
         switch (slot) {
             case 1:
-                res = on ? R.drawable.ic_dock_follow_on : R.drawable.ic_dock_follow;
+                res = on ? R.drawable.ic_dock_cat_on : R.drawable.ic_dock_cat;
                 break;
             case 2:
-                res = on ? R.drawable.ic_dock_msg_on : R.drawable.ic_dock_msg;
+                res = on ? R.drawable.ic_dock_follow_on : R.drawable.ic_dock_follow;
                 break;
             case 3:
-                res = on ? R.drawable.ic_dock_gh_on : R.drawable.ic_dock_gh;
+                res = on ? R.drawable.ic_dock_msg_on : R.drawable.ic_dock_msg;
                 break;
             case 4:
+                res = on ? R.drawable.ic_dock_gh_on : R.drawable.ic_dock_gh;
+                break;
+            case 5:
                 res = on ? R.drawable.ic_dock_settings_on : R.drawable.ic_dock_settings;
                 break;
             default:
@@ -6277,7 +6294,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 商店层可见性的收口在 navSel 更新之后（见下面 navSel = which 那一行后面）
         // 2.30.105：切 tab 时把上一格可能还挂着的按压/涟漪状态清掉。
         // 底栏原来挂的是 Borderless ripple，手指连点时上一圈还没散完，看着就是一块透明水印留在格子上。
-        for (int rid : new int[]{R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings}) {
+        for (int rid : new int[]{R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg, R.id.navMe, R.id.navSettings}) {
             View nv = findViewById(rid);
             if (nv == null) continue;
             nv.setPressed(false);
@@ -6310,11 +6327,11 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 透镜滑到目标格（没变就不动）
         // 2.30.349：透镜按「可见序列」的序号滑，净化只剩两格时 4 就是第 2 格
         if (dockBg != null && which >= 0) dockBg.select(dockVisibleIndex(which));
-        int[] ids = {R.id.navStore, R.id.navFollow, R.id.navMsg, R.id.navMe};
-        int[] icons = {R.id.navStoreIcon, R.id.navFollowIcon, R.id.navMsgIcon, R.id.navMeIcon};
-        int[] texts = {R.id.navStoreText, R.id.navFollowText, R.id.navMsgText, R.id.navMeText};
-        int[] bars = {R.id.navStoreBar, R.id.navFollowBar, R.id.navMsgBar, R.id.navMeBar};
-        for (int i = 0; i < 4; i++) {
+        int[] ids = {R.id.navStore, R.id.navCat, R.id.navFollow, R.id.navMsg, R.id.navMe};
+        int[] icons = {R.id.navStoreIcon, R.id.navCatIcon, R.id.navFollowIcon, R.id.navMsgIcon, R.id.navMeIcon};
+        int[] texts = {R.id.navStoreText, R.id.navCatText, R.id.navFollowText, R.id.navMsgText, R.id.navMeText};
+        int[] bars = {R.id.navStoreBar, R.id.navCatBar, R.id.navFollowBar, R.id.navMsgBar, R.id.navMeBar};
+        for (int i = 0; i < 5; i++) {
             if (navItems[i] == null) {
                 navItems[i] = findViewById(ids[i]);
                 navIcons[i] = (ImageView) findViewById(icons[i]);
@@ -7232,7 +7249,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         int onText = darkDock ? 0xFFFFFFFF : 0xFF1D2433;
         if (item != null) item.setBackground(null);
         if (ic != null) {
-            paintDockIcon(ic, 4, on);
+            paintDockIcon(ic, 5, on);
             ic.setAlpha(on ? 1f : (Ui.isDark(this) ? 0.96f : 0.88f));
         }
         if (tx != null) {
@@ -7243,10 +7260,10 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         }
         // 透镜：设置页是第 5 格
         // 2.30.349：设置页是「可见序列的最后一格」，净化时是第 2 格
-        if (dockBg != null) dockBg.select(dockVisibleIndex(on ? 4 : (navSel < 0 ? 0 : navSel)));
+        if (dockBg != null) dockBg.select(dockVisibleIndex(on ? 5 : (navSel < 0 ? 0 : navSel)));
         if (on) {
-            // 其余四项全部熄灭，视觉上「当前就是设置页」
-            for (int i = 0; i < 4; i++) {
+            // 其余五项全部熄灭，视觉上「当前就是设置页」
+            for (int i = 0; i < 5; i++) {
                 if (navItems[i] == null) continue;
                 navItems[i].setBackground(null);
                 paintDockIcon(navIcons[i], i, false);

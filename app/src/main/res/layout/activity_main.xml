@@ -588,7 +588,7 @@
          与 navBar 完全同尺寸同位置叠着放，图标和文字还是 navBar 里那 5 个原生子 View。 -->
     <com.xunliu.downloader.DockView
         android:id="@+id/dockBg"
-        android:layout_width="300dp"
+        android:layout_width="330dp"
         android:layout_height="62dp"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="16dp"
@@ -599,7 +599,7 @@
         android:id="@+id/navBar"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:layout_width="316dp"
+        android:layout_width="346dp"
         android:layout_height="64dp"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="16dp"
@@ -613,7 +613,7 @@
             android:id="@+id/navStore"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:layout_width="59dp"
+            android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"
@@ -654,10 +654,54 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/navCat"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:layout_width="52dp"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <ImageView
+                    android:id="@+id/navCatIcon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_dock_cat" />
+
+                <View
+                    android:id="@+id/navCatBar"
+                    android:layout_width="20dp"
+                    android:layout_height="3dp"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_marginTop="-9dp"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/navCatText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.02"
+                android:text="分类"
+                android:textColor="#FF4A5368"
+                android:textSize="9.5sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/navFollow"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:layout_width="59dp"
+            android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"
@@ -719,7 +763,7 @@
             android:id="@+id/navMsg"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:layout_width="59dp"
+            android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"
@@ -791,7 +835,7 @@
             android:id="@+id/navMe"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:layout_width="59dp"
+            android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"
@@ -833,7 +877,7 @@
 
         <LinearLayout
             android:id="@+id/navSettings"
-            android:layout_width="59dp"
+            android:layout_width="52dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"

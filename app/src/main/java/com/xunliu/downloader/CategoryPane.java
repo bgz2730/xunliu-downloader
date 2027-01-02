@@ -1,0 +1,535 @@
+package com.xunliu.downloader;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 2.30.451：底栏「分类」页 —— 按 12 个一级类 + 二级子类 + 通用查询词，专门聚合 GitHub 资源。
+ *
+ * <p>一级页：2 列大卡（图标 + 类名 + 说明 + 子类数量），点进去是二级页：
+ * 返回 + 类名 + 「换一批」+ 横滑子类胶囊 + RecyclerView（复用 StoreAdapter 的 item_repo 卡片），
+ * 点卡片走 RepoSheet 下载面板，点作者进 AuthorActivity。查询按子类切换，全用 GitHub Search API。
+ */
+final class CategoryPane {
+
+    private static final class Cat {
+        final String name;
+        final String icon;
+        final String desc;
+        final String[] subs;
+        final String[] queries;
+        final String[] base;
+
+        Cat(String name, String icon, String desc, String[] subs, String[] queries, String[] base) {
+            this.name = name;
+            this.icon = icon;
+            this.desc = desc;
+            this.subs = subs;
+            this.queries = queries;
+            this.base = base;
+        }
+    }
+
+    private static final Cat[] CATS = {
+            new Cat("安卓应用与安装包", "📦", "APK、Xposed/LSPosed、KernelSU/Magisk 模块、Root 工具、ROM/GSI、内核",
+                    new String[]{"APK 成品", "Xposed/LSPosed 模块", "KernelSU/Magisk 模块", "Root 工具", "ROM/GSI/Recovery", "内核与系统源码"},
+                    new String[]{
+                            "android apk open source stars:>50",
+                            "lsposed module xposed android stars:>30",
+                            "magisk module kernelsu zygisk stars:>30",
+                            "android root manager superuser apk stars:>30",
+                            "android rom recovery gsi twrp stars:>30",
+                            "android kernel aosp source stars:>100"},
+                    new String[]{"android apk open source stars:>80", "android root magisk lsposed stars:>50", "android mod tool apk stars:>100"}),
+            new Cat("手机系统与玩机", "📱", "终端、文件管理、系统监控、启动器、输入法、自动化快捷键、备份迁移",
+                    new String[]{"终端", "文件管理", "系统监控", "启动器", "输入法", "自动化/快捷方式", "备份迁移"},
+                    new String[]{
+                            "android terminal emulator termux stars:>50",
+                            "android file manager open source stars:>50",
+                            "android system monitor battery stats stars:>30",
+                            "android launcher open source stars:>50",
+                            "android keyboard ime open source stars:>50",
+                            "android automation tasker shortcut stars:>30",
+                            "android backup migrate app data stars:>30"},
+                    new String[]{"android system tool open source stars:>80", "android utility app open source stars:>50"}),
+            new Cat("开发框架与库", "🧩", "Kotlin/Java、Compose/UI、Flutter/RN、前端组件、后端框架、SDK、数据库",
+                    new String[]{"Kotlin/Java", "Compose/UI", "Flutter/RN", "前端组件", "后端框架", "SDK/依赖", "数据库"},
+                    new String[]{
+                            "android kotlin library stars:>100",
+                            "jetpack compose ui library stars:>100",
+                            "flutter react native library stars:>100",
+                            "frontend component ui framework stars:>100",
+                            "backend framework server stars:>100",
+                            "android sdk library stars:>100",
+                            "database engine orm stars:>100"},
+                    new String[]{"android library kotlin stars:>200", "open source framework library stars:>200"}),
+            new Cat("AI 与模型", "🤖", "LLM 推理、微调训练、Agent/RAG、TTS/ASR、图像视频生成、OCR、数据集",
+                    new String[]{"LLM 推理", "微调训练", "Agent/RAG", "TTS/ASR", "图像/视频生成", "OCR", "Prompt/教程", "数据集/权重"},
+                    new String[]{
+                            "llm inference engine local stars:>100",
+                            "llm fine tuning training stars:>100",
+                            "ai agent rag framework stars:>100",
+                            "text to speech asr speech recognition stars:>100",
+                            "stable diffusion image video generation stars:>100",
+                            "ocr text recognition stars:>100",
+                            "awesome prompt engineering llm stars:>50",
+                            "dataset llm model weights stars:>50"},
+                    new String[]{"ai llm open source stars:>300", "machine learning model inference stars:>200"}),
+            new Cat("下载与网络", "🌐", "下载器、BT/磁力、代理/VPN、内网穿透、DNS/测速、抓包、GitHub 加速/镜像",
+                    new String[]{"下载器", "BT/磁力", "代理/VPN", "内网穿透", "DNS/测速", "抓包", "GitHub 加速/镜像"},
+                    new String[]{
+                            "android downloader open source stars:>50",
+                            "bittorrent magnet client stars:>50",
+                            "vpn proxy client open source stars:>50",
+                            "tunnel nat reverse proxy stars:>50",
+                            "dns speed test network tool stars:>50",
+                            "packet capture http proxy stars:>50",
+                            "github proxy mirror acceleration stars:>30"},
+                    new String[]{"downloader network tool open source stars:>100", "android network tool stars:>50"}),
+            new Cat("逆向与安全", "🔐", "反编译、Frida/Hook、IDA/Ghidra、脱壳签名、抓包分析、漏洞 PoC、渗透加密",
+                    new String[]{"反编译", "Frida/Hook", "IDA/Ghidra", "脱壳/签名", "抓包分析", "漏洞 PoC", "渗透/加密"},
+                    new String[]{
+                            "android decompiler apk reverse stars:>50",
+                            "frida hook android script stars:>50",
+                            "ghidra ida plugin reverse engineering stars:>50",
+                            "apk unpack packer signature stars:>30",
+                            "http capture proxy analysis stars:>50",
+                            "cve poc exploit stars:>100",
+                            "pentest security tool stars:>100"},
+                    new String[]{"reverse engineering security tool stars:>150", "android reverse engineering stars:>50"}),
+            new Cat("媒体与创作", "🎬", "播放器、剪辑转码、图像处理、阅读漫画、音乐音频、录屏直播、字幕",
+                    new String[]{"播放器", "剪辑/转码", "图像处理", "阅读/漫画", "音乐/音频", "录屏/直播", "字幕"},
+                    new String[]{
+                            "android video player open source stars:>50",
+                            "video editor ffmpeg transcoder stars:>50",
+                            "image editor processing open source stars:>50",
+                            "manga reader ebook reader stars:>50",
+                            "music player audio open source stars:>50",
+                            "screen recorder live streaming tool stars:>50",
+                            "subtitle editor srt tool stars:>30"},
+                    new String[]{"media player open source stars:>100", "android media app stars:>50"}),
+            new Cat("游戏与模拟器", "🎮", "模拟器、游戏引擎、独立游戏、Mod/金手指、资源解包、联机服务端",
+                    new String[]{"模拟器", "游戏引擎", "独立游戏", "Mod/金手指", "资源解包", "联机服务端"},
+                    new String[]{
+                            "emulator retro game stars:>100",
+                            "game engine 2d 3d stars:>100",
+                            "indie game open source stars:>50",
+                            "game mod trainer cheat stars:>30",
+                            "game asset unpack extract stars:>30",
+                            "game server private server stars:>50"},
+                    new String[]{"game emulator open source stars:>150", "open source game stars:>100"}),
+            new Cat("自动化与效率", "⚡", "脚本爬虫、RPA/工作流、定时任务、笔记知识库、待办日历、同步备份、dotfiles",
+                    new String[]{"脚本/爬虫", "RPA/工作流", "定时任务", "笔记/知识库", "待办/日历", "同步备份", "dotfiles"},
+                    new String[]{
+                            "web scraper script automation stars:>100",
+                            "rpa workflow automation stars:>50",
+                            "cron scheduler task automation stars:>50",
+                            "note knowledge base markdown stars:>100",
+                            "todo calendar app stars:>100",
+                            "sync backup tool stars:>50",
+                            "dotfiles config stars:>100"},
+                    new String[]{"automation script productivity stars:>150", "open source productivity tool stars:>100"}),
+            new Cat("文档与学习", "📚", "教程指南、电子书、课程视频、Awesome 清单、面试算法、论文白皮书",
+                    new String[]{"教程/指南", "电子书", "课程/视频", "Awesome 清单", "面试/算法", "论文/白皮书"},
+                    new String[]{
+                            "tutorial guide awesome stars:>100",
+                            "ebook book pdf open source stars:>50",
+                            "course video lecture programming stars:>50",
+                            "awesome list curated stars:>500",
+                            "interview algorithm leetcode stars:>200",
+                            "paper survey whitepaper stars:>50"},
+                    new String[]{"awesome list stars:>500", "tutorial learning resource stars:>100"}),
+            new Cat("自建服务与隐私", "🏠", "Docker Compose、NAS/存储、HomeAssistant、博客/CMS、论坛图床、监控告警",
+                    new String[]{"Docker Compose", "NAS/存储", "HomeAssistant", "博客/CMS", "论坛/图床", "监控告警"},
+                    new String[]{
+                            "docker compose selfhosted stars:>100",
+                            "nas storage self hosted stars:>50",
+                            "home assistant integration stars:>50",
+                            "blog cms open source stars:>100",
+                            "forum image hosting self hosted stars:>50",
+                            "monitoring alert prometheus stars:>100"},
+                    new String[]{"self hosted docker open source stars:>200", "homelab docker compose stars:>50"}),
+            new Cat("主题与素材", "🎨", "图标包、壁纸、字体、动态壁纸开机动画、Emoji 音效、3D 模型、规则集词库",
+                    new String[]{"图标包", "壁纸", "字体", "动态壁纸/开机动画", "Emoji/音效", "3D 模型", "规则集/词库"},
+                    new String[]{
+                            "icon pack android open source stars:>30",
+                            "wallpaper android open source stars:>30",
+                            "font open source chinese font stars:>50",
+                            "live wallpaper boot animation android stars:>30",
+                            "emoji sound effects assets stars:>30",
+                            "3d model asset free stars:>50",
+                            "adblock filter rule list stars:>100"},
+                    new String[]{"android icon pack wallpaper stars:>30", "free assets fonts icons stars:>50"})
+    };
+
+    private final Activity act;
+    private final FrameLayout root;
+    private ScrollView overview;
+    private LinearLayout detail;
+    private TextView dTitle;
+    private TextView dState;
+    private LinearLayout chipRow;
+    private RecyclerView list;
+    private StoreAdapter adapter;
+    private final List<Repo> items = new ArrayList<>();
+
+    private int catIdx = -1;
+    private int subIdx = 0;
+    private int page = 0;
+    private int reqSeq = 0;
+    private boolean loading = false;
+
+    CategoryPane(Activity act, FrameLayout parent) {
+        this.act = act;
+        this.root = new FrameLayout(act);
+        root.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        parent.addView(root);
+        buildOverview();
+        buildDetail();
+        showOverview();
+    }
+
+    View view() {
+        return root;
+    }
+
+    private int dp(float v) {
+        return Ui.dp(act, v);
+    }
+
+    private void buildOverview() {
+        overview = new ScrollView(act);
+        overview.setFillViewport(true);
+        overview.setClipToPadding(false);
+        overview.setVerticalScrollBarEnabled(false);
+        overview.setBackground(Ui.pageBg(act));
+        root.addView(overview, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(18), dp(22), dp(18), dp(140) + Ui.insetBottom(act));
+        overview.addView(col, new ScrollView.LayoutParams(-1, -2));
+
+        TextView title = new TextView(act);
+        title.setText("资源分类");
+        title.setTextSize(24f);
+        title.setTextColor(Ui.textPrimary(act));
+        title.getPaint().setFakeBoldText(true);
+        title.setLetterSpacing(-0.03f);
+        title.setIncludeFontPadding(false);
+        col.addView(title);
+
+        TextView sub = new TextView(act);
+        sub.setText("12 个一级类 · 点进去按子类筛 GitHub 仓库");
+        sub.setTextSize(11f);
+        sub.setTextColor(Ui.textTertiary(act));
+        sub.setPadding(0, dp(4), 0, dp(14));
+        col.addView(sub);
+
+        android.widget.GridLayout grid = new android.widget.GridLayout(act);
+        grid.setColumnCount(2);
+        col.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        int cellW = (int) ((act.getResources().getDisplayMetrics().widthPixels - dp(36) - dp(10)) / 2f);
+        for (int i = 0; i < CATS.length; i++) {
+            final int idx = i;
+            final Cat c = CATS[i];
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(20));
+            boolean dark = Ui.isDark(act);
+            bg.setColor(dark ? 0xFF171A20 : 0xFFFFFFFF);
+            bg.setStroke(dp(1), dark ? Ui.withAlpha(Theme.accent(act), 0x3D) : 0xFFECE6FB);
+            card.setBackground(bg);
+            Ui.elev(card, 1);
+            card.setPadding(dp(13), dp(12), dp(13), dp(12));
+
+            TextView icon = new TextView(act);
+            icon.setText(c.icon);
+            icon.setTextSize(24f);
+            icon.setIncludeFontPadding(false);
+            card.addView(icon);
+
+            TextView nm = new TextView(act);
+            nm.setText(c.name);
+            nm.setTextSize(13.5f);
+            nm.setTextColor(Ui.textPrimary(act));
+            nm.getPaint().setFakeBoldText(true);
+            nm.setSingleLine(true);
+            nm.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+            nlp.topMargin = dp(6);
+            card.addView(nm, nlp);
+
+            TextView ds = new TextView(act);
+            ds.setText(c.desc);
+            ds.setTextSize(10f);
+            ds.setTextColor(Ui.textTertiary(act));
+            ds.setLineSpacing(dp(2), 1.1f);
+            ds.setLines(2);
+            ds.setMaxLines(2);
+            ds.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+            dlp.topMargin = dp(4);
+            card.addView(ds, dlp);
+
+            TextView cnt = new TextView(act);
+            cnt.setText(c.subs.length + " 个子类 ›");
+            cnt.setTextSize(10f);
+            cnt.getPaint().setFakeBoldText(true);
+            cnt.setTextColor(Ui.col(act, R.color.accent));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.topMargin = dp(7);
+            card.addView(cnt, clp);
+
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openCat(idx);
+                }
+            });
+            Anim.press(card, 0.98f);
+
+            android.widget.GridLayout.LayoutParams glp = new android.widget.GridLayout.LayoutParams();
+            glp.width = cellW;
+            glp.height = -2;
+            glp.columnSpec = android.widget.GridLayout.spec(i % 2);
+            glp.rowSpec = android.widget.GridLayout.spec(i / 2);
+            glp.setMargins(dp(3), dp(3), dp(3), dp(5));
+            grid.addView(card, glp);
+        }
+    }
+
+    private void buildDetail() {
+        detail = new LinearLayout(act);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        detail.setBackground(Ui.opaquePageBg(act));
+        detail.setPadding(0, dp(2), 0, 0);
+        detail.setVisibility(View.GONE);
+        root.addView(detail, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(14), dp(4), dp(14), dp(6));
+        detail.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView back = new TextView(act);
+        back.setText("‹");
+        back.setTextSize(26f);
+        back.setIncludeFontPadding(false);
+        back.setTextColor(Ui.textPrimary(act));
+        back.setPadding(dp(2), 0, dp(10), dp(2));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showOverview();
+            }
+        });
+        head.addView(back, new LinearLayout.LayoutParams(-2, -2));
+
+        dTitle = new TextView(act);
+        dTitle.setTextSize(20f);
+        dTitle.setTextColor(Ui.textPrimary(act));
+        dTitle.getPaint().setFakeBoldText(true);
+        dTitle.setSingleLine(true);
+        dTitle.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(dTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView refresh = new TextView(act);
+        refresh.setText("换一批");
+        refresh.setTextSize(11.5f);
+        refresh.setSingleLine(true);
+        refresh.setIncludeFontPadding(false);
+        refresh.getPaint().setFakeBoldText(true);
+        refresh.setGravity(Gravity.CENTER);
+        refresh.setTextColor(Ui.col(act, R.color.accent));
+        GradientDrawable rbg = new GradientDrawable();
+        rbg.setCornerRadius(dp(99));
+        rbg.setColor(Ui.alphaOver(Theme.cardTop(act), Theme.accent(act), 0.08f));
+        rbg.setStroke(dp(1), Ui.withAlpha(Theme.accent(act), 0x33));
+        refresh.setBackground(rbg);
+        refresh.setPadding(dp(10), dp(5), dp(10), dp(5));
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                page++;
+                load();
+            }
+        });
+        Anim.press(refresh, 0.96f);
+        head.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
+
+        HorizontalScrollView hsv = new HorizontalScrollView(act);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setClipToPadding(false);
+        hsv.setPadding(dp(14), 0, dp(14), dp(8));
+        detail.addView(hsv, new LinearLayout.LayoutParams(-1, -2));
+
+        chipRow = new LinearLayout(act);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        hsv.addView(chipRow, new HorizontalScrollView.LayoutParams(-2, -2));
+
+        dState = new TextView(act);
+        dState.setTextSize(11.5f);
+        dState.setTextColor(Ui.textTertiary(act));
+        dState.setPadding(dp(18), dp(6), dp(18), dp(4));
+        dState.setLineSpacing(dp(2), 1.1f);
+        detail.addView(dState, new LinearLayout.LayoutParams(-1, -2));
+
+        list = new RecyclerView(act);
+        list.setLayoutManager(new LinearLayoutManager(act));
+        list.setClipToPadding(false);
+        list.setItemAnimator(null);
+        list.setPadding(dp(12), dp(2), dp(12), dp(120) + Ui.insetBottom(act));
+        list.setBackgroundColor(Color.TRANSPARENT);
+        adapter = new StoreAdapter(act, items, new StoreAdapter.Callback() {
+            @Override
+            public void onRepoClick(final Repo repo) {
+                RepoSheet.open(act, repo, new RepoSheet.OnStart() {
+                    @Override
+                    public void onStart(Asset a, Task t) {
+                        try {
+                            act.startActivity(new Intent(act, DownloadsActivity.class));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onAuthorClick(Repo repo) {
+                Intent i = new Intent(act, AuthorActivity.class);
+                i.putExtra(AuthorActivity.EXTRA_LOGIN, repo.owner);
+                i.putExtra(AuthorActivity.EXTRA_REPO, repo.fullName);
+                act.startActivity(i);
+            }
+        });
+        adapter.setShowCategory(false);
+        list.setAdapter(adapter);
+        detail.addView(list, new LinearLayout.LayoutParams(-1, -1));
+    }
+
+    private void showOverview() {
+        reqSeq++;
+        loading = false;
+        overview.setVisibility(View.VISIBLE);
+        detail.setVisibility(View.GONE);
+    }
+
+    private void openCat(int idx) {
+        catIdx = idx;
+        subIdx = 0;
+        page = 0;
+        Cat c = CATS[idx];
+        dTitle.setText(c.name);
+        buildChips();
+        overview.setVisibility(View.GONE);
+        detail.setVisibility(View.VISIBLE);
+        list.scrollToPosition(0);
+        load();
+    }
+
+    private void buildChips() {
+        chipRow.removeAllViews();
+        Cat c = CATS[catIdx];
+        boolean dark = Ui.isDark(act);
+        int accent = Theme.accent(act);
+        for (int i = -1; i < c.subs.length; i++) {
+            final int si = i == -1 ? 0 : i + 1;
+            String label = i == -1 ? "全部" : c.subs[i];
+            boolean sel = si == subIdx;
+            TextView chip = new TextView(act);
+            chip.setText(label);
+            chip.setTextSize(11.5f);
+            chip.setSingleLine(true);
+            chip.setIncludeFontPadding(false);
+            chip.getPaint().setFakeBoldText(sel);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTextColor(sel ? Color.WHITE : (dark ? 0xFFC9C0DE : 0xFF4A5368));
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(99));
+            if (sel) {
+                g.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+                g.setColors(new int[]{Theme.accentFrom(act), Theme.accentTo(act)});
+            } else {
+                g.setColor(dark ? 0xFF20252E : 0xFFFFFFFF);
+                g.setStroke(dp(1), dark ? Ui.withAlpha(accent, 0x3D) : 0xFFECE6FB);
+            }
+            chip.setBackground(g);
+            chip.setPadding(dp(11), dp(6), dp(11), dp(6));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (subIdx == si) return;
+                    subIdx = si;
+                    page = 0;
+                    buildChips();
+                    load();
+                }
+            });
+            Anim.press(chip, 0.96f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(7);
+            chipRow.addView(chip, lp);
+        }
+    }
+
+    private String currentQuery() {
+        Cat c = CATS[catIdx];
+        if (subIdx == 0) return c.base[Math.floorMod(page, c.base.length)];
+        int qi = Math.min(subIdx - 1, c.queries.length - 1);
+        String q = c.queries[qi];
+        // 换一批：换不到新词时给结果加一个宽松/严格轮换，避免只能看同一批
+        int p = Math.floorMod(page, 3);
+        if (p == 1) return q.replace("stars:>", "stars:>10 ").trim();
+        if (p == 2) return q;
+        return q;
+    }
+
+    private void load() {
+        if (catIdx < 0) return;
+        final int seq = ++reqSeq;
+        loading = true;
+        items.clear();
+        adapter.notifyDataSetChanged();
+        Cat c = CATS[catIdx];
+        String subName = subIdx == 0 ? "全部" : c.subs[Math.min(subIdx - 1, c.subs.length - 1)];
+        dState.setText("正在找「" + subName + "」相关的 GitHub 仓库…");
+        final String q = currentQuery();
+        GithubClient.search(q, "cat-" + catIdx + "-" + subIdx, new GithubClient.Callback<List<Repo>>() {
+            @Override
+            public void onResult(List<Repo> data, String error) {
+                if (seq != reqSeq) return;
+                loading = false;
+                items.clear();
+                if (data != null) items.addAll(data);
+                adapter.notifyDataSetChanged();
+                if (items.isEmpty()) {
+                    dState.setText(error == null || error.trim().isEmpty()
+                            ? "没搜到这个子类的仓库，点右上角「换一批」换个关键词试试"
+                            : "没拉到数据：" + error + "（点右上角「换一批」重试）");
+                } else {
+                    dState.setText("找到 " + items.size() + " 个仓库 · 关键词：" + q + " · 点卡片看详情和下载");
+                }
+            }
+        });
+    }
+}

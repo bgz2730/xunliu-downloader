@@ -24,7 +24,7 @@ import android.animation.ValueAnimator;
  */
 public class DockView extends View {
 
-    private static final int ITEMS = 5;
+    private static final int ITEMS = 6;
     /** 2.30.349：真正参与排布的格数。净化时底栏只剩商店 + 设置两格，
      *  壳和透镜都必须按 2 格算；还按写死的 5 格算，一格只有 22dp，
      *  56dp 的透镜当场画到壳外面 —— 真机就是「选中片跑出胶囊、图标文字压边」。 */

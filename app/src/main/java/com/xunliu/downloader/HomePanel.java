@@ -26,9 +26,10 @@ import java.util.Locale;
 public final class HomePanel {
 
     public static final int TAB_STORE = 0;
-    public static final int TAB_FOLLOW = 1;
-    public static final int TAB_MSG = 2;
-    public static final int TAB_GH = 3;
+    public static final int TAB_CAT = 1;
+    public static final int TAB_FOLLOW = 2;
+    public static final int TAB_MSG = 3;
+    public static final int TAB_GH = 4;
 
     private final Activity act;
     private final String statusBarPadKey = "sp";
@@ -36,6 +37,8 @@ public final class HomePanel {
     private View followPane;
     private View msgPane;
     private View ghPane;
+    private View catPane;
+    private CategoryPane catPage;
     private GithubPane gh;
     /** 「我的关注」页：直接用 activity_follow 那套界面（FollowPage），不再手写第二套。 */
     private FollowPage followPage;
@@ -75,6 +78,9 @@ public final class HomePanel {
         msgPane.setVisibility(View.GONE);
         ghPane = buildGh();
         ghPane.setVisibility(View.GONE);
+        catPage = new CategoryPane(act, host);
+        catPane = catPage.view();
+        catPane.setVisibility(View.GONE);
         host.addView(followPane);
         host.addView(msgPane);
         host.addView(ghPane);
@@ -424,6 +430,7 @@ public final class HomePanel {
         if (followPane != nextPane) followPane.setVisibility(View.GONE);
         if (msgPane != nextPane) msgPane.setVisibility(View.GONE);
         if (ghPane != nextPane) ghPane.setVisibility(View.GONE);
+        if (catPane != nextPane) catPane.setVisibility(View.GONE);
         // 2.16.1：把「建列表 / 拉 GitHub」挪出动画那 220ms。
         // 原因：show() 以前无条件 rebuild() → buildFollow() → 全量检测 + 排序（IPC 一大堆），
         // 正好落在 Fade Through 的第一帧上，日志里就是 300ms 动画掉 2 帧、h16_32:2。
@@ -474,6 +481,7 @@ public final class HomePanel {
 
     /** 面板 → 视图的映射（没建出来的返回 null）。 */
     private View paneOf(int which) {
+        if (which == TAB_CAT) return catPane;
         if (which == TAB_FOLLOW) return followPane;
         if (which == TAB_MSG) return msgPane;
         if (which == TAB_GH) return ghPane;
@@ -590,7 +598,7 @@ public final class HomePanel {
      */
     public void applyPurify(boolean on) {
         if (!on) return;
-        if (tab == TAB_GH || tab == TAB_MSG || tab == TAB_FOLLOW) close();
+        if (tab == TAB_GH || tab == TAB_MSG || tab == TAB_FOLLOW || tab == TAB_CAT) close();
     }
 
     public void rebuild() {

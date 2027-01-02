@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.441（本版）\n\n"
+                "v2.30.442（本版）\n\n"
+                        + "修「文件管理卡片底部被裁、文件显示不全」+ 新建文件 / 删仓库弹窗统一标准居中大圆角白卡 —\n"
+                        + "① 文件管理：新增 fitList()，列表渲染完重新量内容高度（最高 218dp）后把弹窗窗口 height 再设一次 WRAP_CONTENT 并 requestLayout，不再停在第一次 show 时的大小被裁掉下半截；\n"
+                        + "② RepoManager 通用 dialog() 全部改成标准居中大圆角白卡：324dp、24dp 圆角、顶白→底 #F9FBFF、36×4 把手、locked=true 居中、压暗 0.42、160ms 轻弹（覆盖新建文件、删仓库确认、权限说明、查看文件）；\n"
+                        + "③ head() 改成 16sp 粗体标题 + 11sp #64748B 副行；input() 圆角 12 输入框 #F8FAFC/#DBE4F0、聚焦 #3B82F6 描边；btn() 40dp 圆角 13 按钮，主按钮 #3B82F6→#2563EB 渐变白字，次按钮 #F1F5F9/#475569。\n\n"
+                        +                 "v2.30.441\n\n"
                         + "「我的仓库 → 文件管理」弹窗照「文件管理弹窗设计预览」稿重做，并改成居中弹窗 —\n"
                         + "① 居中 324dp 白卡 24dp 圆角、padding 12/15/15，顶部 36×4 #DBE3EF 把手；\n"
                         + "② 仓库胶囊（#EEF4FF 底 #D4E4FF 边 #1D4ED8 11sp 粗体 + 13dp 实心文件夹图标，单行省略）+ 26dp 圆形 ✕；\n"

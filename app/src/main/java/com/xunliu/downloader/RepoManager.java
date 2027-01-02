@@ -24,20 +24,65 @@ final class RepoManager {
     private RepoManager() {
     }
 
-    private static Dialog dialog(Activity a, View content) {
-        Dialog d = new SheetDialog(a);
+    /**
+     * 通用弹窗外壳（2.30.442 统一成标准居中大圆角白卡，跟切换账号 / 新建仓库 / 文件管理同款）：
+     * 居中 324dp、24dp 圆角、顶白→底 #F9FBFF 渐变、1dp 白描边、elev 10、padding 12/16/14，
+     * 顶部 36×4 #DBE3EF 把手，locked=true 自己钉 Gravity.CENTER、压暗 0.42，160ms 轻弹入场。
+     * 新建文件、删仓库确认、权限说明、文件查看都走这里。
+     */
+    private static Dialog dialog(final Activity a, View content) {
+        final boolean dark = Ui.isDark(a);
+        final SheetDialog d = new SheetDialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.locked = true;
+        d.setCanceledOnTouchOutside(true);
+
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(Ui.sheetBg(a, SheetKit.R));
-        int p = Ui.dp(a, 18);
-        wrap.setPadding(p, Ui.dp(a, 14), p, p);
+        wrap.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+        bg.setCornerRadius(Ui.dp(a, 24));
+        bg.setStroke(Math.max(1, Ui.dp(a, 1)), dark ? 0x26FFFFFF : 0xEBFFFFFF);
+        wrap.setBackground(bg);
+        wrap.setClipToOutline(true);
+        Ui.elev(wrap, 10);
+
+        View handle = new View(a);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        hb.setCornerRadius(Ui.dp(a, 99));
+        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        handle.setBackground(hb);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = Ui.dp(a, 10);
+        wrap.addView(handle, hlp);
+
         wrap.addView(content);
+
+        wrap.setAlpha(0f);
+        wrap.setScaleX(0.94f);
+        wrap.setScaleY(0.94f);
+        wrap.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
+
         d.setContentView(wrap);
-        if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            d.getWindow().setLayout(Math.min(Ui.dp(a, 360),
-                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 40)), -2);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(a, 324),
+                    a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
         }
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
@@ -50,48 +95,106 @@ final class RepoManager {
     }
 
     private static TextView head(Activity a, String text, String sub) {
+        boolean dark = Ui.isDark(a);
         TextView t = new TextView(a);
-        StringBuilder sb = new StringBuilder(text);
-        if (!TextUtils.isEmpty(sub)) sb.append("\n").append(sub);
-        t.setText(sb.toString());
-        t.setTextSize(15f);
-        t.setTextColor(Ui.textPrimary(a));
+        if (TextUtils.isEmpty(sub)) {
+            t.setText(text);
+            t.setTextSize(16f);
+            t.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        } else {
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            int a0 = sb.length();
+            sb.append(text);
+            sb.append("\n");
+            int a1 = sb.length();
+            sb.append(sub);
+            sb.setSpan(new android.text.style.AbsoluteSizeSpan(16, true), a0, a1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a0, a1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.ForegroundColorSpan(
+                            dark ? 0xFFF1F5F9 : 0xFF0F172A), a0, a1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.AbsoluteSizeSpan(11, true), a1, sb.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.ForegroundColorSpan(
+                            dark ? 0xFF9BA7B8 : 0xFF64748B), a1, sb.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            t.setText(sb);
+        }
         t.getPaint().setFakeBoldText(true);
-        t.setLineSpacing(Ui.dp(a, 3), 1f);
+        t.setLineSpacing(Ui.dp(a, 3), 1.1f);
         t.setPadding(0, 0, 0, Ui.dp(a, 10));
         return t;
     }
 
-    static EditText input(Activity a, String hint, String value, boolean multiline) {
-        EditText e = new EditText(a);
+    static EditText input(final Activity a, String hint, String value, boolean multiline) {
+        final boolean dark = Ui.isDark(a);
+        final EditText e = new EditText(a);
         e.setHint(hint);
         e.setText(value == null ? "" : value);
         e.setTextSize(12.5f);
-        e.setTextColor(Ui.textPrimary(a));
-        e.setHintTextColor(Ui.textHint(a));
-        e.setBackground(Ui.subtle(a, Ui.R_BTN));
-        e.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        e.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        e.setHintTextColor(dark ? 0xFF6E7A8A : 0xFF94A3B8);
+        e.setPadding(Ui.dp(a, 12), Ui.dp(a, 9), Ui.dp(a, 12), Ui.dp(a, 9));
+        e.setMinHeight(Ui.dp(a, multiline ? 96 : 38));
+        e.setBackground(editBg(a, dark, false));
+        e.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean has) {
+                e.setBackground(editBg(a, dark, has));
+            }
+        });
         if (multiline) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
             e.setMinLines(5);
             e.setGravity(Gravity.TOP | Gravity.START);
+        } else {
+            e.setSingleLine(true);
         }
         return e;
     }
 
+    /** 2.30.442：输入框底——圆角 12、#F8FAFC 底、#DBE4F0 边；聚焦白底 + #3B82F6 2dp 边。 */
+    private static android.graphics.drawable.GradientDrawable editBg(Activity a, boolean dark, boolean focused) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(a, 12));
+        g.setColor(focused
+                ? (dark ? 0xFF1B2027 : 0xFFFFFFFF)
+                : (dark ? 0xFF20252E : 0xFFF8FAFC));
+        g.setStroke(Math.max(1, Ui.dp(a, focused ? 2 : 1)),
+                focused ? 0xFF3B82F6 : (dark ? 0xFF2E3846 : 0xFFDBE4F0));
+        return g;
+    }
+
     static TextView btn(Activity a, String text, boolean primary, View.OnClickListener l) {
+        boolean dark = Ui.isDark(a);
         TextView b = new TextView(a);
         b.setText(text);
-        b.setTextSize(11.5f);
+        b.setTextSize(13.5f);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
+        b.setIncludeFontPadding(false);
+        b.getPaint().setFakeBoldText(true);
+        b.setMinHeight(Ui.dp(a, 40));
+        b.setPadding(Ui.dp(a, 18), Ui.dp(a, 10), Ui.dp(a, 18), Ui.dp(a, 10));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(Ui.gradient(a, Ui.R_BTN, 0xFF5B93F8, 0xFF3B7BF6));
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF3B82F6, 0xFF2563EB});
+            g.setCornerRadius(Ui.dp(a, 13));
+            b.setBackground(g);
+            Ui.elev(b, 4);
         } else {
-            b.setTextColor(Ui.textSecondary(a));
-            b.setBackground(Ui.chip(a, Ui.R_BTN));
+            b.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            g.setCornerRadius(Ui.dp(a, 13));
+            g.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+            b.setBackground(g);
         }
+        Anim.press(b, 0.98f);
         b.setOnClickListener(l);
         return b;
     }
@@ -1036,19 +1139,6 @@ final class RepoManager {
         final LinearLayout listBox = new LinearLayout(a);
         listBox.setOrientation(LinearLayout.VERTICAL);
         sc.addView(listBox, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        // 内容多高就多高、最多 218dp
-        listBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int l, int t, int r, int b,
-                                       int ol, int ot, int or, int ob) {
-                int want = Math.max(Ui.dp(a, 64), Math.min(b - t, maxH));
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sc.getLayoutParams();
-                if (lp.height != want) {
-                    lp.height = want;
-                    sc.setLayoutParams(lp);
-                }
-            }
-        });
 
         newBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1056,7 +1146,7 @@ final class RepoManager {
                 newFile(a, repo, "", new Runnable() {
                     @Override
                     public void run() {
-                        load(a, repo, "", listBox, wrap, sc);
+                        load(a, repo, "", listBox, wrap, sc, d);
                     }
                 });
             }
@@ -1107,11 +1197,12 @@ final class RepoManager {
             }
         });
         Ui.showSafe(d);
-        load(a, repo, "", listBox, wrap, sc);
+        load(a, repo, "", listBox, wrap, sc, d);
     }
 
     private static void load(final Activity a, final Repo repo, final String path,
-                             final LinearLayout listBox, final LinearLayout wrap, final ScrollView sc) {
+                             final LinearLayout listBox, final LinearLayout wrap, final ScrollView sc,
+                             final Dialog dlg) {
         listBox.removeAllViews();
         listBox.addView(hintRow(a, "正在读 /" + path + " …"));
         GithubApi.listContents(a, repo.fullName, path, new GithubApi.Callback<List<GithubApi.GhFile>>() {
@@ -1120,6 +1211,7 @@ final class RepoManager {
                 listBox.removeAllViews();
                 if (error != null) {
                     listBox.addView(hintRow(a, "读不到文件：" + error));
+                    fitList(a, dlg, wrap, sc, listBox);
                     return;
                 }
                 if (!TextUtils.isEmpty(path)) {
@@ -1127,13 +1219,14 @@ final class RepoManager {
                         @Override
                         public void onClick(View v) {
                             String up = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
-                            load(a, repo, up, listBox, wrap, sc);
+                            load(a, repo, up, listBox, wrap, sc, dlg);
                         }
                     }, null));
                 }
                 if (files == null || files.isEmpty()) {
                     if (!TextUtils.isEmpty(path)) listBox.addView(dividerRow(a));
                     listBox.addView(hintRow(a, "这个目录还是空的，点「新建文件」写一个吧"));
+                    fitList(a, dlg, wrap, sc, listBox);
                     return;
                 }
                 boolean first = TextUtils.isEmpty(path);
@@ -1144,7 +1237,7 @@ final class RepoManager {
                         @Override
                         public void onClick(View v) {
                             if (f.dir) {
-                                load(a, repo, f.path, listBox, wrap, sc);
+                                load(a, repo, f.path, listBox, wrap, sc, dlg);
                             } else {
                                 viewFile(a, repo, f);
                             }
@@ -1163,7 +1256,7 @@ final class RepoManager {
                                                         public void onResult(String ok, String error) {
                                                             Tip.show(a, error == null ? "已删除" : "删除失败：" + error,
                                                                     error != null);
-                                                            load(a, repo, path, listBox, wrap, sc);
+                                                            load(a, repo, path, listBox, wrap, sc, dlg);
                                                         }
                                                     });
                                         }
@@ -1172,6 +1265,45 @@ final class RepoManager {
                         }
                     };
                     listBox.addView(fileRow(a, f.dir, f.name, f.dir ? null : Fmt.size(f.size), click, hold));
+                }
+                fitList(a, dlg, wrap, sc, listBox);
+            }
+        });
+    }
+
+    /**
+     * 2.30.442：文件列表内容变多/变少后重新量高度（最多 218dp），并强制重排窗口 ——
+     * 之前只在 onLayout 里改 ScrollView 的 LayoutParams，窗口高度停在第一次 show 时的大小，
+     * 卡片底部被裁掉一截（真机截图只露出两行）。现在量完直接把窗口 height 再设一次 WRAP_CONTENT。
+     */
+    private static void fitList(final Activity a, final Dialog dlg, final View root,
+                                final ScrollView sc, final LinearLayout listBox) {
+        sc.post(new Runnable() {
+            @Override
+            public void run() {
+                int w = sc.getWidth();
+                if (w <= 0) {
+                    w = Math.max(Ui.dp(a, 200),
+                            a.getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 24 + 30));
+                }
+                int ws = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.AT_MOST);
+                int hs = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                listBox.measure(ws, hs);
+                int cap = Ui.dp(a, 218);
+                int want = Math.max(Ui.dp(a, 56), Math.min(listBox.getMeasuredHeight(), cap));
+                android.view.ViewGroup.LayoutParams lp = sc.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams && lp.height != want) {
+                    lp.height = want;
+                    sc.setLayoutParams(lp);
+                }
+                sc.requestLayout();
+                root.requestLayout();
+                Window win = dlg == null ? null : dlg.getWindow();
+                if (win != null) {
+                    android.view.WindowManager.LayoutParams wlp = win.getAttributes();
+                    wlp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+                    win.setAttributes(wlp);
+                    win.getDecorView().requestLayout();
                 }
             }
         });

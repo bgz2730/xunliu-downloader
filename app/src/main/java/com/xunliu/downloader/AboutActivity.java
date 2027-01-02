@@ -140,33 +140,53 @@ public class AboutActivity extends AppCompatActivity {
         aboutRow(card, "硬件代号", null,
                 emptyTo(android.os.Build.DEVICE, "unknown") + " / "
                         + emptyTo(android.os.Build.BOARD, "unknown"), false, null);
-        // 2.30.422 在线人数：心跳 3 秒后才发第一拍，进来时可能还没值，轮询 2 秒刷到有为止
+        // 2.30.422 在线人数 / 2.30.424 累计使用：心跳 3 秒后才发第一拍，进来时可能还没值，轮询 2 秒刷到有为止
         final int firstOnline = Presence.online();
+        final int firstTotal = Presence.total();
         aboutRow(card, "当前在线", "全国正在前台用 Git.App 的人数（约数）",
                 firstOnline >= 0 ? firstOnline + " 人" : "…", false, null);
-        if (firstOnline < 0) {
-            try {
-                LinearLayout lastRow = (LinearLayout) card.getChildAt(card.getChildCount() - 1);
-                final TextView oval = (TextView) lastRow.getChildAt(lastRow.getChildCount() - 1);
-                final Handler oh = new Handler(Looper.getMainLooper());
-                final Runnable[] tick = new Runnable[1];
-                final int[] tries = {0};
-                tick[0] = new Runnable() {
-                    @Override
-                    public void run() {
+        final TextView oval = lastValueView(card);
+        aboutRow(card, "累计使用", "装过 Git.App 并打开过的人数（按设备去重）",
+                firstTotal >= 0 ? firstTotal + " 人" : "…", false, null);
+        final TextView tval = lastValueView(card);
+        if ((firstOnline < 0 && oval != null) || (firstTotal < 0 && tval != null)) {
+            final Handler oh = new Handler(Looper.getMainLooper());
+            final Runnable[] tick = new Runnable[1];
+            final int[] tries = {0};
+            tick[0] = new Runnable() {
+                @Override
+                public void run() {
+                    boolean okO = true, okT = true;
+                    if (oval != null && firstOnline < 0) {
                         int n = Presence.online();
-                        if (n >= 0) {
-                            oval.setText(n + " 人");
-                        } else if (++tries[0] > 8) {
-                            oval.setText("—");
-                        } else {
-                            oh.postDelayed(tick[0], 2000L);
-                        }
+                        if (n >= 0) oval.setText(n + " 人");
+                        else okO = false;
                     }
-                };
-                oh.postDelayed(tick[0], 1500L);
-            } catch (Throwable ignored) {
-            }
+                    if (tval != null && firstTotal < 0) {
+                        int t = Presence.total();
+                        if (t >= 0) tval.setText(t + " 人");
+                        else okT = false;
+                    }
+                    if (okO && okT) return;
+                    if (++tries[0] > 8) {
+                        if (!okO && oval != null) oval.setText("—");
+                        if (!okT && tval != null) tval.setText("—");
+                        return;
+                    }
+                    oh.postDelayed(tick[0], 2000L);
+                }
+            };
+            oh.postDelayed(tick[0], 1500L);
+        }
+    }
+
+    /** 刚 aboutRow 加进去的那一行的右侧值 TextView（拿不到返回 null）。 */
+    private TextView lastValueView(LinearLayout card) {
+        try {
+            LinearLayout row = (LinearLayout) card.getChildAt(card.getChildCount() - 1);
+            return (TextView) row.getChildAt(row.getChildCount() - 1);
+        } catch (Throwable e) {
+            return null;
         }
     }
 

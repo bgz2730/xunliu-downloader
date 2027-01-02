@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.423（本版）\n\n"
+                "v2.30.424（本版）\n\n"
+                        + "新增「累计使用」总人数 —\n"
+                        + "① 关于页设备信息卡在「当前在线」下面加一行「累计使用」：装过并打开过 Git.App 的设备总数（按设备哈希去重，全表 COUNT）；\n"
+                        + "② 后端 ping.php / online.php 返回里多一个 total 字段，Presence.java 同步解析 total()，官网徽章也显示累计；\n"
+                        + "③ clean.php 不再删 presence 行，否则累计数会往下掉。\n\n"
+                        +                 "v2.30.423\n\n"
                         + "修 2.30.422 无限更新提示 —\n"
                         + "① AppConfig.VERSION_NAME / VERSION_CODE 没跟着 build.gradle 一起升，装上去还是自报 2.30.421（vc621），官方通道看到最新 v2.30.422（vc622）比它新，于是一直弹更新；现在两边对齐 2.30.423（vc623）；\n"
                         + "② 在线人数心跳（Presence.java 前台 60s 一拍 + 关于页「当前在线」行）照旧。\n\n"

@@ -37,6 +37,7 @@ public final class Presence {
 
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static volatile int online = -1;
+    private static volatile int total = -1;
     private static volatile long at = 0;
     private static volatile boolean running = false;
 
@@ -46,6 +47,11 @@ public final class Presence {
     /** 当前在线数；-1 = 还没拿到过。 */
     public static int online() {
         return online;
+    }
+
+    /** 累计使用人数（历史装过并打开过的心跳设备总数）；-1 = 还没拿到过。 */
+    public static int total() {
+        return total;
     }
 
     /** App.onCreate 里调一次。 */
@@ -92,11 +98,14 @@ public final class Presence {
                     }
                     in.close();
                     String body = new String(bos.toByteArray(), "UTF-8");
-                    int n = new org.json.JSONObject(body).optInt("online", -1);
+                    org.json.JSONObject jo = new org.json.JSONObject(body);
+                    int n = jo.optInt("online", -1);
                     if (n >= 0) {
                         online = n;
                         at = System.currentTimeMillis();
                     }
+                    int t = jo.optInt("total", -1);
+                    if (t >= 0) total = t;
                 } catch (Throwable ignored) {
                 } finally {
                     try {

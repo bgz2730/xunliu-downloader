@@ -88,6 +88,8 @@ public class WebActivity extends AppCompatActivity {
         Ui.bars(this, Prefs.dark(this));
 
         String url = getIntent().getStringExtra(EXTRA_URL);
+        // 2.30.433：授权/登录页不管从哪里传进来（旧 Intent、剪贴板、深链），镜像域一律换回官方 github.com
+        if (url != null && url.contains("/login/")) url = officialUrl(url);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         if (TextUtils.isEmpty(url)) {
             finish();

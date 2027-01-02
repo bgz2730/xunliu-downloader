@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.432（本版）\n\n"
+                "v2.30.433（本版）\n\n"
+                        + "GitHub 登录授权页不再被甩到 githubfast 镜像死页 —\n"
+                        + "① GhLogin.start：授权地址一律钉死官方 https://github.com/login/device?user_code=…，忽略取码通道（githubfast 等整站镜像会把 verification_uri 改写成自己的域，浏览器打开就是「To prevent abuse, only git and CLI access are allowed」）；\n"
+                        + "② openable()：任何非 github.com 的 verification_uri 都换回官方域；\n"
+                        + "③ WebActivity.onCreate 兜一道：传进来的地址带 /login/ 就把镜像域换回 github.com，旧 Intent / 深链也进不去。\n\n"
+                        +                 "v2.30.432\n\n"
                         + "公告弹窗按新稿重做 —\n"
                         + "① 居中白卡 24dp 圆角、宽 ≤326dp、高随内容（长正文内部滚动封顶 36% 屏高），遮罩 45%（紧急 55%）；\n"
                         + "② 头部：40dp 蓝底铃铛徽章（#E0EDFF→#C7DFFF）+ 标题 16sp 粗体 #1E293B + 副行「公告同步 · N 分钟前」12sp #94A3B8 + 32dp 圆形 ✕（紧急不画）；\n"

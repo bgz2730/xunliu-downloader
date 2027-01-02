@@ -105,16 +105,13 @@ public final class GhLogin {
         Dev d = new Dev();
         d.deviceCode = r.getString("device_code");
         d.userCode = r.getString("user_code");
-        String uri = r.optString("verification_uri", "https://github.com/login/device");
-        if (uri == null || uri.isEmpty()) uri = "https://github.com/login/device";
-        d.verifyUri = openable(uri);
-        String complete = r.optString("verification_uri_complete", "");
-        if (complete == null || complete.isEmpty()) {
-            complete = d.verifyUri + (d.verifyUri.contains("?") ? "&" : "?") + "user_code=" + d.userCode;
-        } else {
-            complete = openable(complete);
-        }
-        d.verifyUriComplete = complete;
+        // 2.30.433：授权页一律钉死官方 https://github.com/login/device。
+        // 取码那一跳要是走了整站镜像（githubfast 等），它会把 verification_uri 改写成自己的域，
+        // 系统浏览器打开就是那张死页「To prevent abuse, only git and CLI access are allowed」
+        // （真机截图 githubfast.com/login/device?user_code=7281-328D）。码是 GitHub 发的，
+        // 在哪都能在 github.com 上授权，域名不能听镜像的。
+        d.verifyUri = "https://github.com/login/device";
+        d.verifyUriComplete = d.verifyUri + "?user_code=" + d.userCode;
         d.expiresIn = r.optInt("expires_in", 900);
         d.interval = r.optInt("interval", 5);
         if (d.interval < 1) d.interval = 5;
@@ -149,8 +146,13 @@ public final class GhLogin {
      * 镜像 githubfast.com 的 /login/device 实测直接 403「only git and CLI access are allowed」，那条路是死的。
      */
     private static String openable(String uri) {
-        if (uri == null) return "https://github.com" + PATH_CODE;
-        return uri;
+        // 2.30.433：只认官方域，任何镜像域（githubfast / kkgithub / bgithub …）一概换回 github.com。
+        if (uri == null || uri.isEmpty()) return "https://github.com/login/device";
+        String low = uri.toLowerCase(java.util.Locale.US);
+        if (low.startsWith("https://github.com/")) return uri;
+        int q = uri.indexOf('?');
+        String query = q >= 0 ? uri.substring(q) : "";
+        return "https://github.com/login/device" + query;
     }
 
     // ---------------- 三跳传输 ----------------

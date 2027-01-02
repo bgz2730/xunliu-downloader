@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.453（本版）\n\n"
+                "v2.30.454（本版）\n\n"
+                        + "① 分类页照顾「作者没给仓库打标签/没写清楚描述」的情况：主关键词命中不足 20 个时，自动放宽到 in:name,description,readme 搜 README 再合并去重；\n"
+                        + "② 12 个一级类各配 3 个 GitHub topic（android / android-library / llm / reverse-engineering / media-player / emulator / self-hosted / awesome-list / icon-pack 等），README 仍不足时再用 topic:xxx 补一层；\n"
+                        + "③ 补词链遇到限流立即收手，不继续烧额度；结果提示标注「已合并同类关键词」。\n\n"
+                        + "v2.30.453\n\n"
                         + "① 分类页二级列表滑到底自动加载下一批（合并去重，已到底显示总数），子类上限 10 批 500 条；\n"
                         + "② 切子类 / 筛选 / 换一批加 220ms 防抖，连点只发最后一次请求；限流类报错不再触发补词二次请求；\n"
                         + "③ 空结果 / 失败提示可点重试，加载更多失败也能点提示重试。\n\n"

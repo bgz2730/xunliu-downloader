@@ -39,14 +39,16 @@ final class CategoryPane {
         final String[] subs;
         final String[] queries;
         final String[] base;
+        final String[] topics;
 
-        Cat(String name, String icon, String desc, String[] subs, String[] queries, String[] base) {
+        Cat(String name, String icon, String desc, String[] subs, String[] queries, String[] base, String[] topics) {
             this.name = name;
             this.icon = icon;
             this.desc = desc;
             this.subs = subs;
             this.queries = queries;
             this.base = base;
+            this.topics = topics;
         }
     }
 
@@ -60,7 +62,7 @@ final class CategoryPane {
                             "android root manager superuser apk stars:>30",
                             "android rom recovery gsi twrp stars:>30",
                             "android kernel aosp source stars:>100"},
-                    new String[]{"android apk open source stars:>80", "android root magisk lsposed stars:>50", "android mod tool apk stars:>100"}),
+                    new String[]{"android apk open source stars:>80", "android root magisk lsposed stars:>50", "android mod tool apk stars:>100"}, new String[]{"android", "apk", "root"}),
             new Cat("手机系统与玩机", "📱", "终端、文件管理、系统监控、启动器、输入法、自动化快捷键、备份迁移",
                     new String[]{"终端", "文件管理", "系统监控", "启动器", "输入法", "自动化/快捷方式", "备份迁移"},
                     new String[]{
@@ -71,7 +73,7 @@ final class CategoryPane {
                             "android keyboard ime open source stars:>50",
                             "android automation tasker shortcut stars:>30",
                             "android backup migrate app data stars:>30"},
-                    new String[]{"android system tool open source stars:>80", "android utility app open source stars:>50"}),
+                    new String[]{"android system tool open source stars:>80", "android utility app open source stars:>50"}, new String[]{"android", "android-app", "foss"}),
             new Cat("开发框架与库", "🧩", "Kotlin/Java、Compose/UI、Flutter/RN、前端组件、后端框架、SDK、数据库",
                     new String[]{"Kotlin/Java", "Compose/UI", "Flutter/RN", "前端组件", "后端框架", "SDK/依赖", "数据库"},
                     new String[]{
@@ -82,7 +84,7 @@ final class CategoryPane {
                             "backend framework server stars:>100",
                             "android sdk library stars:>100",
                             "database engine orm stars:>100"},
-                    new String[]{"android library kotlin stars:>200", "open source framework library stars:>200"}),
+                    new String[]{"android library kotlin stars:>200", "open source framework library stars:>200"}, new String[]{"android-library", "kotlin", "library"}),
             new Cat("AI 与模型", "🤖", "LLM 推理、微调训练、Agent/RAG、TTS/ASR、图像视频生成、OCR、数据集",
                     new String[]{"LLM 推理", "微调训练", "Agent/RAG", "TTS/ASR", "图像/视频生成", "OCR", "Prompt/教程", "数据集/权重"},
                     new String[]{
@@ -94,7 +96,7 @@ final class CategoryPane {
                             "ocr text recognition stars:>100",
                             "awesome prompt engineering llm stars:>50",
                             "dataset llm model weights stars:>50"},
-                    new String[]{"ai llm open source stars:>300", "machine learning model inference stars:>200"}),
+                    new String[]{"ai llm open source stars:>300", "machine learning model inference stars:>200"}, new String[]{"llm", "ai", "machine-learning"}),
             new Cat("下载与网络", "🌐", "下载器、BT/磁力、代理/VPN、内网穿透、DNS/测速、抓包、GitHub 加速/镜像",
                     new String[]{"下载器", "BT/磁力", "代理/VPN", "内网穿透", "DNS/测速", "抓包", "GitHub 加速/镜像"},
                     new String[]{
@@ -105,7 +107,7 @@ final class CategoryPane {
                             "dns speed test network tool stars:>50",
                             "packet capture http proxy stars:>50",
                             "github proxy mirror acceleration stars:>30"},
-                    new String[]{"downloader network tool open source stars:>100", "android network tool stars:>50"}),
+                    new String[]{"downloader network tool open source stars:>100", "android network tool stars:>50"}, new String[]{"downloader", "proxy", "networking"}),
             new Cat("逆向与安全", "🔐", "反编译、Frida/Hook、IDA/Ghidra、脱壳签名、抓包分析、漏洞 PoC、渗透加密",
                     new String[]{"反编译", "Frida/Hook", "IDA/Ghidra", "脱壳/签名", "抓包分析", "漏洞 PoC", "渗透/加密"},
                     new String[]{
@@ -116,7 +118,7 @@ final class CategoryPane {
                             "http capture proxy analysis stars:>50",
                             "cve poc exploit stars:>100",
                             "pentest security tool stars:>100"},
-                    new String[]{"reverse engineering security tool stars:>150", "android reverse engineering stars:>50"}),
+                    new String[]{"reverse engineering security tool stars:>150", "android reverse engineering stars:>50"}, new String[]{"reverse-engineering", "security", "pentest"}),
             new Cat("媒体与创作", "🎬", "播放器、剪辑转码、图像处理、阅读漫画、音乐音频、录屏直播、字幕",
                     new String[]{"播放器", "剪辑/转码", "图像处理", "阅读/漫画", "音乐/音频", "录屏/直播", "字幕"},
                     new String[]{
@@ -127,7 +129,7 @@ final class CategoryPane {
                             "music player audio open source stars:>50",
                             "screen recorder live streaming tool stars:>50",
                             "subtitle editor srt tool stars:>30"},
-                    new String[]{"media player open source stars:>100", "android media app stars:>50"}),
+                    new String[]{"media player open source stars:>100", "android media app stars:>50"}, new String[]{"media-player", "video", "image"}),
             new Cat("游戏与模拟器", "🎮", "模拟器、游戏引擎、独立游戏、Mod/金手指、资源解包、联机服务端",
                     new String[]{"模拟器", "游戏引擎", "独立游戏", "Mod/金手指", "资源解包", "联机服务端"},
                     new String[]{
@@ -137,7 +139,7 @@ final class CategoryPane {
                             "game mod trainer cheat stars:>30",
                             "game asset unpack extract stars:>30",
                             "game server private server stars:>50"},
-                    new String[]{"game emulator open source stars:>150", "open source game stars:>100"}),
+                    new String[]{"game emulator open source stars:>150", "open source game stars:>100"}, new String[]{"emulator", "game", "gamedev"}),
             new Cat("自动化与效率", "⚡", "脚本爬虫、RPA/工作流、定时任务、笔记知识库、待办日历、同步备份、dotfiles",
                     new String[]{"脚本/爬虫", "RPA/工作流", "定时任务", "笔记/知识库", "待办/日历", "同步备份", "dotfiles"},
                     new String[]{
@@ -148,7 +150,7 @@ final class CategoryPane {
                             "todo calendar app stars:>100",
                             "sync backup tool stars:>50",
                             "dotfiles config stars:>100"},
-                    new String[]{"automation script productivity stars:>150", "open source productivity tool stars:>100"}),
+                    new String[]{"automation script productivity stars:>150", "open source productivity tool stars:>100"}, new String[]{"automation", "productivity", "workflow"}),
             new Cat("文档与学习", "📚", "教程指南、电子书、课程视频、Awesome 清单、面试算法、论文白皮书",
                     new String[]{"教程/指南", "电子书", "课程/视频", "Awesome 清单", "面试/算法", "论文/白皮书"},
                     new String[]{
@@ -158,7 +160,7 @@ final class CategoryPane {
                             "awesome list curated stars:>500",
                             "interview algorithm leetcode stars:>200",
                             "paper survey whitepaper stars:>50"},
-                    new String[]{"awesome list stars:>500", "tutorial learning resource stars:>100"}),
+                    new String[]{"awesome list stars:>500", "tutorial learning resource stars:>100"}, new String[]{"awesome-list", "tutorial", "learning"}),
             new Cat("自建服务与隐私", "🏠", "Docker Compose、NAS/存储、HomeAssistant、博客/CMS、论坛图床、监控告警",
                     new String[]{"Docker Compose", "NAS/存储", "HomeAssistant", "博客/CMS", "论坛/图床", "监控告警"},
                     new String[]{
@@ -168,7 +170,7 @@ final class CategoryPane {
                             "blog cms open source stars:>100",
                             "forum image hosting self hosted stars:>50",
                             "monitoring alert prometheus stars:>100"},
-                    new String[]{"self hosted docker open source stars:>200", "homelab docker compose stars:>50"}),
+                    new String[]{"self hosted docker open source stars:>200", "homelab docker compose stars:>50"}, new String[]{"self-hosted", "docker", "homelab"}),
             new Cat("主题与素材", "🎨", "图标包、壁纸、字体、动态壁纸开机动画、Emoji 音效、3D 模型、规则集词库",
                     new String[]{"图标包", "壁纸", "字体", "动态壁纸/开机动画", "Emoji/音效", "3D 模型", "规则集/词库"},
                     new String[]{
@@ -179,7 +181,7 @@ final class CategoryPane {
                             "emoji sound effects assets stars:>30",
                             "3d model asset free stars:>50",
                             "adblock filter rule list stars:>100"},
-                    new String[]{"android icon pack wallpaper stars:>30", "free assets fonts icons stars:>50"})
+                    new String[]{"android icon pack wallpaper stars:>30", "free assets fonts icons stars:>50"}, new String[]{"icon-pack", "wallpaper", "fonts"})
     };
 
     private final Activity act;
@@ -630,6 +632,13 @@ final class CategoryPane {
         return page < c.base.length * 10 - 1;                  // 全部：每个基础词最多 10 批
     }
 
+    private String topicQuery(int p) {
+        Cat c = CATS[catIdx];
+        if (c.topics == null || c.topics.length == 0) return null;
+        String t = c.topics[Math.floorMod(p, c.topics.length)];
+        return extraKw.isEmpty() ? "topic:" + t : "topic:" + t + " " + extraKw;
+    }
+
     private String fallbackQuery(int p) {
         Cat c = CATS[catIdx];
         if (subIdx == 0 && c.base.length < 2) return null;
@@ -717,18 +726,16 @@ final class CategoryPane {
                         if (data != null) {
                             for (Repo r : data) if (r != null && r.fullName != null) merged.put(r.fullName, r);
                         }
-                        if (merged.size() >= 12 || isRateLimited(error)) {
+                        if (merged.size() >= 20 || isRateLimited(error)) {
                             finish(seq, merged, q, targetPage, false, error);
                             return;
                         }
-                        // 主关键词命中太少：再拉一条同类的宽查询合并，避免「有些找不到」
-                        final String fq = fallbackQuery(targetPage);
-                        if (fq == null || fq.equals(q)) {
-                            finish(seq, merged, q, targetPage, false, error);
-                            return;
-                        }
-                        dState.setText("「" + q + "」只找到 " + merged.size() + " 个，正在补一条同类关键词…");
-                        GithubClient.searchPage(fq, 1, "cat-fb-" + catIdx + "-" + subIdx + "-" + targetPage,
+                        // 2.30.454：作者没把仓库写进描述/打 topic 时，主关键词搜不到。
+                        // 先放宽到 README 里搜（in:name,description,readme），还少再用 topic 兜底。
+                        final String wide = q + " in:name,description,readme";
+                        dState.setText("「" + q + "」找到 " + merged.size()
+                                + " 个，正在放宽到 README 里再搜一层（照顾没写描述的仓库）…");
+                        GithubClient.searchPage(wide, pg, "cat-wide-" + catIdx + "-" + subIdx + "-" + targetPage,
                                 new GithubClient.Callback<List<Repo>>() {
                                     @Override
                                     public void onResult(List<Repo> more, String err2) {
@@ -740,8 +747,36 @@ final class CategoryPane {
                                                 }
                                             }
                                         }
-                                        finish(seq, merged, q, targetPage, true,
-                                                error != null ? error : err2);
+                                        if (seq != reqSeq) return;
+                                        final String tq = topicQuery(targetPage);
+                                        boolean needTopic = tq != null && !tq.equals(q)
+                                                && !isRateLimited(err2)
+                                                && ((subIdx == 0 && merged.size() < 20) || merged.size() < 3);
+                                        if (!needTopic) {
+                                            finish(seq, merged, q, targetPage, true,
+                                                    error != null ? error : err2);
+                                            return;
+                                        }
+                                        dState.setText("再用话题标签补一层（topic:" + CATS[catIdx]
+                                                .topics[Math.floorMod(targetPage, CATS[catIdx].topics.length)] + "）…");
+                                        GithubClient.searchPage(tq, 1,
+                                                "cat-topic-" + catIdx + "-" + subIdx + "-" + targetPage,
+                                                new GithubClient.Callback<List<Repo>>() {
+                                                    @Override
+                                                    public void onResult(List<Repo> tmore, String err3) {
+                                                        if (seq != reqSeq) return;
+                                                        if (tmore != null) {
+                                                            for (Repo r : tmore) {
+                                                                if (r != null && r.fullName != null
+                                                                        && !merged.containsKey(r.fullName)) {
+                                                                    merged.put(r.fullName, r);
+                                                                }
+                                                            }
+                                                        }
+                                                        finish(seq, merged, q, targetPage, true,
+                                                                error != null ? error : (err2 != null ? err2 : err3));
+                                                    }
+                                                });
                                     }
                                 });
                     }

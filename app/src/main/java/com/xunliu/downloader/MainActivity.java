@@ -747,10 +747,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 没有公告时它在首页杵着还点不动（用户报「没有公告，一直存在软件介绍点不动」），现在跟着公告一起出现/消失。
         if (list.isEmpty()) return;
 
-        // 2.30.224：软件介绍条排最上面（稿的 .notice-bar），公告轮播接在它下面。
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
-        ilp.topMargin = dp(8);
-        hero.addView(introBar(), 0, ilp);
+        // 2.30.446：移除首页多余的「软件介绍 · 已更新 N 个资源」固定条（用户截图圈的就是它），
+        // 首页只留公告轮播一张卡；introBar()/refreshIntroLine() 留着不用。
 
         final NoticeCarousel car = new NoticeCarousel(this);
         car.setItems(list);

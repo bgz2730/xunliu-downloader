@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.442（本版）\n\n"
+                "v2.30.443（本版）\n\n"
+                        + "「令牌管理」和它旁边的「⋯」更多操作弹窗统一成标准居中大圆角白卡 —\n"
+                        + "① GithubPane.sheetBox() 重做成居中 324dp、24dp 圆角白→#F9FBFF 渐变白卡、1dp 白描边、elev 10、padding 12/16/14，顶部 36×4 #DBE3EF 把手 + 16sp 粗体标题 + 11sp #64748B 副行 + 26dp 圆形 ✕，locked=true 自己管窗口；\n"
+                        + "② sheetShow() 居中 Gravity.CENTER、宽 min(324dp, 屏宽-24dp)、高 WRAP_CONTENT、透明底、压暗 0.42、160ms 0.94→1 轻弹（不再走 SheetKit 贴底）；\n"
+                        + "③ actRow() 对齐新体系：15dp 圆角 #F8FAFC/#EAF0F8 卡 + 36dp 圆角 10 蓝色图标块 + 13.5sp 粗体名 + 10.5sp #64748B 副行，退出登录走 #FFF1F2/#FECDD3 红；底部取消改 40dp 圆角 13 #EEF2F7。行为不变：两个入口共用同一套动作（权限自检/重新授权/退出登录、编辑资料/复制链接/权限自检/退出登录）。\n\n"
+                        +                 "v2.30.442\n\n"
                         + "修「文件管理卡片底部被裁、文件显示不全」+ 新建文件 / 删仓库弹窗统一标准居中大圆角白卡 —\n"
                         + "① 文件管理：新增 fitList()，列表渲染完重新量内容高度（最高 218dp）后把弹窗窗口 height 再设一次 WRAP_CONTENT 并 requestLayout，不再停在第一次 show 时的大小被裁掉下半截；\n"
                         + "② RepoManager 通用 dialog() 全部改成标准居中大圆角白卡：324dp、24dp 圆角、顶白→底 #F9FBFF、36×4 把手、locked=true 居中、压暗 0.42、160ms 轻弹（覆盖新建文件、删仓库确认、权限说明、查看文件）；\n"

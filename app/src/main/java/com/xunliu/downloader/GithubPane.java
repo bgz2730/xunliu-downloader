@@ -1154,17 +1154,97 @@ final class GithubPane {
         sheetShow(d, wrap);
     }
 
-    /** 弹层骨架：底 14dp、左右 12dp 的 26dp 圆角白卡，36×4 拖柄 + 17sp 标题 + 28dp ✕ + 12sp 副行。 */
+    /**
+     * 2.30.443：弹层骨架统一成标准居中大圆角白卡（跟切换账号 / 新建仓库 / 文件管理 / RepoManager.dialog 同款）：
+     * 居中 324dp、24dp 圆角、白→#F9FBFF 渐变底、1dp 白描边、elev 10、padding 12/16/14、
+     * 顶部 36×4 #DBE3EF 把手 + 16sp 粗体标题 + 11sp #64748B 副行 + 26dp 圆形 ✕；locked=true 自己管窗口。
+     */
     private LinearLayout sheetBox(String title, String sub, android.app.Dialog[] dh) {
-        final android.app.Dialog d = new SheetDialog(act);
+        final boolean dark = Ui.isDark(act);
+        final SheetDialog d = new SheetDialog(act);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.locked = true;
+        d.setCanceledOnTouchOutside(true);
         dh[0] = d;
-        // 2.30.243：形状与留白统一交给 SheetKit（16dp 方体卡 + 左右 12dp / 底 14dp 悬浮留白），
-        // 这里只负责建 Dialog 和填内容。
-        return SheetKit.box(act, d, title, sub);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(act, 16), Ui.dp(act, 12), Ui.dp(act, 16), Ui.dp(act, 14));
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        dark ? new int[]{0xFF1D2229, 0xFF171C24} : new int[]{0xFFFFFFFF, 0xFFF9FBFF});
+        bg.setCornerRadius(Ui.dp(act, 24));
+        bg.setStroke(Math.max(1, Ui.dp(act, 1)), dark ? 0x26FFFFFF : 0xE6FFFFFF);
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        Ui.elev(card, 10);
+
+        // 把手 36×4 #DBE3EF
+        View handle = new View(act);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        hb.setCornerRadius(Ui.dp(act, 99));
+        hb.setColor(dark ? 0xFF2E3846 : 0xFFDBE3EF);
+        handle.setBackground(hb);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = Ui.dp(act, 12);
+        card.addView(handle, hlp);
+
+        // 标题行：16sp 粗体 + 11sp 副行 + 右侧 26dp 圆形 ✕
+        LinearLayout hr = new LinearLayout(act);
+        hr.setOrientation(LinearLayout.HORIZONTAL);
+        hr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(-1, -2);
+        hrlp.bottomMargin = Ui.dp(act, 10);
+        card.addView(hr, hrlp);
+
+        LinearLayout tb = new LinearLayout(act);
+        tb.setOrientation(LinearLayout.VERTICAL);
+        hr.addView(tb, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView tt = new TextView(act);
+        tt.setText(title);
+        tt.setTextSize(16f);
+        tt.setTextColor(dark ? 0xFFF1F5F9 : 0xFF0F172A);
+        tt.getPaint().setFakeBoldText(true);
+        tt.setIncludeFontPadding(false);
+        tb.addView(tt);
+
+        if (!TextUtils.isEmpty(sub)) {
+            TextView st = new TextView(act);
+            st.setText(sub);
+            st.setTextSize(11f);
+            st.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+            st.setPadding(0, Ui.dp(act, 4), 0, 0);
+            tb.addView(st);
+        }
+
+        TextView close = new TextView(act);
+        close.setText("✕");
+        close.setTextSize(12f);
+        close.setGravity(Gravity.CENTER);
+        close.setIncludeFontPadding(false);
+        close.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        cbg.setColor(dark ? 0xFF262D38 : 0xFFF1F5F9);
+        close.setBackground(cbg);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26));
+        clp.leftMargin = Ui.dp(act, 8);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        Anim.press(close, 0.94f);
+        hr.addView(close, clp);
+        return card;
     }
 
-    /** 弹层里的一行动作卡：36dp 11dp 圆角图标块 + 名称 + 副行 + ›。tone：0 紫 / 1 蓝 / 2 红。 */
+    /** 弹层里的一行动作卡（2.30.443 对齐居中白卡体系）：15dp 圆角 #F8FAFC/#EAF0F8 卡、36dp 圆角 10 图标块 + 13.5sp 粗体名 + 10.5sp 副行 + ›；danger 走 #FFF1F2/#FECDD3 红。tone 只区分图标色：0 蓝 / 1 蓝 / 2 红。 */
     private LinearLayout actRow(String icon, String name, String desc, int tone, boolean danger,
                                 View.OnClickListener l) {
         boolean dark = Ui.isDark(act);
@@ -1172,39 +1252,35 @@ final class GithubPane {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         if (danger) {
-            row.setBackground(flatCard(16f, dark ? 0xFF2A1D22 : 0xFFFFF8F9,
-                    Math.max(1, Ui.dp(act, 1)), dark ? 0x33E03E52 : 0xFFFFE0E5));
+            row.setBackground(flatCard(15f, dark ? 0xFF2A1D22 : 0xFFFFF1F2,
+                    Math.max(1, Ui.dp(act, 1)), dark ? 0x33FB7185 : 0xFFFECDD3));
         } else {
-            row.setBackground(flatCard(16f, dark ? 0xFF23272F : 0xFFFAF9FF,
-                    Math.max(1, Ui.dp(act, 1)), dark ? 0x22FFFFFF : 0xFFECE7FC));
+            row.setBackground(flatCard(15f, dark ? 0xFF20252E : 0xFFF8FAFC,
+                    Math.max(1, Ui.dp(act, 1)), dark ? 0xFF2E3846 : 0xFFEAF0F8));
         }
-        row.setPadding(Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 12));
+        row.setPadding(Ui.dp(act, 11), Ui.dp(act, 10), Ui.dp(act, 11), Ui.dp(act, 10));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
         rlp.bottomMargin = Ui.dp(act, 8);
         row.setLayoutParams(rlp);
-        Anim.press(row, 0.985f);
+        Anim.press(row, 0.98f);
 
         int ibg, ic;
-        if (tone == 1) {
-            ibg = dark ? 0xFF1B2A3D : 0xFFE7F2FF;
-            ic = dark ? 0xFF7FB8FF : 0xFF256CD6;
-        } else if (tone == 2) {
-            ibg = dark ? 0xFF3A2229 : 0xFFFFECEE;
-            ic = dark ? 0xFFFF8A98 : 0xFFE03E52;
+        if (tone == 2) {
+            ibg = dark ? 0xFF3A2229 : 0xFFFFE4E6;
+            ic = dark ? 0xFFFDA4AF : 0xFFE11D48;
         } else {
-            ibg = dark ? 0xFF2A2740 : 0xFFEFEAFF;
-            ic = dark ? 0xFFC5BAF3 : 0xFF6C4DFF;
+            ibg = dark ? 0xFF1E3252 : 0xFFEAF3FF;
+            ic = dark ? 0xFF93C5FD : 0xFF2563EB;
         }
         TextView ic1 = new TextView(act);
         ic1.setText(icon);
-        ic1.setTextSize(16f);
+        ic1.setTextSize(15f);
         ic1.setGravity(Gravity.CENTER);
         ic1.setIncludeFontPadding(false);
-        ic1.getPaint().setFakeBoldText(true);
         ic1.setTextColor(ic);
-        ic1.setBackground(flatCard(11f, ibg, 0, 0));
+        ic1.setBackground(flatCard(10f, ibg, 0, 0));
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36));
-        ilp.rightMargin = Ui.dp(act, 12);
+        ilp.rightMargin = Ui.dp(act, 11);
         row.addView(ic1, ilp);
 
         LinearLayout tx = new LinearLayout(act);
@@ -1214,16 +1290,16 @@ final class GithubPane {
 
         TextView nm = new TextView(act);
         nm.setText(name);
-        nm.setTextSize(14.5f);
+        nm.setTextSize(13.5f);
         nm.setSingleLine(true);
         nm.getPaint().setFakeBoldText(true);
-        nm.setTextColor(danger ? (dark ? 0xFFFF8A98 : 0xFFD63349) : (dark ? 0xFFEDEAF6 : 0xFF1B1630));
+        nm.setTextColor(danger ? (dark ? 0xFFFDA4AF : 0xFFBE123C) : (dark ? 0xFFF1F5F9 : 0xFF0F172A));
         tx.addView(nm);
 
         TextView ds = new TextView(act);
         ds.setText(desc);
-        ds.setTextSize(11.5f);
-        ds.setTextColor(dark ? 0xFF9A93AC : 0xFF7E7694);
+        ds.setTextSize(10.5f);
+        ds.setTextColor(dark ? 0xFF9BA7B8 : 0xFF64748B);
         ds.setSingleLine(true);
         ds.setEllipsize(TextUtils.TruncateAt.END);
         ds.setPadding(0, Ui.dp(act, 2), 0, 0);
@@ -1234,8 +1310,7 @@ final class GithubPane {
         ch.setTextSize(16f);
         ch.setGravity(Gravity.CENTER);
         ch.setIncludeFontPadding(false);
-        ch.getPaint().setFakeBoldText(true);
-        ch.setTextColor(dark ? 0xFF6E6590 : 0xFFA79EC2);
+        ch.setTextColor(dark ? 0xFF6E7A8A : 0xFF94A3B8);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.leftMargin = Ui.dp(act, 8);
         row.addView(ch, clp);
@@ -1244,34 +1319,57 @@ final class GithubPane {
         return row;
     }
 
-    /** 弹层底部「取消」44dp。 */
+    /** 弹层底部「取消」40dp 圆角 13 #EEF2F7（2.30.443 对齐居中白卡体系）。 */
     private void addCancel(LinearLayout sheet, final android.app.Dialog d) {
         boolean dark = Ui.isDark(act);
         TextView c = new TextView(act);
         c.setText("取消");
-        c.setTextSize(14f);
+        c.setTextSize(13.5f);
         c.setGravity(Gravity.CENTER);
         c.setSingleLine(true);
         c.setIncludeFontPadding(false);
         c.getPaint().setFakeBoldText(true);
-        c.setTextColor(dark ? 0xFFB4ABBF : 0xFF5F577C);
-        c.setBackground(flatCard(14f, dark ? 0xFF23272F : 0xFFF6F4FC,
-                Math.max(1, Ui.dp(act, 1)), dark ? 0x22FFFFFF : 0xFFE6E0F7));
+        c.setTextColor(dark ? 0xFFA8B3C4 : 0xFF475569);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(act, 13));
+        g.setColor(dark ? 0xFF262D38 : 0xFFEEF2F7);
+        c.setBackground(g);
+        Anim.press(c, 0.98f);
         c.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 44));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(act, 40));
         lp.topMargin = Ui.dp(act, 4);
         sheet.addView(c, lp);
     }
 
-    /** 把弹层内容挂到贴底、左右满宽的透明窗上（左右 12dp、底 14dp 由外层 padding 负责）。 */
+    /** 2.30.443：把居中白卡挂到透明居中窗上（宽 min(324dp, 屏宽-24dp)、高 WRAP_CONTENT、压暗 0.42、160ms 轻弹）。 */
     private void sheetShow(final android.app.Dialog d, View content) {
-        // 2.30.243：留白 / 摘父 / 贴底透明窗统一在 SheetKit 里做，避免各弹层各写一遍又走歪。
-        SheetKit.show(act, d, content);
+        d.setContentView(content);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.gravity = Gravity.CENTER;
+            lp.width = Math.min(Ui.dp(act, 324),
+                    act.getResources().getDisplayMetrics().widthPixels - Ui.dp(act, 24));
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+        }
+        content.setAlpha(0f);
+        content.setScaleX(0.94f);
+        content.setScaleY(0.94f);
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
+        Ui.showSafe(d);
     }
 
     /** 退出登录（清本机令牌，不动账号）。 */

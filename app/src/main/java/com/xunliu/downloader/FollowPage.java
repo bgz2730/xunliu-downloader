@@ -146,7 +146,14 @@ public final class FollowPage {
             public void run() {
                 if (!doneOnce.compareAndSet(false, true)) return;
                 remoting = false;
-                if (!act.isFinishing()) rebuild();
+                // 2.30.466：正常回调在 MAIN，但外层 catch 是在 follow-remotes 后台线程直接调 finish，
+                // 那里直接 rebuild() 等于后台线程摸 View。统一回主线程再刷。
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!act.isFinishing()) rebuild();
+                    }
+                });
             }
         };
         new Thread(new Runnable() {
@@ -715,8 +722,15 @@ public final class FollowPage {
         return t;
     }
 
+    /** full → 该本机应用已知的作者最新版（rebuild 时按 autoLatest → 关注记录 → RepoVer 缓存统一算好）。 */
+    private final java.util.HashMap<String, String> latestMap = new java.util.HashMap<>();
+
     private View localRow(final LocalApp la) {
-        String latest = autoLatest.get(la.full);
+        // 2.30.466：原来这里只读 autoLatest，而分组时还兜了 followedLatest / RepoVer.tag ——
+        // 结果被分到「可更新」组的应用行内可能显示「— / 已最新」且没有「更新」按钮。
+        // 统一读 latestMap，分组和行内看到的是同一个版本号。
+        String latest = latestMap.get(la.full);
+        if (latest == null) latest = autoLatest.get(la.full);
         boolean known = !TextUtils.isEmpty(latest);
         boolean canUpd = known && Ver.cmp(latest, la.ver) > 0;
 
@@ -1056,6 +1070,8 @@ public final class FollowPage {
     public void rebuild() {
         // 应用清单还没读好就先别急着画：否则每条都会去主线程扫包，列表还会显示「本机未找到」
         if (!Detect.cached()) {
+            if (scroll != null) scroll.setVisibility(View.VISIBLE);
+            if (empty != null) empty.setVisibility(View.GONE);
             // 2.30.339：只有列表还空着才显示「正在识别…」；已有内容就别把副标题改来改去（一改就跳字）
             if (list.getChildCount() == 0) {
                 summary.setText("正在识别本机已安装应用与下载目录里的安装包…");
@@ -1110,11 +1126,13 @@ public final class FollowPage {
         List<LocalApp> groupOk = new ArrayList<>();
         List<LocalApp> groupWait = new ArrayList<>();
         java.util.HashSet<String> covered = new java.util.HashSet<>();
+        latestMap.clear();
         for (LocalApp la : locals) {
             covered.add(la.full.toLowerCase(java.util.Locale.US));
             String latest = autoLatest.get(la.full);
             if (TextUtils.isEmpty(latest)) latest = followedLatest.get(la.full.toLowerCase(java.util.Locale.US));
             if (TextUtils.isEmpty(latest)) latest = RepoVer.tag(act, la.full);
+            latestMap.put(la.full, latest == null ? "" : latest);
             if (TextUtils.isEmpty(latest)) groupWait.add(la);
             else if (Ver.cmp(latest, la.ver) > 0) groupUp.add(la);
             else groupOk.add(la);
@@ -1154,7 +1172,13 @@ public final class FollowPage {
         cntUpd = updTotal;
         cntOk = okTotal;
         cntNone = missNone.size();       // 2.30.216：状态 pill 的第四个「未安装」
-        cntAll = updTotal + okTotal + groupWait.size() + missNone.size();
+        // 2.30.466：原来「全部」计数漏了 待确认/未识别 两组 —— 列表里明明铺着两组，
+        // 计数对不上；更糟的是当关注/识别都是 0、只有待确认/未识别时 cntAll==0 触发空态，
+        // 这两组永远不显示。现在都算进全部，全部为 0 才走空态。
+        // 2.30.466：待确认/未识别 是本机安卓应用，选「IPA」平台时既不计数也不显示
+        // （原来 IPA 筛选下这两组安卓应用照样铺在列表里，跟平台筛选矛盾）。
+        cntAll = updTotal + okTotal + groupWait.size() + missNone.size()
+                + (showLocals ? pend.size() + unk.size() : 0);
 
         // 签名：任一桶的内容或版本变了都要重画（查回最新版后自动从「正在查询」挪到「可更新」）
         StringBuilder sg = new StringBuilder(items.size() + "|" + typeFilter + "|" + stateFilter + "|");
@@ -1167,10 +1191,10 @@ public final class FollowPage {
         }
         sg.append('#').append(pend.size()).append('/').append(unk.size()).append('#');
         for (LocalApp la : locals) {
-            String latest = autoLatest.get(la.full);
-            sg.append(la.full).append('=').append(latest == null ? "" : latest).append(';');
+            sg.append(la.full).append('=').append(latestMap.get(la.full)).append(';');
         }
-        paintSummary(items.size(), insTotal, updTotal, dlTotal, 0, insTotal);
+        // 2.30.466：「已最新」副标题直接用 okTotal（原来用 ins-upd，把还在「正在查询」的本机应用也算进去了）
+        paintSummary(items.size(), insTotal, updTotal, okTotal, dlTotal, insTotal);
 
         String sig = sg.toString();
         if (sig.equals(lastSig) && list.getChildCount() > 0) {
@@ -1182,10 +1206,16 @@ public final class FollowPage {
 
         boolean nothingAtAll = cntAll == 0;
         if (nothingAtAll) {
+            // 2.30.466：empty 在 XML 里排在 weight=1 的 ScrollView 后面，ScrollView 一直占着
+            // 剩余高度 → empty 被挤到屏幕下面根本看不见，看起来就是一整页空白。
+            // 空态时把 ScrollView 收起，非空时再放出来。
+            if (scroll != null) scroll.setVisibility(View.GONE);
             empty.setVisibility(View.VISIBLE);
             buildFilters();
+            paintSummary(items.size(), 0, 0, 0, 0, 0);
             return;
         }
+        if (scroll != null) scroll.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
         buildFilters();     // 分类标签上的数字跟着这次统计一起刷新
 
@@ -1211,8 +1241,8 @@ public final class FollowPage {
             if (!missNone.isEmpty()) {
                 addGroup2("none", "未安装 / 可下载", missNone.size(), null, missNone);
             }
-            if (!pend.isEmpty()) addScanGroup("pend", "待确认", pend.size(), pend, true, 30);
-            if (!unk.isEmpty()) addScanGroup("unk", "未识别", unk.size(), unk, false, 15);
+            if (showLocals && !pend.isEmpty()) addScanGroup("pend", "待确认", pend.size(), pend, true, 30);
+            if (showLocals && !unk.isEmpty()) addScanGroup("unk", "未识别", unk.size(), unk, false, 15);
         }
         if (list.getChildCount() == 0) {
             TextView none = new TextView(act);
@@ -1719,7 +1749,7 @@ public final class FollowPage {
     }
 
     /** 副标题：一行说清「N 个关注 · M 个可更新 · 每 6 小时自动检查」，不再有第二行「盯着 xxx」。 */
-    private void paintSummary(int total, int ins, int upd, int dl, int packUpd, int locals) {
+    private void paintSummary(int total, int ins, int upd, int ok, int dl, int locals) {
         if (summary == null) return;
         // 2.30.339：四个分支里只有最后一条设了单行省略，前面三个会折行把下面挤动 —— 统一提到开头
         summary.setSingleLine(true);
@@ -1728,7 +1758,7 @@ public final class FollowPage {
             summary.setText(("upd".equals(stateFilter) ? "可更新 · "
                     : ("ok".equals(stateFilter) ? "已是最新 · " : "未安装 · "))
                     + ("upd".equals(stateFilter) ? upd
-                    : ("ok".equals(stateFilter) ? Math.max(0, ins - upd) : dl))
+                    : ("ok".equals(stateFilter) ? ok : dl))
                     + " 个 · 本机共识别 " + ins + " 个 GitHub 应用");
             summary.setTextSize(11.5f);
             return;

@@ -8,7 +8,12 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.429（本版）\n\n"
+                "v2.30.430（本版）\n\n"
+                        + "公告同步提速：发完/删完 20 秒内就换 —\n"
+                        + "① 首页前台轮询：MainActivity.onResume 起每 20 秒调一次 Notice.refresh（onPause 停、onDestroy 摘），停在首页不动也能收到新公告/删除；\n"
+                        + "② Notice 本站通道单独 20 秒冷却（OWN_GAP，存 fetch_own_at），GitHub raw 5 分钟 / api 25 分钟那套只在本站失败时兜底；\n"
+                        + "③ 本站拉成功顺手把 GitHub 冷却也顺延，不会两头重复打；渲染逻辑不变，签名没变就不重挂横幅。\n\n"
+                        +                 "v2.30.429\n\n"
                         + "软件自更新改走自己主机，不再依赖 GitHub 下载 —\n"
                         + "① UpdateChecker 先查 https://gitapp.dada.im/dl/info.json（AppConfig.SELF_UPDATE_URL），拿到就按里面的 versionCode 比版本、按 url 直接下 https://gitapp.dada.im/dl/xunliu-latest.apk；\n"
                         + "② info.json 是发版时 dl_upload.php 顺手写的，带 size 与 sha256，下载完照旧五项校验（大小 / sha256 / 包名 / versionCode / 签名）；\n"

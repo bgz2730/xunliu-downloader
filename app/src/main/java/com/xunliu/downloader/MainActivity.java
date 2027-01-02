@@ -664,6 +664,28 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     private NoticeCarousel noticeBar;
     private String noticeSig = "";   // N 条公告的 id 序列；没变就不重建，避免每次回前台重挂、重复入场动画
 
+    /**
+     * 2.30.430：前台轮询公告。以前只在 onResume 查一次、还压 5 分钟冷却，投放器发/删公告后
+     * 停在首页的 App 一直不换，切回来也没到点 —— 表现就是「响应很慢甚至没同步」。
+     * 现在只要首页在前台就每 20 秒问一次自己主机（Notice.refresh 内部 OWN_GAP 也是 20 秒）。
+     */
+    private final android.os.Handler noticeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable noticePoll = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                Notice.refresh(MainActivity.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        renderNotice();
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+            noticeHandler.postDelayed(this, 20_000L);
+        }
+    };
+
     /** 2.30.119：挂在公告卡右上角的小宠物（倒挂 / 下来做运动 / 冒暖心话）。 */
     private Pet pet;
     private boolean scrolledPet = false;
@@ -6255,6 +6277,8 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         // 公告（2.30.60）：无服务器，读仓库 notice.json。先用缓存画横幅，6 小时内不重复发请求。
         renderNotice();
         bootNotice();
+        noticeHandler.removeCallbacks(noticePoll);
+        noticeHandler.postDelayed(noticePoll, 20_000L);
         if (engine == null) {                  // 未登录时 onCreate 提前结束，这里不能再碰引擎
             ResumeTrace.kickDone();            // 没有数据也没有请求，直接进「等首帧」
             ResumeTrace.firstFrame();
@@ -6400,6 +6424,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
     protected void onPause() {
         super.onPause();
         autoHandler.removeCallbacks(autoSwap);
+        try { noticeHandler.removeCallbacks(noticePoll); } catch (Throwable ignored) {}
         stopWatchLoop();
     }
 
@@ -6415,6 +6440,7 @@ public class MainActivity extends AppCompatActivity implements DownloadEngine.Li
         try {
             clockHandler.removeCallbacks(clockTick);
             autoHandler.removeCallbacks(autoSwap);
+            noticeHandler.removeCallbacks(noticePoll);
             uiHandler.removeCallbacksAndMessages(null);
         } catch (Throwable ignored) {
         }

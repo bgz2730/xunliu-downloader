@@ -39,6 +39,7 @@ public final class Notice {
     private static final String K_CACHE = "cache";
     private static final String K_AT = "at";
     private static final String K_FETCH = "fetch_at";
+    private static final String K_FETCH_OWN = "fetch_own_at";
     private static final String K_FETCH_API = "fetch_api_at";
     private static final String K_PREFIX_READ = "read_";
 
@@ -48,6 +49,12 @@ public final class Notice {
      * 所以降到 5 分钟；api.github.com 那条继续压 6 小时，免得匿名 60 次/小时被打满。
      */
     private static final long FETCH_GAP = 5 * 60 * 1000L;
+    /**
+     * 2.30.430：本站通道（gitapp.dada.im/notice.json）单独一套冷却 —— 自己主机 0.4 秒一回、
+     * 不吃任何配额，压到 20 秒；投放器改完公告，App 在前台最多 20 秒就换过来。
+     * GitHub raw / api 那条还是走 FETCH_GAP / API_GAP，不跟着打。
+     */
+    private static final long OWN_GAP = 20 * 1000L;
     /**
      * 2.30.65：6 小时 → 25 分钟。投放器删掉一条公告后，raw 若刚好被墙就只能走 api 通道，
      * 6 小时的冷却会让「删了但 App 还挂着」持续半天。25 分钟 = 每小时最多 2~3 次，离 60 次/小时很远。
@@ -111,8 +118,12 @@ public final class Notice {
 
     private static void refreshInternal(final Context c, final Runnable after, final boolean force) {
         final long now = System.currentTimeMillis();
-        if (!force && now - sp(c).getLong(K_FETCH, 0) < FETCH_GAP) {
-            // 没到间隔：直接不回调，界面用缓存那份（调用方自己已经画过一次）
+        final long ownAt = sp(c).getLong(K_FETCH_OWN, 0);
+        final long ghAt = sp(c).getLong(K_FETCH, 0);
+        final boolean ownDue = force || now - ownAt >= OWN_GAP;
+        final boolean ghDue = force || now - ghAt >= FETCH_GAP;
+        if (!ownDue && !ghDue) {
+            // 两道都还在冷却：直接不回调，界面用缓存那份（调用方自己已经画过一次）
             return;
         }
         new Thread(new Runnable() {
@@ -120,30 +131,36 @@ public final class Notice {
             public void run() {
                 String raw = null;
                 String err = null;
-                // 2.30.428：先走自己的主机（本站），挂了再退 GitHub raw / api
-                try {
-                    raw = fetchOwn(now);
-                } catch (Exception e) {
-                    err = e.toString();
+                // 2.30.428：先走自己的主机（本站）；2.30.430：本站单独 20 秒冷却
+                if (ownDue) {
+                    try {
+                        raw = fetchOwn(now);
+                    } catch (Exception e) {
+                        err = e.toString();
+                    }
+                    long t = System.currentTimeMillis();
+                    sp(c).edit().putLong(K_FETCH_OWN, t).apply();
+                    if (raw != null) sp(c).edit().putLong(K_FETCH, t).apply();   // 本站成了，GitHub 的冷却也顺延
                 }
-                if (raw == null) {
+                if (raw == null && ghDue) {
+                    // 本站挂了才退 GitHub raw / api，这条仍按 5 分钟 / 25 分钟节流
                     try {
                         raw = fetchRaw(now);
                     } catch (Exception e) {
                         if (err == null) err = e.toString();
                     }
-                }
-                if (raw == null) {
-                    // 备用通道压 6 小时：raw 被墙时别每 5 分钟去打一次 api.github.com
-                    long apiAt = sp(c).getLong(K_FETCH_API, 0);
-                    if (force || System.currentTimeMillis() - apiAt > API_GAP) {
-                        try {
-                            raw = fetchApi();
-                        } catch (Exception e) {
-                            if (err == null) err = e.toString();
+                    if (raw == null) {
+                        long apiAt = sp(c).getLong(K_FETCH_API, 0);
+                        if (force || System.currentTimeMillis() - apiAt > API_GAP) {
+                            try {
+                                raw = fetchApi();
+                            } catch (Exception e) {
+                                if (err == null) err = e.toString();
+                            }
+                            sp(c).edit().putLong(K_FETCH_API, System.currentTimeMillis()).apply();
                         }
-                        sp(c).edit().putLong(K_FETCH_API, System.currentTimeMillis()).apply();
                     }
+                    sp(c).edit().putLong(K_FETCH, System.currentTimeMillis()).apply();
                 }
                 long done = System.currentTimeMillis();
                 if (raw != null) {
@@ -167,7 +184,7 @@ public final class Notice {
                     } catch (Exception e) {
                         sp(c).edit().putLong(K_FETCH, done).apply();
                     }
-                } else {
+                } else if (ghDue) {
                     // 失败也推进一步，别在断网时每次进首页都重试一遍
                     sp(c).edit().putLong(K_FETCH, done).apply();
                 }

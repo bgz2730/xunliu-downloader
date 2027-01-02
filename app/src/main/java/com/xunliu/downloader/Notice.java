@@ -14,12 +14,13 @@ import java.util.Locale;
 
 /**
  * 2.30.60：无服务器公告。
+ * 2.30.428：有自己主机了 —— 公告源优先走 https://gitapp.dada.im/notice.json（本站直连，不经过 GitHub）。
  *
- * 公告源就是仓库根目录的 notice.json（raw 直链），改公告 = 提交一次文件，不需要任何后端。
- * 拉取三层兜底：
- *   1. raw.githubusercontent.com       —— 不计 API 配额，最快
- *   2. api.github.com/contents（base64） —— raw 被墙/挂了时退
- *   3. 本地缓存                        —— 断网也能显示未过期的公告
+ * 拉取四层兜底：
+ *   1. gitapp.dada.im/notice.json       —— 本站直连（改公告 = 传一份 notice.json 到根目录）
+ *   2. raw.githubusercontent.com        —— 本站挂了时退（仓库根目录 notice.json）
+ *   3. api.github.com/contents（base64） —— raw 也被墙时退
+ *   4. 本地缓存                         —— 断网也能显示未过期的公告
  *
  * 反过来的约束：raw 有约 5 分钟 CDN 缓存，所以每次请求带 ?t=毫秒 破缓存键；
  * 拉取频率压到 6 小时一次，不会因为轮询把评论次数打满（raw 本来也不吃配额）。
@@ -31,6 +32,8 @@ public final class Notice {
     /** 公告源仓库根路径。改文件名要同步改 tools/notice.sh。 */
     private static final String REPO = "bgz2730/xunliu-downloader";
     private static final String FILE = "notice.json";
+    /** 2.30.428：自己的主机＋域名，公告优先从这里取，不经过 GitHub。 */
+    private static final String OWN_URL = "https://gitapp.dada.im/notice.json";
 
     private static final String PREF = "notice";
     private static final String K_CACHE = "cache";
@@ -117,10 +120,18 @@ public final class Notice {
             public void run() {
                 String raw = null;
                 String err = null;
+                // 2.30.428：先走自己的主机（本站），挂了再退 GitHub raw / api
                 try {
-                    raw = fetchRaw(now);
+                    raw = fetchOwn(now);
                 } catch (Exception e) {
                     err = e.toString();
+                }
+                if (raw == null) {
+                    try {
+                        raw = fetchRaw(now);
+                    } catch (Exception e) {
+                        if (err == null) err = e.toString();
+                    }
                 }
                 if (raw == null) {
                     // 备用通道压 6 小时：raw 被墙时别每 5 分钟去打一次 api.github.com
@@ -168,6 +179,23 @@ public final class Notice {
     private static void mainPost(final Runnable r) {
         if (r == null) return;
         new android.os.Handler(android.os.Looper.getMainLooper()).post(r);
+    }
+
+    /** 2.30.428：本站公告源 https://gitapp.dada.im/notice.json，带 ?t= 破缓存。 */
+    private static String fetchOwn(long now) throws Exception {
+        String url = OWN_URL + "?t=" + now;
+        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
+        cn.setConnectTimeout(6000);
+        cn.setReadTimeout(8000);
+        cn.setRequestProperty("User-Agent", "Git.App/" + AppConfig.VERSION_NAME);
+        cn.setRequestProperty("Accept", "application/json");
+        try {
+            int code = cn.getResponseCode();
+            if (code != 200) return null;
+            return read(cn.getInputStream());
+        } finally {
+            cn.disconnect();
+        }
     }
 
     private static String fetchRaw(long now) throws Exception {

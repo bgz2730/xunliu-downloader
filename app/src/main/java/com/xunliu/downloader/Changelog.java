@@ -8,7 +8,11 @@ public final class Changelog {
 
     /** 从新到旧排。 */
     public static final String[] ENTRIES = new String[]{
-                "v2.30.427（本版）\n\n"
+                "v2.30.428（本版）\n\n"
+                        + "公告改走自己主机，不再经过 GitHub —\n"
+                        + "① Notice 拉取顺序：https://gitapp.dada.im/notice.json?t=…（本站直连）→ raw.githubusercontent.com → api.github.com → 本地缓存；\n"
+                        + "② 失败照旧退 raw / api / 本地缓存，断网时公告照常显示。\n\n"
+                        +                 "v2.30.427\n\n"
                         + "在线人数直接写进首页更新条 —\n"
                         + "① 「都是最新版，没活儿要干」那行换成「当前在线 N 人 · 累计使用 M 人」，没拿到数时显示占位「…」；\n"
                         + "② 有应用可更新时那行照旧显示「↑ N 个应用有新版本」；\n"
